@@ -974,6 +974,8 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         var renderer = go.GetComponent<ParticleSystemRenderer>();
         renderer.renderMode = ParticleSystemRenderMode.Stretch;
         renderer.velocityScale = 0.06f;
+        // (streaks drawn as the viewer sees them: from a car driving with the wind they stood upright although they blew)
+        renderer.cameraVelocityScale = 0.06f;
         renderer.lengthScale = 1f;
         var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         if (shader != null)
