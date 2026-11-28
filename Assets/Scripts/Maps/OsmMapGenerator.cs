@@ -434,12 +434,16 @@ public partial class OsmMapGenerator
                 var light = new Color(1f, 0.86f, 0.66f) * (0.13f + 0.09f * v);
                 float lamp = Mathf.Exp(-Mathf.Pow((u * 5f % 1f - 0.5f) * 3.2f, 2f)) * Mathf.Clamp01((v - 0.78f) * 6f);
                 light += new Color(1f, 0.95f, 0.85f) * 0.3f * lamp;
+                // (goods in blocks the size of boxes on a shelf, about 27 cm, each one colour and brightness, a dark gap between
+                // them: drawn per pixel, a random brightness and a new hue every 11 cm, they showed as multicoloured static at night)
                 foreach (var (lo, hi) in new[] { (0.12f, 0.3f), (0.36f, 0.52f) })
                     if (v > lo && v < hi)
                     {
-                        float k = r.NextDouble() < 0.5 ? 0.25f : 0.5f;
-                        var goods = Color.HSVToRGB((float)((x / 6 * 0.137 + bay * 0.31) % 1.0), 0.45f, 1f);
-                        light = Color.Lerp(light * k, goods * 0.12f, 0.45f);
+                        int item = x / 14, shelf = lo < 0.2f ? 0 : 1;
+                        uint hsh = (uint)(item * 73856093 ^ shelf * 19349663 ^ bay * 83492791);
+                        float k = (hsh & 1) == 0 ? 0.3f : 0.45f;
+                        var goods = Color.HSVToRGB((hsh >> 8) % 997 / 997f, 0.35f, 1f);
+                        light = Color.Lerp(light * k, goods * 0.12f, 0.4f) * (x % 14 == 0 ? 0.5f : 1f);
                     }
                 return light;
             }
@@ -728,6 +732,20 @@ public partial class OsmMapGenerator
         }
 
         /// <summary>A box with its bottom centre at <paramref name="p"/>, turned by <paramref name="yaw"/> degrees.</summary>
+        /// <summary>A box with its sides' u in metres (as v already is), for textures of a set size: brick walls.</summary>
+        public void BoxMetres(Vector3 p, Vector3 size, float yaw)
+        {
+            var q = Quaternion.Euler(0, yaw, 0);
+            Vector3 hx = q * new Vector3(size.x / 2, 0, 0), hz = q * new Vector3(0, 0, size.z / 2), h = new Vector3(0, size.y, 0);
+            Vector3 a = p - hx - hz, b = p + hx - hz, c = p + hx + hz, d = p - hx + hz;
+            Vector2 U(float x, float y) => new Vector2(x, y);
+            Quad(a, a + h, b + h, b, U(0, 0), U(0, size.y), U(size.x, size.y), U(size.x, 0));
+            Quad(b, b + h, c + h, c, U(0, 0), U(0, size.y), U(size.z, size.y), U(size.z, 0));
+            Quad(c, c + h, d + h, d, U(0, 0), U(0, size.y), U(size.x, size.y), U(size.x, 0));
+            Quad(d, d + h, a + h, a, U(0, 0), U(0, size.y), U(size.z, size.y), U(size.z, 0));
+            Quad(a + h, d + h, c + h, b + h, U(0, 0), U(0, size.z), U(size.x, size.z), U(size.x, 0));
+        }
+
         public void Box(Vector3 p, Vector3 size, float yaw)
         {
             var q = Quaternion.Euler(0, yaw, 0);
@@ -2048,6 +2066,7 @@ public partial class OsmMapGenerator
         MarkPavedOverRoads();
         PavementsOntoTopography();
         RemoveBlockedParkedCars();
+        FurnitureOutOfTrees(root);
         // grass blades where grass is on top (not where a road, path, building or tree stands on the green area)
         Physics.SyncTransforms();
         EmitGrassBlades(world, _grassMeshes, q =>
@@ -2481,6 +2500,36 @@ public partial class OsmMapGenerator
         foreach (var t in car.GetComponentsInChildren<Transform>(true))
             if (t.name.StartsWith("CarBlinker") || t.name == "BreakLights")
                 foreach (Transform c in t) c.gameObject.SetActive(false);
+    }
+
+    /// <summary>Benches and waste bins (placed before the trees) that stand in a tree's trunk are taken away: a bench went
+    /// straight through a trunk in Delft.</summary>
+    void FurnitureOutOfTrees(Transform root)
+    {
+        var props = root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Street furniture (OSM)");
+        if (props == null || TreeTransforms.Count == 0) return;
+        int removed = 0;
+        for (int i = props.childCount - 1; i >= 0; i--)
+        {
+            var o = props.GetChild(i);
+            var n = o.name.ToLowerInvariant();
+            if (!n.Contains("bench") && !n.Contains("bin")) continue;
+            var rs = o.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) continue;
+            var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+            foreach (var tree in TreeTransforms)
+            {
+                if (tree == null) continue;
+                var p = tree.position;
+                if (p.x > b.min.x - 0.3f && p.x < b.max.x + 0.3f && p.z > b.min.z - 0.3f && p.z < b.max.z + 0.3f)
+                {
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(o.gameObject); else UnityEngine.Object.DestroyImmediate(o.gameObject);
+                    removed++; PropCount--;
+                    break;
+                }
+            }
+        }
+        if (removed > 0) Debug.Log($"OsmMap: {removed} benches and waste bins taken away (in a tree's trunk)");
     }
 
     /// <summary>Parked cars, kept to take away those that stand in a tree, a post or a wall (RemoveBlockedParkedCars).</summary>
@@ -3483,6 +3532,9 @@ public partial class OsmMapGenerator
         }
         var wood = Mat("Terrace furniture", new Color(0.42f, 0.3f, 0.2f), 0.3f);
         var brickWall = Mat("Garden wall", Color.white, 0.1f, Tex("garden_wall", 128, (x, y, r) => (y % 16 < 2 || (x + (y / 16 % 2) * 16) % 32 < 2) ? new Color(0.5f, 0.47f, 0.43f) : Noise(new Color(0.5f, 0.25f, 0.18f), r, 0.25f)));
+        // (a tile is 4 bricks of 21 cm with a 1 cm joint by 8 courses of 6.5 cm with a 1 cm joint, 0.88 by 0.6 m, on UVs in
+        // metres: stretched over a whole wall's segment the bricks were three to four times too big)
+        brickWall.mainTextureScale = new Vector2(1f / 0.88f, 1f / 0.6f);
         MeshBuilder bollards = new MeshBuilder(), racks = new MeshBuilder(), hedges = new MeshBuilder(), walls = new MeshBuilder(),
             fences = new MeshBuilder(), containers = new MeshBuilder(), containersPaper = new MeshBuilder(), containersPlastic = new MeshBuilder(), shelters = new MeshBuilder(), shelterFrames = new MeshBuilder(), shelterAds = new MeshBuilder(), furniture = new MeshBuilder(), cabinets = new MeshBuilder(), busSigns = new MeshBuilder();
         var assets = _assets;
@@ -3611,7 +3663,7 @@ public partial class OsmMapGenerator
                     var m3 = new Vector3(mid.X, GroundAt(mid, 0f), mid.Y);
                     if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, 1.3f, len), yaw);
                     else if (barrier == "fence") fences.Box(m3, new Vector3(0.05f, 1.3f, len), yaw);
-                    else walls.Box(m3, new Vector3(0.3f, barrier == "retaining_wall" ? 0.8f : 1.8f, len), yaw);
+                    else walls.BoxMetres(m3, new Vector3(0.3f, barrier == "retaining_wall" ? 0.8f : 1.8f, len), yaw);
                 }
                 PropCount++;
             }
