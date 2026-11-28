@@ -46,6 +46,51 @@ public static class CarHeadlights
             var avatar = t.GetComponent<PlayerAvatar>();
             if (avatar != null && avatar.frontLights != null) avatar.frontLights.SetActive(true);
         }
+        // the participants' cars' tail lamps, with the headlights
+        foreach (var a in Object.FindObjectsByType<PlayerAvatar>())
+            if (a.Type == AvatarType.Driver && a.stopLights != null && a.GetComponent<TrafficCar>() == null)
+                TailLamps.For(a).Night = night;
+    }
+
+    /// <summary>
+    /// A participant's car's tail lamps: a dimmer copy of its brake lamps, lit at night while the brake lamps are not (the
+    /// cars have brake lamps only, lit when braking: the participant's car drove at night with dark rear lamps; the traffic's
+    /// look lit, as it brakes and stands so often). The brake lamps themselves stay as they were (logs and replays use them).
+    /// </summary>
+    public class TailLamps : MonoBehaviour
+    {
+        public bool Night;
+        GameObject _brake, _tail;
+
+        public static TailLamps For(PlayerAvatar a)
+        {
+            if (a.TryGetComponent<TailLamps>(out var t)) return t;
+            t = a.gameObject.AddComponent<TailLamps>();
+            t._brake = a.stopLights;
+            t._tail = Object.Instantiate(a.stopLights, a.stopLights.transform.parent, false);
+            t._tail.name = "TailLamps";
+            foreach (var c in t._tail.GetComponentsInChildren<Transform>(true)) if (c.name.StartsWith("Flare") || c.GetComponent<Light>() != null) c.gameObject.SetActive(false);
+            var mpb = new MaterialPropertyBlock();
+            foreach (var r in t._tail.GetComponentsInChildren<Renderer>(true))
+            {
+                var m = r.sharedMaterial; if (m == null) continue;
+                r.GetPropertyBlock(mpb);
+                if (m.HasProperty("_EmissionColor")) mpb.SetColor("_EmissionColor", m.GetColor("_EmissionColor") * 0.35f);
+                if (m.HasProperty("_BaseColor")) mpb.SetColor("_BaseColor", m.GetColor("_BaseColor") * 0.6f);
+                r.SetPropertyBlock(mpb);
+            }
+            t._tail.SetActive(false);
+            return t;
+        }
+
+        void LateUpdate()
+        {
+            if (_tail == null || _brake == null) return;
+            bool on = Night && !_brake.activeSelf;
+            if (_tail.activeSelf != on) _tail.SetActive(on);
+        }
+
+        void OnDestroy() { if (_tail != null) Object.Destroy(_tail); }
     }
 
     static Light[] Add(Transform car)
