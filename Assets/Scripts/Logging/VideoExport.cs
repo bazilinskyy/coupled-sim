@@ -13,7 +13,8 @@ using Debug = UnityEngine.Debug;
 /// at a fixed frame rate (the simulation runs in step with the frames: Time.captureFramerate) to
 /// JPEG frames, which ffmpeg (on the PATH) joins into ExperimentLogs/Videos/{prefix}{camera}.mp4.
 /// Cameras: "name=x,y,z,yaw,pitch[,fov]" in the world, or "name=chase" / "name=front" / "name=driver"
-/// relative to the participant (behind, ahead looking back, the participant's own view).
+/// relative to the participant (behind, ahead looking back, the participant's own view; "driver:45" with a 45°
+/// vertical field of view).
 /// "name=rel:x,y,z,yaw,pitch[,fov]" relative to the participant (its heading only, so a drone's tilt does not shake
 /// the picture; smoothed), "name=grid" (the participants' own views in a 2x2 grid, in a replay or with several
 /// participants), and the sound at the listener, rendered offline in step with the frames (AudioRenderer), so the
@@ -432,7 +433,15 @@ public class VideoExport : MonoBehaviour
         var t = s.Cam.transform;
         var ps = NetworkingManager.Instance != null ? NetworkingManager.Instance.PlayerSystem : null;
         var me = ps != null ? ps.LocalPlayer : null;
-        switch (s.Spec.ToLowerInvariant())
+        // "driver:45": the participant's own view with that vertical field of view (degrees) instead of the camera's own
+        // (a car's 60° shows a narrow band of road between the headliner and the dashboard in a 16:9 clip)
+        var key = s.Spec.ToLowerInvariant(); float fov = 0f;
+        if (key.StartsWith("driver:"))
+        {
+            float.TryParse(key.Substring(7), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fov);
+            key = "driver";
+        }
+        switch (key)
         {
             case "chase" when me != null:
                 t.position = me.transform.position - me.transform.forward * 5f + Vector3.up * 2.2f;
@@ -447,7 +456,7 @@ public class VideoExport : MonoBehaviour
             case "driver" when me != null:
                 Camera own = null;
                 foreach (var c in me.GetComponentsInChildren<Camera>()) if (c.isActiveAndEnabled && c.targetTexture == null && (own == null || c.depth > own.depth)) own = c;
-                if (own != null) { t.SetPositionAndRotation(own.transform.position, own.transform.rotation); s.Cam.fieldOfView = own.fieldOfView; }
+                if (own != null) { t.SetPositionAndRotation(own.transform.position, own.transform.rotation); s.Cam.fieldOfView = fov > 1f ? fov : own.fieldOfView; }
                 return;
         }
         var ci = CultureInfo.InvariantCulture;
