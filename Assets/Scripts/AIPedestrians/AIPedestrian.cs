@@ -262,7 +262,10 @@ public class AIPedestrian : MonoBehaviour
             foreach (var ped in system.Pedestrians)
             {
                 if (ped == null) continue;
-                _agents.Add(new SocialAgent { Position = ToSys(ped.transform.position), Velocity = SysVector2.Zero, Radius = 0.25f });
+                // with the participant's own velocity (from where they were a moment ago), so a walker coming towards a
+                // participant who walks steps aside in time (taken as standing, one walked into the participant on Pearl
+                // Street in Boulder and then along overlapping them)
+                _agents.Add(new SocialAgent { Position = ToSys(ped.transform.position), Velocity = ToSys(PlayerVelocity(ped.transform)), Radius = 0.3f });
             }
         }
         // and the vehicles near (within 8 m, off a crossing): each as circles along its body, so a pedestrian steps round a
@@ -481,6 +484,22 @@ public class AIPedestrian : MonoBehaviour
     }
 
     /// <summary>Eight rays at 1 m above the feet, 1.5 m long: each wall hit as a piece of wall 0.8 m long across its normal.</summary>
+    // the player pedestrians' velocities, from their positions a frame or more apart (shared by all walkers)
+    static readonly Dictionary<Transform, (Vector3 pos, float time, Vector3 vel)> _playerMotion = new Dictionary<Transform, (Vector3, float, Vector3)>();
+    static Vector3 PlayerVelocity(Transform t)
+    {
+        float now = Time.time;
+        if (!_playerMotion.TryGetValue(t, out var m)) { _playerMotion[t] = (t.position, now, Vector3.zero); return Vector3.zero; }
+        if (now - m.time >= 0.1f)
+        {
+            var v = (t.position - m.pos) / (now - m.time); v.y = 0f;
+            if (v.sqrMagnitude > 25f) v = Vector3.zero;   // (a teleport, not a walk)
+            m = (t.position, now, v);
+            _playerMotion[t] = m;
+        }
+        return m.vel;
+    }
+
     void ScanWalls(Vector3 p)
     {
         _walls.Clear();
