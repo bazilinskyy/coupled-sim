@@ -3266,6 +3266,7 @@ public partial class OsmMapGenerator
                     if (off.LengthSquared() > 1e-6f) p = near + V2.Normalize(off) * (width / 2f + 0.5f);
                 }
             }
+            p = OffCyclePaths(p, roadWays);
             var cell = ((int)Math.Round(p.X / 0.6f), (int)Math.Round(p.Y / 0.6f));
             poles.TryGetValue(cell, out var stacked);
             poles[cell] = stacked + 1;
@@ -3283,6 +3284,34 @@ public partial class OsmMapGenerator
         return true;
     }
     const int MaxRegisteredSigns = 1500;
+
+    /// <summary>A sign's place moved off a cycle path it stands in (the data a little off: a speed-limit sign stood in the
+    /// middle of a cycle path in Eindhoven), beside it on the side it is on, or on the other side where that side is the
+    /// carriageway.</summary>
+    V2 OffCyclePaths(V2 p, List<(OsmWay way, List<V2> line, float width)> roadWays)
+    {
+        const float clear = 1.6f;   // from the path's centre line: half its usual 2.2 m and half a metre
+        for (int pass = 0; pass < 2; pass++)
+        {
+            V2 best = p; float bestD = float.MaxValue; V2 dirAlong = default;
+            foreach (var path in CyclePaths)
+                for (int i = 0; i + 1 < path.Count; i++)
+                {
+                    var a = new V2(path[i].x, path[i].z); var ab = new V2(path[i + 1].x, path[i + 1].z) - a;
+                    float t = ab.LengthSquared() > 1e-6f ? Mathf.Clamp01(V2.Dot(p - a, ab) / ab.LengthSquared()) : 0f;
+                    var q = a + ab * t; float d = V2.DistanceSquared(p, q);
+                    if (d < bestD) { bestD = d; best = q; dirAlong = ab; }
+                }
+            if (bestD >= clear * clear || dirAlong.LengthSquared() < 1e-6f) return p;
+            var off = p - best;
+            var side = off.LengthSquared() > 1e-4f ? V2.Normalize(off) : V2.Normalize(new V2(dirAlong.Y, -dirAlong.X));
+            var moved = best + side * clear;
+            var (_, dist) = NearestRoad(moved, roadWays, out _, out float width);
+            if (dist < width / 2f + 0.3f) moved = best - side * clear;   // that side is the carriageway: the other side
+            p = moved;
+        }
+        return p;
+    }
 
     /// <summary>The nearest point on a road centre line, its distance, the road's direction there and width.</summary>
     static (V2 point, float dist) NearestRoad(V2 p, List<(OsmWay way, List<V2> line, float width)> roads, out V2 along, out float width)
