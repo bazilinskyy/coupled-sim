@@ -7,7 +7,8 @@ public static class SignPainter
 {
     const int N = 256;
     static readonly Color Red = new Color(0.78f, 0.06f, 0.08f), White = new Color(0.96f, 0.96f, 0.95f), Black = new Color(0.08f, 0.08f, 0.08f),
-        Blue = new Color(0.02f, 0.32f, 0.66f), Yellow = new Color(0.98f, 0.76f, 0.05f), Grey = new Color(0.58f, 0.59f, 0.6f);
+        Blue = new Color(0.02f, 0.32f, 0.66f), Yellow = new Color(0.98f, 0.76f, 0.05f), Grey = new Color(0.58f, 0.59f, 0.6f),
+        YellowGreen = new Color(0.78f, 0.9f, 0.05f);
 
     // signed distances in units of the half-size (-1..1 square), negative inside
     static float Circle(Vector2 p, float r) => p.magnitude - r;
@@ -48,6 +49,12 @@ public static class SignPainter
         ['R'] = new[] { "11110", "10001", "10001", "11110", "10100", "10010", "10001" },
         ['M'] = new[] { "10001", "11011", "10101", "10101", "10001", "10001", "10001" },
         ['I'] = new[] { "01110", "00100", "00100", "00100", "00100", "00100", "01110" },
+        ['D'] = new[] { "11110", "10001", "10001", "10001", "10001", "10001", "11110" },
+        ['L'] = new[] { "10000", "10000", "10000", "10000", "10000", "10000", "11111" },
+        ['N'] = new[] { "10001", "11001", "10101", "10101", "10011", "10001", "10001" },
+        ['W'] = new[] { "10001", "10001", "10001", "10101", "10101", "11011", "10001" },
+        ['A'] = new[] { "01110", "10001", "10001", "11111", "10001", "10001", "10001" },
+        ['Y'] = new[] { "10001", "10001", "01010", "00100", "00100", "00100", "00100" },
     };
 
     // distance to text centred at c with glyph cell height h
@@ -141,11 +148,87 @@ public static class SignPainter
 
     struct Layer { public Func<Vector2, float> D; public Color C; }
 
-    public static Texture2D Paint(TrafficSignKind kind, int limit, bool back)
+    public static Texture2D Paint(TrafficSignKind kind, int limit, bool back) => Paint(kind, limit, back, SignStyle.Vienna);
+
+    public static Texture2D Paint(TrafficSignKind kind, int limit, bool back, SignStyle style)
     {
         var layers = new List<Layer>();
         void L(Func<Vector2, float> d, Color c) => layers.Add(new Layer { D = d, C = c });
-        Func<Vector2, float> outline;
+        Func<Vector2, float> outline = null;
+        string num = Mathf.Clamp(limit, 0, 999).ToString();
+        bool northAmerica = style == SignStyle.UnitedStates || style == SignStyle.Canada;
+        // the country's own signs, where they differ; the rest as the Vienna Convention draws them
+        if (style == SignStyle.UnitedStates && kind == TrafficSignKind.SpeedLimit)
+        {
+            // R2-1: SPEED LIMIT over the number on a white upright rectangle with a black border
+            outline = p => Box(p, new Vector2(0.72f, 0.96f)) - 0.03f;
+            L(outline, White);
+            L(p => Mathf.Abs(Box(p, new Vector2(0.65f, 0.89f)) - 0.02f) - 0.022f, Black);
+            L(p => Mathf.Min(Text(p, "SPEED", new Vector2(0f, 0.6f), 0.2f), Text(p, "LIMIT", new Vector2(0f, 0.3f), 0.2f)), Black);
+            L(p => Text(p, num, new Vector2(0f, -0.34f), limit >= 100 ? 0.46f : 0.6f), Black);
+        }
+        else if (style == SignStyle.Canada && kind == TrafficSignKind.SpeedLimit)
+        {
+            // Quebec: the limit in a red ring on a white upright rectangle
+            outline = p => Box(p, new Vector2(0.72f, 0.96f)) - 0.03f;
+            L(outline, White);
+            L(p => Mathf.Abs(Box(p, new Vector2(0.65f, 0.89f)) - 0.02f) - 0.018f, Black);
+            L(p => Mathf.Abs(Circle(p - new Vector2(0f, 0.08f), 0.56f)) - 0.08f, Red);
+            L(p => Text(p, num, new Vector2(0f, 0.08f), limit >= 100 ? 0.34f : 0.44f), Black);
+        }
+        else if (style == SignStyle.UnitedStates && kind == TrafficSignKind.GiveWay)
+        {
+            // R1-2: YIELD in red in the white triangle
+            outline = p => Polygon(p - new Vector2(0, 0.22f), 3, 1.0f, Mathf.PI / 2f);
+            L(outline, Red);
+            L(p => Polygon(p - new Vector2(0, 0.22f), 3, 0.7f, Mathf.PI / 2f), White);
+            L(p => Text(p, "YIELD", new Vector2(0f, 0.36f), 0.17f), Red);
+        }
+        else if (northAmerica && kind == TrafficSignKind.NoEntry)
+        {
+            // R5-1: DO NOT ENTER
+            outline = p => Circle(p, 0.98f);
+            L(outline, Red);
+            L(p => Box(p, new Vector2(0.72f, 0.12f)), White);
+            L(p => Mathf.Min(Text(p, "DO NOT", new Vector2(0f, 0.42f), 0.18f), Text(p, "ENTER", new Vector2(0f, -0.42f), 0.18f)), White);
+        }
+        else if (northAmerica && kind == TrafficSignKind.OneWay)
+        {
+            // R6-2: white arrow on a black upright rectangle, ONE WAY under it
+            outline = p => Box(p, new Vector2(0.6f, 0.96f)) - 0.03f;
+            L(outline, White);
+            L(p => Box(p, new Vector2(0.55f, 0.91f)) - 0.02f, Black);
+            L(p => Arrow(p, new Vector2(0f, -0.05f), new Vector2(0f, 0.8f), 0.11f), White);
+            L(p => Mathf.Min(Text(p, "ONE", new Vector2(0f, -0.35f), 0.17f), Text(p, "WAY", new Vector2(0f, -0.66f), 0.17f)), White);
+        }
+        else if ((northAmerica || style == SignStyle.LatinAmerica) && kind == TrafficSignKind.PedestrianCrossing)
+        {
+            // W11-2 and Latin America's A-32: a walking person on a diamond, fluorescent yellow-green in the US and Canada,
+            // yellow further south
+            var face = style == SignStyle.LatinAmerica ? Yellow : YellowGreen;
+            outline = p => Polygon(p, 4, 0.98f, Mathf.PI / 4f);
+            L(outline, Black);
+            L(p => Polygon(p, 4, 0.93f, Mathf.PI / 4f), face);
+            L(p => Mathf.Abs(Polygon(p, 4, 0.86f, Mathf.PI / 4f)) - 0.018f, Black);
+            L(p => Person(p, new Vector2(0f, -0.05f), 0.42f), Black);
+        }
+        else if (northAmerica && kind == TrafficSignKind.Children)
+        {
+            // S1-1: the school sign, a pentagon in fluorescent yellow-green with two children
+            outline = p => Mathf.Max(Box(p, new Vector2(0.8f, 0.95f)), (Mathf.Abs(p.x) + p.y - 0.95f) * 0.7071f);
+            L(outline, Black);
+            L(p => Mathf.Max(Box(p, new Vector2(0.74f, 0.89f)), (Mathf.Abs(p.x) + p.y - 0.95f) * 0.7071f + 0.06f), YellowGreen);
+            L(p => Mathf.Min(Person(p, new Vector2(-0.18f, -0.25f), 0.3f), Person(p, new Vector2(0.2f, -0.33f), 0.24f)), Black);
+        }
+        else if (style == SignStyle.Japan && kind == TrafficSignKind.SpeedLimit)
+        {
+            // Japan: the number in blue
+            outline = p => Circle(p, 0.98f);
+            L(outline, Red);
+            L(p => Circle(p, 0.78f), White);
+            L(p => Text(p, num, Vector2.zero, limit >= 100 ? 0.5f : 0.62f), Blue);
+        }
+        if (outline == null)
         switch (kind)
         {
             case TrafficSignKind.Stop:

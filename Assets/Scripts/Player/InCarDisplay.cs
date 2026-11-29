@@ -11,7 +11,8 @@ using UnityEngine;
 /// the car's own dashboard, replacing its old speedometer). Its states follow the automation
 /// (AutomatedDriving): MANUAL, AUTOMATED, TAKEOVER (a take-over request); elements of the state ANY
 /// are always shown.
-/// Live values for text and for gauges and bars ("value"): {speed} (km/h), {rpm}, {gear} (P, R, N,
+/// Live values for text and for gauges and bars ("value"): {speed} (km/h; mph on US and UK maps, where "km/h" in a
+/// text reads "mph"), {rpm}, {gear} (P, R, N,
 /// D1...), {mode}, {time_left} (seconds left to take over), {reaction} (last take-over reaction
 /// time, s), {slider} (response slider), {clock} (time of day), {trial_time} (s), {distance} (km
 /// driven), {surface} (road surface), {message} (the message shown now).
@@ -62,9 +63,22 @@ public class InCarDisplay : DesignedEhmi
         }
     }
 
+    /// <summary>Speeds in mph where the country's cars show them (the US and the UK, from the city map's country).</summary>
+    static bool Mph
+    {
+        get
+        {
+            var c = OsmMap.Current != null ? OsmMap.Current.Info.Country : null;
+            return c == "United States" || c == "United Kingdom";
+        }
+    }
+
     protected override string FillText(string text)
     {
-        if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text;
+        if (string.IsNullOrEmpty(text)) return text;
+        bool mph = Mph;
+        if (mph) text = text.Replace("km/h", "mph");
+        if (text.IndexOf('{') < 0) return text;
         var ci = CultureInfo.InvariantCulture;
         float speed = _rb != null ? Mathf.Abs(Vector3.Dot(_rb.linearVelocity, _rb.transform.forward)) * 3.6f : 0f;
         float left = _automation != null && _automation.State == AutomatedDriving.Control.TakeOverRequested
@@ -75,6 +89,7 @@ public class InCarDisplay : DesignedEhmi
         string clock = "";
         if (text.Contains("{clock}") && env != null) { float h = Mathf.Repeat(env.TimeOfDay, 24f); clock = $"{(int)h:00}:{(int)((h - (int)h) * 60f):00}"; }
         if (text.Contains("{message}")) text = text.Replace("{message}", _shown.Count > 0 ? _shown[_shown.Count - 1].M.text : "");
+        if (mph) speed *= 0.621371f;
         return text.Replace("{speed}", Mathf.RoundToInt(speed).ToString(ci))
                    .Replace("{rpm}", _dyn != null ? Mathf.RoundToInt(_dyn.Rpm).ToString(ci) : "0")
                    .Replace("{gear}", Gear())

@@ -11,6 +11,12 @@ public enum TrafficSignKind
     DeadEnd, ResidentialZone,
 }
 
+/// <summary>The look of the signs where a city map is: the Vienna Convention's (Europe and most of the world), the US
+/// MUTCD's (SPEED LIMIT rectangles, YIELD, DO NOT ENTER, yellow-green crossing and school signs), Canada's (Quebec:
+/// the limit in a red ring on a white rectangle), the UK's (Belisha beacons at zebra crossings), Japan's (blue limit
+/// numbers) and Latin America's (yellow crossing diamonds).</summary>
+public enum SignStyle { Vienna, UnitedStates, Canada, UnitedKingdom, Japan, LatinAmerica }
+
 /// <summary>
 /// A traffic sign on a pole (#24), drawn from code in the style of the Vienna Convention used in
 /// Europe (stop, give way, speed limit, pedestrian crossing, no entry, one way, priority road,
@@ -28,11 +34,14 @@ public class TrafficSign : MonoBehaviour
     public float Size = 0.65f;
     [Tooltip("Height of the sign's lower edge above the ground (m).")]
     public float Height = 2.2f;
+    [Tooltip("The country's look of the sign (city maps set it from the map's country).")]
+    public SignStyle Style = SignStyle.Vienna;
 
     const string VisualName = "Sign (generated)";
     TrafficSignKind _builtKind;
     int _builtLimit;
     float _builtSize, _builtHeight;
+    SignStyle _builtStyle;
 
     void OnEnable() => Rebuild();
 
@@ -47,14 +56,17 @@ public class TrafficSign : MonoBehaviour
     public void Rebuild()
     {
         var existing = transform.Find(VisualName);
-        if (existing != null && _builtKind == Kind && _builtLimit == SpeedLimit && Mathf.Approximately(_builtSize, Size) && Mathf.Approximately(_builtHeight, Height)) return;
+        if (existing != null && _builtKind == Kind && _builtLimit == SpeedLimit && Mathf.Approximately(_builtSize, Size) && Mathf.Approximately(_builtHeight, Height) && _builtStyle == Style) return;
         if (existing != null)
         {
             if (Application.isPlaying) Destroy(existing.gameObject); else DestroyImmediate(existing.gameObject);
         }
-        _builtKind = Kind; _builtLimit = SpeedLimit; _builtSize = Size; _builtHeight = Height;
+        _builtKind = Kind; _builtLimit = SpeedLimit; _builtSize = Size; _builtHeight = Height; _builtStyle = Style;
         var root = new GameObject(VisualName) { hideFlags = HideFlags.DontSave }.transform;
         root.SetParent(transform, false);
+
+        // a zebra crossing in the UK has no sign: a Belisha beacon, an amber globe on a black-and-white pole, on each side
+        if (Style == SignStyle.UnitedKingdom && Kind == TrafficSignKind.PedestrianCrossing) { Beacon(root); return; }
 
         float plateH = Size;
         float top = Height + plateH;
@@ -72,9 +84,49 @@ public class TrafficSign : MonoBehaviour
         plate.localPosition = new Vector3(0f, Height + plateH / 2f, 0f);
         float w = Size;
         // the picture faces the object's forward (+z) axis: point that at the oncoming traffic
-        Quad(plate, "Front", PlateMesh(w, plateH, false), SignMaterial(Kind, SpeedLimit));
-        Quad(plate, "Back", PlateMesh(w, plateH, true), BackMaterial(Kind, SpeedLimit));
+        Quad(plate, "Front", PlateMesh(w, plateH, false), SignMaterial(Kind, SpeedLimit, Style));
+        Quad(plate, "Back", PlateMesh(w, plateH, true), BackMaterial(Kind, SpeedLimit, Style));
     }
+
+    void Beacon(Transform root)
+    {
+        // the pole in bands of black and white, 2.4 m; the globe 0.3 m across on top, lit
+        const int bands = 8; const float h = 2.4f;
+        for (int i = 0; i < bands; i++)
+        {
+            var band = Quad(root, "Pole band", PoleMesh(0.04f, h / bands), i % 2 == 0 ? BeaconBlack : BeaconWhite);
+            band.transform.localPosition = new Vector3(0f, i * h / bands, 0f);
+        }
+        var col = root.GetChild(0).gameObject.AddComponent<BoxCollider>();
+        col.center = new Vector3(0f, 0.95f, 0f); col.size = new Vector3(0.1f, 1.9f, 0.1f);
+        var globe = Quad(root, "Globe", SphereMesh, BeaconGlobe);
+        globe.transform.localPosition = new Vector3(0f, h + 0.15f, 0f);
+        globe.transform.localScale = Vector3.one * 0.3f;
+    }
+
+    static Mesh SphereMesh
+    {
+        get
+        {
+            if (_meshes.TryGetValue("sphere", out var m) && m != null) return m;
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            m = tmp.GetComponent<MeshFilter>().sharedMesh;
+            if (Application.isPlaying) Destroy(tmp); else DestroyImmediate(tmp);
+            return _meshes["sphere"] = m;
+        }
+    }
+
+    static Material Plain(string key, Color c, float smooth, Color emission)
+    {
+        if (_materials.TryGetValue(key, out var m) && m != null) return m;
+        m = new Material(LitShader) { name = key, hideFlags = HideFlags.DontSave };
+        m.SetColor("_BaseColor", c); m.SetFloat("_Smoothness", smooth);
+        if (emission.maxColorComponent > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission); }
+        return _materials[key] = m;
+    }
+    static Material BeaconBlack => Plain("Beacon black", new Color(0.05f, 0.05f, 0.05f), 0.4f, Color.black);
+    static Material BeaconWhite => Plain("Beacon white", new Color(0.9f, 0.9f, 0.88f), 0.4f, Color.black);
+    static Material BeaconGlobe => Plain("Beacon globe", new Color(1f, 0.55f, 0.08f), 0.7f, new Color(1f, 0.45f, 0.05f) * 1.2f);
 
     static GameObject Quad(Transform parent, string name, Mesh mesh, Material mat)
     {
@@ -153,17 +205,17 @@ public class TrafficSign : MonoBehaviour
         return m;
     }
 
-    static Material SignMaterial(TrafficSignKind kind, int limit)
+    static Material SignMaterial(TrafficSignKind kind, int limit, SignStyle style)
     {
-        var key = $"{kind} {limit}";
+        var key = $"{kind} {limit} {style}";
         if (_materials.TryGetValue(key, out var m) && m != null) return m;
-        return _materials[key] = Cutout("Sign " + key, SignPainter.Paint(kind, limit, false), 0.55f);
+        return _materials[key] = Cutout("Sign " + key, SignPainter.Paint(kind, limit, false, style), 0.55f);
     }
 
-    static Material BackMaterial(TrafficSignKind kind, int limit)
+    static Material BackMaterial(TrafficSignKind kind, int limit, SignStyle style)
     {
-        var key = $"back {kind}";
+        var key = $"back {kind} {style}";
         if (_materials.TryGetValue(key, out var m) && m != null) return m;
-        return _materials[key] = Cutout("Sign back " + kind, SignPainter.Paint(kind, limit, true), 0.3f);
+        return _materials[key] = Cutout("Sign back " + kind + " " + style, SignPainter.Paint(kind, limit, true, style), 0.3f);
     }
 }

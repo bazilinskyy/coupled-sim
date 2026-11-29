@@ -3439,6 +3439,21 @@ public partial class OsmMapGenerator
     public int SignCount;
     const int MaxSigns = 600;
 
+    /// <summary>The look of a country's traffic signs (OpenStreetMap's signs are drawn in it; the Dutch register's signs
+    /// keep the Vienna Convention's look).</summary>
+    public static SignStyle SignStyleFor(string country)
+    {
+        switch (country)
+        {
+            case "United States": return SignStyle.UnitedStates;
+            case "Canada": return SignStyle.Canada;
+            case "United Kingdom": return SignStyle.UnitedKingdom;
+            case "Japan": return SignStyle.Japan;
+            case "Brazil": case "Peru": case "Uruguay": return SignStyle.LatinAmerica;
+            default: return SignStyle.Vienna;
+        }
+    }
+
     static int SpeedNumber(string maxspeed)
     {
         if (string.IsNullOrEmpty(maxspeed)) return 0;
@@ -3476,7 +3491,7 @@ public partial class OsmMapGenerator
             go.transform.SetPositionAndRotation(P(p, PavementHeight), Quaternion.LookRotation(new Vector3(-travel.X, 0f, -travel.Y), Vector3.up));
             go.SetActive(false);
             var s = go.AddComponent<TrafficSign>();
-            s.Kind = kind; s.SpeedLimit = limit;
+            s.Kind = kind; s.SpeedLimit = limit; s.Style = SignStyleFor(_map.Country);
             s.Size = width >= 7f ? 0.75f : 0.6f;
             go.SetActive(true);
             SignCount++;
