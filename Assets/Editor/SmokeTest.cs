@@ -272,6 +272,35 @@ public static class SmokeTest
                 Debug.Log($"SmokeTest: ride plan {Environment.GetCommandLineArgs()[ri + 1]}");
             }
         }
+        // -smokeWalkPlan "wait:8;turn:-40:1.2;wait:2;turn:40:1.2;go:9;wait:4": a pedestrian participant's walk over game time
+        // (steps of seconds: stand, turn the body that many degrees in that time, walk ahead, stop), e.g. to film waiting at
+        // a crossing, looking for traffic and crossing; then standing
+        int wpi = Array.IndexOf(Environment.GetCommandLineArgs(), "-smokeWalkPlan");
+        if (wpi >= 0 && wpi + 1 < Environment.GetCommandLineArgs().Length && NetworkingManager.Instance != null && NetworkingManager.Instance.PlayerSystem.LocalPlayer != null)
+        {
+            var walker = NetworkingManager.Instance.PlayerSystem.LocalPlayer.GetComponent<KeyboardPlayerMovement>();
+            if (walker != null)
+            {
+                if (_walkPlanStart < 0f) { _walkPlanStart = Time.time; Debug.Log($"SmokeTest: walk plan {Environment.GetCommandLineArgs()[wpi + 1]}"); }
+                float at = 0f, t = Time.time - _walkPlanStart;
+                Vector2 move = Vector2.zero; float turn = 0f;
+                foreach (var st in Environment.GetCommandLineArgs()[wpi + 1].Split(';').Select(x => x.Split(':')))
+                {
+                    float len = float.Parse(st[st[0] == "turn" ? 2 : 1], System.Globalization.CultureInfo.InvariantCulture);
+                    if (t < at + len)
+                    {
+                        if (st[0] == "go") move = new Vector2(0f, 1f);
+                        else if (st[0] == "turn") turn = float.Parse(st[1], System.Globalization.CultureInfo.InvariantCulture) / Mathf.Max(0.1f, len);
+                        break;
+                    }
+                    at += len;
+                }
+                walker.UseExternalInput = true;
+                walker.ExternalMove = move;
+                walker.ExternalTurnRate = turn;
+                walker.ExternalRun = false;
+            }
+        }
         // -smokeRide drive,steer: ride the participant's two-wheeler (if any) with fixed input
         var ride = SessionState.GetString(KeyRide, "");
         if (ride.Length > 0)
@@ -569,15 +598,18 @@ public static class SmokeTest
             }
             else if (view.Trim().StartsWith("sign") && !view.Trim().StartsWith("signal") && local != null)
             {
-                // "sign" or "sign:CyclePath": the nearest such traffic sign, from 7 m in front of it at eye height
-                var kind = view.Trim().Length > 5 ? view.Trim().Substring(5) : "";
+                // "sign" or "sign:CyclePath": the nearest such traffic sign, from 7 m in front of it at eye height;
+                // "sign:CyclePath:2" the third nearest
+                var spec = (view.Trim().Length > 5 ? view.Trim().Substring(5) : "").Split(':');
+                var kind = spec[0]; int nth = spec.Length > 1 ? int.Parse(spec[1]) : 0;
                 var sg = UnityEngine.Object.FindObjectsByType<TrafficSign>(FindObjectsSortMode.None)
                     .Where(x => kind.Length == 0 || string.Equals(x.Kind.ToString(), kind, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(x => (x.transform.position - local.transform.position).sqrMagnitude).FirstOrDefault();
+                    .OrderBy(x => (x.transform.position - local.transform.position).sqrMagnitude).Skip(nth).FirstOrDefault();
                 if (sg == null) { UnityEngine.Object.DestroyImmediate(camGo); sb.AppendLine($"Screenshot '{view.Trim()}' skipped: no sign"); continue; }
                 var p = sg.transform.position;
                 camGo.transform.position = p + sg.transform.forward * 7f + sg.transform.right * 1.5f + Vector3.up * 1.7f;
                 camGo.transform.LookAt(p + Vector3.up * (sg.Height + 0.3f));
+                InFrontOfBlock(camGo.transform, p + Vector3.up * (sg.Height + 0.3f));
                 sb.AppendLine($"Sign shot: {sg.name} at {p}");
             }
             else if (view.Trim().StartsWith("signal") || view.Trim().StartsWith("arrow"))
@@ -605,6 +637,7 @@ public static class SmokeTest
                 {
                     camGo.transform.position = p + toTraffic * 30f + Vector3.up * -3.7f;
                     camGo.transform.LookAt(p - toTraffic * 10f + Vector3.up * -3.2f);
+                    InFrontOfBlock(camGo.transform, p);
                 }
                 sb.AppendLine($"Signal shot: {l.name} at {p}, state {l.State}");
             }
@@ -690,6 +723,20 @@ public static class SmokeTest
             if (iss >= 0 && iss + 1 < Environment.GetCommandLineArgs().Length) { var wh = Environment.GetCommandLineArgs()[iss + 1].Split('x'); sw = int.Parse(wh[0]); sh = int.Parse(wh[1]); }
             SaveCamera(c, path, sw, sh);
             sb.AppendLine($"Screenshot: {path}");
+            // -smokeProbe "u,v;u,v": what is at those points of each view (0..1 from the bottom left), to find an object seen
+            // in a picture
+            int ipr = Array.IndexOf(Environment.GetCommandLineArgs(), "-smokeProbe");
+            if (ipr >= 0 && ipr + 1 < Environment.GetCommandLineArgs().Length)
+                foreach (var uv in Environment.GetCommandLineArgs()[ipr + 1].Split(';'))
+                {
+                    var f = uv.Split(',').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    if (Physics.Raycast(c.ViewportPointToRay(new Vector3(f[0], f[1], 0f)), out var ph, 2000f, ~0, QueryTriggerInteraction.Ignore))
+                    {
+                        var r = ph.collider.GetComponent<Renderer>();
+                        sb.AppendLine($"Probe {uv}: {PathOf(ph.collider.transform)} at {ph.point}, {ph.distance:F1} m, material {(r != null && r.sharedMaterial != null ? r.sharedMaterial.name : "-")}, triangle {ph.triangleIndex}");
+                    }
+                    else sb.AppendLine($"Probe {uv}: nothing");
+                }
             UnityEngine.Object.DestroyImmediate(camGo);
             _shotsDone = shot;
             _viewLog = sb.ToString(viewLogStart, sb.Length - viewLogStart);
@@ -701,7 +748,9 @@ public static class SmokeTest
             .OrderByDescending(x => x.depth).FirstOrDefault();
         if (own != null && WaitForReflections(own.transform)) return;
         EnvironmentController.ViewerOverride = null;
-        foreach (var cam in UnityEngine.Object.FindObjectsByType<Camera>())
+        // (the cameras that draw the world first: the overlay camera, drawing only its own layer over a cleared depth, came
+        // first now and then and saved a black picture as the participant's view, right_hand_drive.jpg among them)
+        foreach (var cam in UnityEngine.Object.FindObjectsByType<Camera>().OrderBy(x => (x.cullingMask & 1) != 0 ? 0 : 1).ThenBy(x => x.depth))
         {
             if (!cam.isActiveAndEnabled || cam.targetTexture != null) continue;
             var path = Path.Combine(outDir, $"camera{shot++}_{San(cam.name)}.png");
@@ -848,12 +897,24 @@ public static class SmokeTest
         rt.Release();
     }
 
+    /// <summary>A shot's camera moved in front of whatever stands between it and what it shows (a tree trunk filled a
+    /// picture of a traffic light in Eindhoven), keeping its direction.</summary>
+    static void InFrontOfBlock(Transform cam, Vector3 subject)
+    {
+        var toCam = cam.position - subject; float len = toCam.magnitude;
+        if (len < 3f) return;
+        var dir = toCam / len;
+        if (Physics.Raycast(subject + dir * 1.5f, dir, out var hit, len - 1.5f, ~0, QueryTriggerInteraction.Ignore))
+            cam.position = hit.point - dir * 0.6f;
+    }
+
     // -smokeLineup "ToyotaCorolla,DafXF95,...": those vehicle prefabs parked ahead of the participant (for pictures of
     // vehicles in a real street; their scripts are removed, they only stand there). Besides vehicles: two-wheelers with
     // their riders (Bicycle, EScooter, Moped, RaceBicycle), pedestrians (ped:Female_Adult_01, ped:Claudia), animals (animal:Dog) and
     // the drone (Drone, hovering). -smokeLineupAngle deg: 0 a queue in the oncoming lane facing the participant; e.g. 45
     // side by side at that angle (echelon parking), fronts on a line, facing the camera of the "lineup" view.
     // -smokeLineupAt x,z,heading: the line's start and direction instead of ahead of the participant.
+    static float _walkPlanStart = -1f;
     static bool _lineupDone;
     static Vector3 _lineupStart, _lineupDir, _lineupRight; static float _lineupLength, _lineupAngle;
     static readonly List<GameObject> _lineupPlaced = new List<GameObject>();
