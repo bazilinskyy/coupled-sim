@@ -598,11 +598,13 @@ public static class SmokeTest
             }
             else if (view.Trim().StartsWith("sign") && !view.Trim().StartsWith("signal") && local != null)
             {
-                // "sign" or "sign:CyclePath": the nearest such traffic sign, from 7 m in front of it at eye height
-                var kind = view.Trim().Length > 5 ? view.Trim().Substring(5) : "";
+                // "sign" or "sign:CyclePath": the nearest such traffic sign, from 7 m in front of it at eye height;
+                // "sign:CyclePath:2" the third nearest
+                var spec = (view.Trim().Length > 5 ? view.Trim().Substring(5) : "").Split(':');
+                var kind = spec[0]; int nth = spec.Length > 1 ? int.Parse(spec[1]) : 0;
                 var sg = UnityEngine.Object.FindObjectsByType<TrafficSign>(FindObjectsSortMode.None)
                     .Where(x => kind.Length == 0 || string.Equals(x.Kind.ToString(), kind, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(x => (x.transform.position - local.transform.position).sqrMagnitude).FirstOrDefault();
+                    .OrderBy(x => (x.transform.position - local.transform.position).sqrMagnitude).Skip(nth).FirstOrDefault();
                 if (sg == null) { UnityEngine.Object.DestroyImmediate(camGo); sb.AppendLine($"Screenshot '{view.Trim()}' skipped: no sign"); continue; }
                 var p = sg.transform.position;
                 camGo.transform.position = p + sg.transform.forward * 7f + sg.transform.right * 1.5f + Vector3.up * 1.7f;
@@ -721,6 +723,20 @@ public static class SmokeTest
             if (iss >= 0 && iss + 1 < Environment.GetCommandLineArgs().Length) { var wh = Environment.GetCommandLineArgs()[iss + 1].Split('x'); sw = int.Parse(wh[0]); sh = int.Parse(wh[1]); }
             SaveCamera(c, path, sw, sh);
             sb.AppendLine($"Screenshot: {path}");
+            // -smokeProbe "u,v;u,v": what is at those points of each view (0..1 from the bottom left), to find an object seen
+            // in a picture
+            int ipr = Array.IndexOf(Environment.GetCommandLineArgs(), "-smokeProbe");
+            if (ipr >= 0 && ipr + 1 < Environment.GetCommandLineArgs().Length)
+                foreach (var uv in Environment.GetCommandLineArgs()[ipr + 1].Split(';'))
+                {
+                    var f = uv.Split(',').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    if (Physics.Raycast(c.ViewportPointToRay(new Vector3(f[0], f[1], 0f)), out var ph, 2000f, ~0, QueryTriggerInteraction.Ignore))
+                    {
+                        var r = ph.collider.GetComponent<Renderer>();
+                        sb.AppendLine($"Probe {uv}: {PathOf(ph.collider.transform)} at {ph.point}, {ph.distance:F1} m, material {(r != null && r.sharedMaterial != null ? r.sharedMaterial.name : "-")}, triangle {ph.triangleIndex}");
+                    }
+                    else sb.AppendLine($"Probe {uv}: nothing");
+                }
             UnityEngine.Object.DestroyImmediate(camGo);
             _shotsDone = shot;
             _viewLog = sb.ToString(viewLogStart, sb.Length - viewLogStart);
@@ -732,7 +748,9 @@ public static class SmokeTest
             .OrderByDescending(x => x.depth).FirstOrDefault();
         if (own != null && WaitForReflections(own.transform)) return;
         EnvironmentController.ViewerOverride = null;
-        foreach (var cam in UnityEngine.Object.FindObjectsByType<Camera>())
+        // (the cameras that draw the world first: the overlay camera, drawing only its own layer over a cleared depth, came
+        // first now and then and saved a black picture as the participant's view, right_hand_drive.jpg among them)
+        foreach (var cam in UnityEngine.Object.FindObjectsByType<Camera>().OrderBy(x => (x.cullingMask & 1) != 0 ? 0 : 1).ThenBy(x => x.depth))
         {
             if (!cam.isActiveAndEnabled || cam.targetTexture != null) continue;
             var path = Path.Combine(outDir, $"camera{shot++}_{San(cam.name)}.png");
