@@ -77,20 +77,38 @@ shows: seconds from, length.
 | Clip | Role | `-smokeParams` | Camera | `-videoStart` / `-videoSeconds` | Window | Extra |
 |---|---|---|---|---|---|---|
 | rush_eindhoven | 2 | `map=Eindhoven;start=51.44844,5.48535,90;destination=51.44838,5.49000;time=08:15;weather=Clear;maxCyclists=250` | `chase=rel:0,3.4,-7.5,0,13,64` | 4 / 40 | 6, 20 | `-videoListener 1` |
-| cycle_ghent | 2 | `map=Ghent;time=10:30;weather=Clear;start=51.054091,3.718936,235` | `chase=rel:0,1.8,-3.6,0,8,62` | 6 / 40 | 13, 20 | `-videoListener 1` |
+| cycle_ghent | 2 | `map=Ghent;time=10:30;weather=Clear;start=51.054091,3.718936,235` | `chase=rel:0,1.8,-3.6,0,8,62` | 6 / 40 | 0, 20 | `-videoListener 1` |
 | walk_boulder | 1 | `map=Boulder;time=08:30;weather=Clear;start=40.01795,-105.2788,90;animalMix=Dog:1,Deer:1,Pigeon:6;animalRole=1;animalRadius=30;animalAhead=12` | `chase=rel:0,1.9,-3.2,0,6,62` | 6 / 30 | 0, 20 | |
 | race_stellenbosch | 7 | `map=Stellenbosch;time=10:30;weather=Clear;animalMix=Horse:1,Dog:1,Pigeon:4` | `chase=rel:0,1.8,-3.8,0,8,62` | 6 / 30 | 6, 20 | `-videoListener 1` |
 | escooter_tokyo | 3 | `map=Tokyo;time=11:00;weather=Clear` | `chase=rel:0,1.8,-3.8,0,8,62` | 6 / 30 | 0, 20 | `-videoListener 1` |
 | drive_saopaulo | 0 | `map=SaoPaulo;time=16:00;weather=Clear;start=-23.5605,-46.6573,129` | `chase=rel:0,2.4,-6.5,0,10,60` | 6 / 30 | 0, 20 | `-autopilot 40 -driverCar ToyotaCorolla` |
 | bus_nairobi | 0 | `map=Nairobi;time=10:00;weather=Clear` | `chase=rel:0,5,-16,0,12,60` | 6 / 30 | 4, 20 | `-autopilot 35 -driverCar ArticulatedBus` |
 | moped_hcmc | 4 | `map=HoChiMinhCity;time=17:30;weather=Clear` | `chase=rel:0,2.4,-4.5,0,12,62` | 6 / 30 | 0, 20 | |
-| rain_london | 0 | `map=London;time=17:30;weather=HeavyRain;animalMix=Fox:1,Pigeon:6` | `own=driver` | 6 / 48 | 12, 20 | `-autopilot 35` |
+| rain_london | 0 | `map=London;time=17:30;weather=HeavyRain;animalMix=Fox:1,Pigeon:6` | `own=driver:45` | 6 / 48 | 12, 20 | `-autopilot 35 -driverCar ToyotaCorolla` |
 | snow_montreal | 0 | `map=Montreal;time=15:00;weather=LightSnow;animalMix=Husky:1,Pigeon:4` | `chase=rel:0,2.3,-6.5,0,9,58` | 30 / 24 | 6, 18 | `-autopilot 40` |
 | dusk_newyork | 0 | `map=NewYork;time=20:25;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 4, 20 | `-autopilot 40` |
 | dusk_sydney | 0 | `map=Sydney;time=16:50;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
 | dusk_barcelona | 0 | `map=Barcelona;time=21:20;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
-| drone_tue | 6 | `location=51.4479,5.4904,500;time=10:30;weather=Clear` | `own=driver` | 9 / 20 | 0, 20 | `-smokeFly 0.3,0.05,0.5,0 -droneView chase` |
+| drone_tue | 6 | `location=51.4479,5.4904,500;time=10:30;weather=Clear` | `own=driver` | 9 / 20 | 5, 15 | `-smokeFly 0.3,0.05,0.5,0 -droneView chase` |
 | drone_delft | 6 | `map=Delft;time=10:30;weather=Clear;droneSwarm=10` | `own=driver` | 5 / 20 | 0, 20 | `-smokeFly 0.25,0.06,0.55,0 -droneView chase` |
+
+The two first-person clips at the top of the README (as in a human-factors experiment) are made the same way, without
+the autopilot:
+
+| Clip | Role | `-smokeParams` | Camera | `-videoStart` / `-videoSeconds` | Window | Extra |
+|---|---|---|---|---|---|---|
+| ped_zebra_eindhoven | 1 | `map=Eindhoven;start=51.448383,5.488484,330;time=08:15;weather=Clear;maxCyclists=250` | `driver` | 2 / 32 | 1, 26 | `-smokeWalkPlan "wait:3;turn:-53:1.0;go:5.2;turn:90:1.2;wait:2;turn:-70:1.0;wait:1.5;turn:140:1.6;wait:1.2;turn:-70:1.0;wait:0.5;go:7.3;turn:-90:1.2;wait:5"` |
+| tor_boulder | 0 | `map=Boulder;start=39.980965,-105.222687,118;destination=39.962811,-105.178607;takeOverAt=34;takeOverBudget=7;time=10:30;weather=Clear` | `driver:45` | 18 / 28 | 4, 22 | `-autopilot -driverCar ToyotaCorolla -liveReflections 0` |
+
+**A walk on foot, step by step:** `-smokeWalkPlan` walks a pedestrian participant over game time, in steps of seconds:
+`wait:s` stands, `turn:deg:s` turns the body that many degrees (positive to the right) in that time, `go:s` walks
+ahead at the walker's pace (about 1.4 m/s), each step after the one before; the participant then stands. The plan's
+clock starts with the experiment, so with `-videoStart 2` the video begins 2 s into it. To see where the walker goes,
+an overhead camera helps (`-videoCams "own=driver;top=rel:0,22,-2,0,85,70"`), or a still from above
+(`-smokeShot "at:x,30,z,yaw,90,40"`).
+
+**A driver's view:** `driver:45` renders the participant's own view with a 45° vertical field of view instead of the
+car camera's 60°, which in a 16:9 clip shows a narrow band of road between the headliner and the dashboard.
 
 The clips are cut and encoded with `ffmpeg -ss FROM -t 20 -i render.mp4 -c:v libx264 -preset slow -crf 24
 -pix_fmt yuv420p -af "volume=4dB" -c:a aac -b:a 192k -movflags +faststart clip.mp4`.
