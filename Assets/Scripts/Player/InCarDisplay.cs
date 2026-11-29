@@ -68,7 +68,7 @@ public class InCarDisplay : DesignedEhmi
     {
         get
         {
-            var c = OsmMap.Current != null && OsmMap.Current.Info != null ? OsmMap.Current.Info.Country : null;
+            var c = OsmMap.Current != null ? OsmMap.Current.Info.Country : null;
             return c == "United States" || c == "United Kingdom";
         }
     }
