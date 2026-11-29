@@ -267,6 +267,17 @@ public partial class OsmMapGenerator
         }
         var walls = new MeshBuilder(); var ceiling = new MeshBuilder(); var fronts = new MeshBuilder(); var columnsMb = new MeshBuilder();
         var frontMats = new Dictionary<Material, MeshBuilder>();
+        // the side walls in the façade of the building over them, as the ends are (the passage under Atlas in Eindhoven was
+        // lined with large blank grey planes inside a glass building); plain walls where the building is not known
+        var wallMats = new Dictionary<Material, MeshBuilder>();
+        MeshBuilder WallsAt(V2 q)
+        {
+            var bw = OsmBuildingAt(q);
+            var m = bw != null && _facadeStyles.TryGetValue(bw.Id, out var fs) && fs.Mat != null ? fs.Mat : null;
+            if (m == null) return walls;
+            if (!wallMats.TryGetValue(m, out var mb)) wallMats[m] = mb = new MeshBuilder();
+            return mb;
+        }
         for (int li = 0; li < _passageLines.Count; li++)
         {
             var (line, half, top) = _passageLines[li];
@@ -298,8 +309,9 @@ public partial class OsmMapGenerator
                         // walls (the right one faces left into the passage, the left one right), and the ceiling facing down
                         if (floor < top - 0.05f)
                         {
-                            walls.Quad(P(l0, floor), P(l1, floor), P(l1, top), P(l0, top), new Vector2(0, floor / 3f), new Vector2(u / 3f, floor / 3f), new Vector2(u / 3f, top / 3f), new Vector2(0, top / 3f));
-                            walls.Quad(P(r1, floor), P(r0, floor), P(r0, top), P(r1, top), new Vector2(0, floor / 3f), new Vector2(u / 3f, floor / 3f), new Vector2(u / 3f, top / 3f), new Vector2(0, top / 3f));
+                            var wm = WallsAt((p0 + p1) / 2f);
+                            wm.Quad(P(l0, floor), P(l1, floor), P(l1, top), P(l0, top), new Vector2(0, floor / 3f), new Vector2(u / 3f, floor / 3f), new Vector2(u / 3f, top / 3f), new Vector2(0, top / 3f));
+                            wm.Quad(P(r1, floor), P(r0, floor), P(r0, top), P(r1, top), new Vector2(0, floor / 3f), new Vector2(u / 3f, floor / 3f), new Vector2(u / 3f, top / 3f), new Vector2(0, top / 3f));
                         }
                         if (ceil) ceiling.Quad(P(l0, top), P(l1, top), P(r1, top), P(r0, top), new Vector2(0, 0), new Vector2(u / 3f, 0), new Vector2(u / 3f, 2f * half / 3f), new Vector2(0, 2f * half / 3f));
                         // a lintel over each open end (the façade's line), from the ceiling 2 m up into the building, both
@@ -312,8 +324,9 @@ public partial class OsmMapGenerator
                                 if (!open) continue;
                                 var pl = end == 0 ? l0 : l1; var pr = end == 0 ? r0 : r1;
                                 float lh = top + 2f;
-                                walls.Quad(P(pl, top), P(pr, top), P(pr, lh), P(pl, lh), new Vector2(0, top / 3f), new Vector2(2f * half / 3f, top / 3f), new Vector2(2f * half / 3f, lh / 3f), new Vector2(0, lh / 3f));
-                                walls.Quad(P(pr, top), P(pl, top), P(pl, lh), P(pr, lh), new Vector2(0, top / 3f), new Vector2(2f * half / 3f, top / 3f), new Vector2(2f * half / 3f, lh / 3f), new Vector2(0, lh / 3f));
+                                var lm = WallsAt((p0 + p1) / 2f);
+                                lm.Quad(P(pl, top), P(pr, top), P(pr, lh), P(pl, lh), new Vector2(0, top / 3f), new Vector2(2f * half / 3f, top / 3f), new Vector2(2f * half / 3f, lh / 3f), new Vector2(0, lh / 3f));
+                                lm.Quad(P(pr, top), P(pl, top), P(pl, lh), P(pr, lh), new Vector2(0, top / 3f), new Vector2(2f * half / 3f, top / 3f), new Vector2(2f * half / 3f, lh / 3f), new Vector2(0, lh / 3f));
                             }
                     }
                     k0 = k1 + 1;
@@ -345,6 +358,7 @@ public partial class OsmMapGenerator
         Emit(buildings, "Building passage ceilings", ceiling, Mat("Building passage ceilings", new Color(0.48f, 0.48f, 0.47f), 0.05f), true);
         Emit(buildings, "Building passage ends", fronts, Mat("Building passage walls", new Color(0.62f, 0.61f, 0.58f), 0.1f), true);
         foreach (var (mat, mb) in frontMats) Emit(buildings, "Building passage ends " + mat.name, mb, mat, true);
+        foreach (var (mat, mb) in wallMats) Emit(buildings, "Building passage walls " + mat.name, mb, mat, true);
     }
 
     /// <summary>
