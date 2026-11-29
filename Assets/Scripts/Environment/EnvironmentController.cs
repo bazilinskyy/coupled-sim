@@ -985,6 +985,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             mat.SetFloat("_Blend", 0f);
             mat.SetColor("_BaseColor", new Color(0.8f, 0.85f, 0.9f, 0.35f));
             Transparent(mat);
+            NotInsideCars(mat);
             renderer.sharedMaterial = mat;
         }
     }
@@ -1066,6 +1067,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             mat.SetTexture("_BaseMap", tex);
             mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.95f));
             Transparent(mat);
+            NotInsideCars(mat);
             // flakes right in front of the camera fade out (as a lens never sees them sharp), and none fills the view
             mat.SetFloat("_CameraFadingEnabled", 1f); mat.EnableKeyword("_FADING_ON");
             mat.SetVector("_CameraFadeParams", new Vector4(0.6f, 1f / 2.4f, 0f, 0f));   // near 0.6 m, fully there from 3 m
@@ -1076,6 +1078,19 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
     }
 
     // URP particle material set to alpha blending from code (the inspector sets these keywords and states itself)
+    /// <summary>Rain and snow fade out within 1.5 m of the camera, gone within 0.9 m: the particles fall through the car's
+    /// roof, and from the driver's seat streaks of rain fell inside the cabin, in front of the dashboard (rain_london clip).
+    /// (URP's particle shaders do this with camera fading; the editor's material inspector sets these values.)</summary>
+    static void NotInsideCars(Material mat)
+    {
+        const float near = 0.9f, far = 1.5f;
+        mat.SetFloat("_CameraFadingEnabled", 1f);
+        mat.SetFloat("_CameraNearFadeDistance", near);
+        mat.SetFloat("_CameraFarFadeDistance", far);
+        mat.SetVector("_CameraFadeParams", new Vector4(near, 1f / (far - near), 0f, 0f));
+        mat.EnableKeyword("_FADING_ON");
+    }
+
     static void Transparent(Material mat)
     {
         mat.SetFloat("_Surface", 1f);
