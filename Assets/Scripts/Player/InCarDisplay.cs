@@ -88,11 +88,16 @@ public class InCarDisplay : DesignedEhmi
                    .Replace("{slider}", ResponseInput.Local != null ? ResponseInput.Local.SliderValue.ToString("F0", ci) : "-");
     }
 
+    bool _moved;
+
     string Gear()
     {
         if (_dyn == null) return "D";
         if (_dyn.Gear < 0) return "R";
-        if (Mathf.Abs(_dyn.SpeedKmh) < 0.5f && VehicleInput.GetAxis("Throttle") < 0.05f) return "P";
+        // P only before the car first moves: stopped in traffic or at a light an automatic stays in D (the cluster showed P at
+        // every stop of the automated drive in London)
+        if (Mathf.Abs(_dyn.SpeedKmh) > 3f) _moved = true;
+        if (!_moved && Mathf.Abs(_dyn.SpeedKmh) < 0.5f && VehicleInput.GetAxis("Throttle") < 0.05f) return "P";
         return "D" + Mathf.Max(1, _dyn.Gear);
     }
 
