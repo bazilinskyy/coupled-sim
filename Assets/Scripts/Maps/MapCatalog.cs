@@ -17,6 +17,9 @@ public struct MapInfo
     public float UtcOffsetJune;
     public bool LeftHandTraffic;
     public string Area;
+    /// <summary>Bumps in the elevation data narrower than this (m) taken out of the terrain: structures the elevation
+    /// model kept (0: none; Tokyo's has a paved dome several metres high beside a street near Shibuya crossing).</summary>
+    public float TerrainBumps;
 
     /// <summary>
     /// Hours ahead of UTC on a day of the year: <see cref="UtcOffsetJune"/> with the country's summer time (the
@@ -58,7 +61,7 @@ public static class MapCatalog
         new MapInfo { Name = "Barcelona", City = "Barcelona", Country = "Spain", Continent = "Europe", Population = 1600000, Latitude = 41.3870, Longitude = 2.1700, UtcOffsetJune = 2, Area = "Plaça de Catalunya, Eixample" },
         new MapInfo { Name = "Ghent", City = "Ghent", Country = "Belgium", Continent = "Europe", Population = 265000, Latitude = 51.0543, Longitude = 3.7210, UtcOffsetJune = 2, Area = "historic centre" },
         // Asia
-        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing" },
+        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", TerrainBumps = 50f },
         new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1" },
         new MapInfo { Name = "LuangPrabang", City = "Luang Prabang", Country = "Laos", Continent = "Asia", Population = 56000, Latitude = 19.8890, Longitude = 102.1360, UtcOffsetJune = 7, Area = "old town" },
         // Africa

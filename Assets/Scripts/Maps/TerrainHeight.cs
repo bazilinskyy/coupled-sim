@@ -51,6 +51,40 @@ public sealed class TerrainHeight
         return t;
     }
 
+    /// <summary>Takes out bumps narrower than <paramref name="width"/> m (a morphological opening: the lowest height within
+    /// half that distance, then the highest of those): structures an elevation model kept, such as a paved dome several
+    /// metres high beside a street in Tokyo; hills and slopes wider than that stay as they are.</summary>
+    public void RemoveBumps(float width)
+    {
+        int k = Mathf.RoundToInt(width / 2f / _step);
+        if (k < 1) return;
+        var a = Filter(_h, k, true);
+        _h = Filter(a, k, false);
+        Min = float.MaxValue; Max = float.MinValue;
+        foreach (var v in _h) { Min = Mathf.Min(Min, v); Max = Mathf.Max(Max, v); }
+    }
+
+    // the lowest (or highest) value within k cells, along x then z (a square window)
+    float[] Filter(float[] src, int k, bool min)
+    {
+        var tmp = new float[src.Length]; var dst = new float[src.Length];
+        for (int j = 0; j < _nz; j++)
+            for (int i = 0; i < _nx; i++)
+            {
+                float v = src[j * _nx + i];
+                for (int d = Math.Max(0, i - k); d <= Math.Min(_nx - 1, i + k); d++) { float w = src[j * _nx + d]; v = min ? Math.Min(v, w) : Math.Max(v, w); }
+                tmp[j * _nx + i] = v;
+            }
+        for (int j = 0; j < _nz; j++)
+            for (int i = 0; i < _nx; i++)
+            {
+                float v = tmp[j * _nx + i];
+                for (int d = Math.Max(0, j - k); d <= Math.Min(_nz - 1, j + k); d++) { float w = tmp[d * _nx + i]; v = min ? Math.Min(v, w) : Math.Max(v, w); }
+                dst[j * _nx + i] = v;
+            }
+        return dst;
+    }
+
     /// <summary>Height (m) at a scene position; the grid's edge beyond it.</summary>
     public float At(float x, float z)
     {
