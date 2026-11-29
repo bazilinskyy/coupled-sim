@@ -1,9 +1,10 @@
+using System.Linq;
 using UnityEngine;
 
 /// <summary>
 /// Right-hand drive (#41): turns the participant's left-hand-drive car into a right-hand-drive one
-/// for cities with left-hand traffic. The body and interior model is mirrored (left to right), and
-/// the driver, passenger, steering wheel, instrument cluster, mirrors and cameras move to the other
+/// for cities with left-hand traffic. The interior is mirrored (left to right; the whole model where its
+/// parts are not named, but then its badges read backwards), and the driver, passenger, steering wheel, instrument cluster, mirrors and cameras move to the other
 /// side; the dashboard text and the steering wheel stay unmirrored. Driving physics are unchanged.
 /// Chosen per role (ExperimentRoleDefinition.Steering); Auto follows the city map. Every agent
 /// decides the same, as the role and the map are the same everywhere.
@@ -52,8 +53,31 @@ public static class RightHandDrive
         foreach (var t in model.GetComponentsInChildren<Transform>(true))
             if (System.Array.IndexOf(Readable, t.name) >= 0) readable.Add(t);
         foreach (var t in readable) t.SetParent(car.transform, true);
-        var s = model.localScale;
-        model.localScale = new Vector3(-s.x, s.y, s.z);
+        // the cabin mirrored, the body not, where the model names its parts (a detailed model: "interior", "dashboard", ...):
+        // a car is the same on both sides outside, and mirrored whole its badges and lettering read backwards ("ATOYOT" on
+        // the Corolla's boot in London); a model without such names is mirrored whole
+        var cabin = model.GetComponentsInChildren<Renderer>(true).Where(r => CabinPart(r.name)).Select(r => r.transform).ToList();
+        cabin = cabin.Where(t => !cabin.Any(o => o != t && t.IsChildOf(o))).ToList();   // a part inside another moves with it
+        if (cabin.Count > 0)
+        {
+            var mirror = new GameObject("Cabin (mirrored)").transform;
+            mirror.SetParent(model, false);
+            mirror.localScale = new Vector3(-1f, 1f, 1f);
+            foreach (var t in cabin)
+            {
+                // the part's place in the model kept, as seen in the mirror
+                var local = model.worldToLocalMatrix * t.localToWorldMatrix;
+                t.SetParent(mirror, false);
+                t.localPosition = local.GetColumn(3);
+                t.localRotation = local.rotation;
+                t.localScale = local.lossyScale;
+            }
+        }
+        else
+        {
+            var s = model.localScale;
+            model.localScale = new Vector3(-s.x, s.y, s.z);
+        }
         foreach (var path in Mirrored)
         {
             var t = car.transform.Find(path);
@@ -64,6 +88,9 @@ public static class RightHandDrive
         car.name += " (right-hand drive)";
         return true;
     }
+
+    static readonly string[] CabinWords = { "interior", "dashboard", "furniture", "seat", "steering", "cabin", "console", "pedal", "belt" };
+    static bool CabinPart(string name) { var n = name.ToLowerInvariant(); return CabinWords.Any(w => n.Contains(w)); }
 
     /// <summary>Mirrors a transform's local position and orientation in the car's left-right plane.</summary>
     public static void Reflect(Transform t)
