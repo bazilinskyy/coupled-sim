@@ -272,6 +272,35 @@ public static class SmokeTest
                 Debug.Log($"SmokeTest: ride plan {Environment.GetCommandLineArgs()[ri + 1]}");
             }
         }
+        // -smokeWalkPlan "wait:8;turn:-40:1.2;wait:2;turn:40:1.2;go:9;wait:4": a pedestrian participant's walk over game time
+        // (steps of seconds: stand, turn the body that many degrees in that time, walk ahead, stop), e.g. to film waiting at
+        // a crossing, looking for traffic and crossing; then standing
+        int wpi = Array.IndexOf(Environment.GetCommandLineArgs(), "-smokeWalkPlan");
+        if (wpi >= 0 && wpi + 1 < Environment.GetCommandLineArgs().Length && NetworkingManager.Instance != null && NetworkingManager.Instance.PlayerSystem.LocalPlayer != null)
+        {
+            var walker = NetworkingManager.Instance.PlayerSystem.LocalPlayer.GetComponent<KeyboardPlayerMovement>();
+            if (walker != null)
+            {
+                if (_walkPlanStart < 0f) { _walkPlanStart = Time.time; Debug.Log($"SmokeTest: walk plan {Environment.GetCommandLineArgs()[wpi + 1]}"); }
+                float at = 0f, t = Time.time - _walkPlanStart;
+                Vector2 move = Vector2.zero; float turn = 0f;
+                foreach (var st in Environment.GetCommandLineArgs()[wpi + 1].Split(';').Select(x => x.Split(':')))
+                {
+                    float len = float.Parse(st[st[0] == "turn" ? 2 : 1], System.Globalization.CultureInfo.InvariantCulture);
+                    if (t < at + len)
+                    {
+                        if (st[0] == "go") move = new Vector2(0f, 1f);
+                        else if (st[0] == "turn") turn = float.Parse(st[1], System.Globalization.CultureInfo.InvariantCulture) / Mathf.Max(0.1f, len);
+                        break;
+                    }
+                    at += len;
+                }
+                walker.UseExternalInput = true;
+                walker.ExternalMove = move;
+                walker.ExternalTurnRate = turn;
+                walker.ExternalRun = false;
+            }
+        }
         // -smokeRide drive,steer: ride the participant's two-wheeler (if any) with fixed input
         var ride = SessionState.GetString(KeyRide, "");
         if (ride.Length > 0)
@@ -578,6 +607,7 @@ public static class SmokeTest
                 var p = sg.transform.position;
                 camGo.transform.position = p + sg.transform.forward * 7f + sg.transform.right * 1.5f + Vector3.up * 1.7f;
                 camGo.transform.LookAt(p + Vector3.up * (sg.Height + 0.3f));
+                InFrontOfBlock(camGo.transform, p + Vector3.up * (sg.Height + 0.3f));
                 sb.AppendLine($"Sign shot: {sg.name} at {p}");
             }
             else if (view.Trim().StartsWith("signal") || view.Trim().StartsWith("arrow"))
@@ -605,6 +635,7 @@ public static class SmokeTest
                 {
                     camGo.transform.position = p + toTraffic * 30f + Vector3.up * -3.7f;
                     camGo.transform.LookAt(p - toTraffic * 10f + Vector3.up * -3.2f);
+                    InFrontOfBlock(camGo.transform, p);
                 }
                 sb.AppendLine($"Signal shot: {l.name} at {p}, state {l.State}");
             }
@@ -848,12 +879,24 @@ public static class SmokeTest
         rt.Release();
     }
 
+    /// <summary>A shot's camera moved in front of whatever stands between it and what it shows (a tree trunk filled a
+    /// picture of a traffic light in Eindhoven), keeping its direction.</summary>
+    static void InFrontOfBlock(Transform cam, Vector3 subject)
+    {
+        var toCam = cam.position - subject; float len = toCam.magnitude;
+        if (len < 3f) return;
+        var dir = toCam / len;
+        if (Physics.Raycast(subject + dir * 1.5f, dir, out var hit, len - 1.5f, ~0, QueryTriggerInteraction.Ignore))
+            cam.position = hit.point - dir * 0.6f;
+    }
+
     // -smokeLineup "ToyotaCorolla,DafXF95,...": those vehicle prefabs parked ahead of the participant (for pictures of
     // vehicles in a real street; their scripts are removed, they only stand there). Besides vehicles: two-wheelers with
     // their riders (Bicycle, EScooter, Moped, RaceBicycle), pedestrians (ped:Female_Adult_01, ped:Claudia), animals (animal:Dog) and
     // the drone (Drone, hovering). -smokeLineupAngle deg: 0 a queue in the oncoming lane facing the participant; e.g. 45
     // side by side at that angle (echelon parking), fronts on a line, facing the camera of the "lineup" view.
     // -smokeLineupAt x,z,heading: the line's start and direction instead of ahead of the participant.
+    static float _walkPlanStart = -1f;
     static bool _lineupDone;
     static Vector3 _lineupStart, _lineupDir, _lineupRight; static float _lineupLength, _lineupAngle;
     static readonly List<GameObject> _lineupPlaced = new List<GameObject>();
