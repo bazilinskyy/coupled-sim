@@ -140,6 +140,40 @@ public partial class OsmMapGenerator
         return new Color(g, g, g, 1f);
     });
 
+    /// <summary>Fences as railings: dark vertical bars 12.5 cm apart between a top and a bottom rail, see-through (a fence
+    /// was a solid grey plate 1.3 m high along London's pavements); the texture is 1 m wide and the fence's 1.3 m high.</summary>
+    Material RailingsMat()
+    {
+        if (_mats.TryGetValue("Fence railings", out var m)) return m;
+        var tex = new Texture2D(128, 128, TextureFormat.RGBA32, true) { name = "fence_railings", wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
+        var px = new Color32[128 * 128];
+        for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++)
+            {
+                bool bar = (x % 16) < 3, rail = y >= 120 || (y >= 10 && y < 16);
+                byte g = (byte)(rail ? 30 : 24);
+                px[y * 128 + x] = new Color32(g, g, (byte)(g + 3), (byte)(bar || rail ? 255 : 0));
+            }
+        tex.SetPixels32(px);
+        tex.Apply(true);
+        // (the smaller levels keep their bars: averaged they fell under the cut-off and a railing vanished a few metres off)
+        for (int level = 1; level < tex.mipmapCount; level++)
+        {
+            var mp = tex.GetPixels32(level);
+            float k = 1f + 1.2f * level;
+            for (int i = 0; i < mp.Length; i++) mp[i].a = (byte)Mathf.Min(255, mp[i].a * k);
+            tex.SetPixels32(mp, level);
+        }
+        tex.Apply(false, true);
+        m = Mat("Fence railings", Color.white, 0.35f, tex);
+        m.SetTextureScale("_BaseMap", new Vector2(1f, 1f / 1.3f));
+        m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", 0.5f); m.EnableKeyword("_ALPHATEST_ON");
+        m.SetFloat("_Cull", 0f);   // both sides
+        m.SetOverrideTag("RenderType", "TransparentCutout");
+        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+        return m;
+    }
+
     static Texture2D Tex(string name, int size, Func<int, int, System.Random, Color> pixel)
     {
         if (_textures.TryGetValue(name, out var t) && t != null) return t;
@@ -3565,7 +3599,7 @@ public partial class OsmMapGenerator
         // metres: stretched over a whole wall's segment the bricks were three to four times too big)
         brickWall.mainTextureScale = new Vector2(1f / 0.88f, 1f / 0.6f);
         MeshBuilder bollards = new MeshBuilder(), racks = new MeshBuilder(), hedges = new MeshBuilder(), walls = new MeshBuilder(),
-            fences = new MeshBuilder(), containers = new MeshBuilder(), containersPaper = new MeshBuilder(), containersPlastic = new MeshBuilder(), shelters = new MeshBuilder(), shelterFrames = new MeshBuilder(), shelterAds = new MeshBuilder(), furniture = new MeshBuilder(), cabinets = new MeshBuilder(), busSigns = new MeshBuilder();
+            fences = new MeshBuilder(), woodFences = new MeshBuilder(), containers = new MeshBuilder(), containersPaper = new MeshBuilder(), containersPlastic = new MeshBuilder(), shelters = new MeshBuilder(), shelterFrames = new MeshBuilder(), shelterAds = new MeshBuilder(), furniture = new MeshBuilder(), cabinets = new MeshBuilder(), busSigns = new MeshBuilder();
         var assets = _assets;
 
         GameObject Place(GameObject prefab, V2 p, float yaw, string name)
@@ -3691,7 +3725,9 @@ public partial class OsmMapGenerator
                     var mid = (a + b) / 2; float yaw = Yaw(V2.Normalize(b - a));
                     var m3 = new Vector3(mid.X, GroundAt(mid, 0f), mid.Y);
                     if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, 1.3f, len), yaw);
-                    else if (barrier == "fence") fences.Box(m3, new Vector3(0.05f, 1.3f, len), yaw);
+                    else if (barrier == "fence" && (w.Tag("fence_type") == "wood" || w.Tag("fence_type") == "panel"))
+                        woodFences.BoxMetres(m3, new Vector3(0.05f, 1.6f, len), yaw);
+                    else if (barrier == "fence") fences.BoxMetres(m3, new Vector3(0.05f, 1.3f, len), yaw);
                     else walls.BoxMetres(m3, new Vector3(0.3f, barrier == "retaining_wall" ? 0.8f : 1.8f, len), yaw);
                 }
                 PropCount++;
@@ -3818,7 +3854,9 @@ public partial class OsmMapGenerator
         Emit(props, "Bicycle racks", racks, metal, false);
         Emit(props, "Hedges", hedges, green, true);
         Emit(props, "Walls", walls, brickWall, true);
-        Emit(props, "Fences", fences, metal, true);
+        Emit(props, "Fences", fences, RailingsMat(), true);
+        Emit(props, "Wooden fences", woodFences, Mat("Wooden fence", Color.white, 0.1f, Tex("fence_wood", 128, (x, y, r) =>
+            Noise(new Color(0.36f, 0.26f, 0.17f) * ((x % 16) < 1 ? 0.6f : 1f), r, 0.12f))), true);
         Emit(props, "Recycling containers", containers, containerMat, true);
         Emit(props, "Recycling containers paper", containersPaper, Mat("Containers paper", new Color(0.12f, 0.24f, 0.5f), 0.3f), true);
         Emit(props, "Recycling containers packaging", containersPlastic, Mat("Containers packaging", new Color(0.82f, 0.66f, 0.12f), 0.3f), true);
