@@ -28,6 +28,8 @@ public partial class OsmMapGenerator
         public int BridgeLayer;
         /// <summary>Cars parked along the left / right kerb (as seen along the way), on the carriageway.</summary>
         public bool ParkLeft, ParkRight;
+        /// <summary>A bus lane along the left / right kerb (as seen along the line): the traffic keeps out of it.</summary>
+        public bool BusLeft, BusRight;
         /// <summary>Not for the built-in traffic and the autopilot: a service road with no or private access, or (on maps
         /// with the national topography's surfaces) a road that lies mostly on paving, grass or gravel there (pedestrian
         /// streets and squares, yards).</summary>
@@ -1599,11 +1601,13 @@ public partial class OsmMapGenerator
                 var roadLine = line.Select(p => P(p, 0.02f + lift)).ToList();
                 if (owDir < 0) roadLine.Reverse();
                 bool parkL = StreetParking(w, -1), parkR = StreetParking(w, 1);
+                BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
                 Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi,
                     SpeedLimitKmh = limit > 0f ? limit : RoadSpeedLimits.Default(hw), Lanes = int.TryParse(w.Tag("lanes"), out var nLanes) ? nLanes : 0,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
+                    BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,
                     NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley")) || Barred(w) });
                 // a dual carriageway's motorway: a steel guard rail along its inner edge (the central reservation), 0.45-0.8 m
                 // high, no collider (the lanes keep traffic off it)

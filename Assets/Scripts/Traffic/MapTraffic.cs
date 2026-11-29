@@ -236,7 +236,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         ApplyDensities();
 
         var gen = OsmMap.Current.Generator;
-        CoupledSim.Maps.MapRoutes.RoadLine Line(OsmMapGenerator.Road r) => new CoupledSim.Maps.MapRoutes.RoadLine { Line = r.Line.Select(p => new System.Numerics.Vector3(p.x, p.y, p.z)).ToList(), Width = r.Width, OneWay = r.OneWay, ParkLeft = r.ParkLeft, ParkRight = r.ParkRight, SpeedKmh = r.SpeedLimitKmh, Lanes = r.Lanes };
+        CoupledSim.Maps.MapRoutes.RoadLine Line(OsmMapGenerator.Road r) => new CoupledSim.Maps.MapRoutes.RoadLine { Line = r.Line.Select(p => new System.Numerics.Vector3(p.x, p.y, p.z)).ToList(), Width = r.Width, OneWay = r.OneWay, ParkLeft = r.ParkLeft, ParkRight = r.ParkRight, BusLeft = r.BusLeft, BusRight = r.BusRight, SpeedKmh = r.SpeedLimitKmh, Lanes = r.Lanes };
         var lines = _lines = gen.Roads.Where(r => !r.NoThroughTraffic).Select(Line).ToList();
         // (riders to a destination also along the streets on paving and through buildings: on the TU/e campus, De Zaale
         // through Atlas)

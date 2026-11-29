@@ -29,6 +29,9 @@ public static class MapRoutes
         public float SpeedKmh;
         /// <summary>Lanes (0: not known).</summary>
         public int Lanes;
+        /// <summary>A bus lane along the left / right kerb (as seen along the line): the routes keep out of it (in São Paulo
+        /// the participant's car on the autopilot drove in the lane marked BUS).</summary>
+        public bool BusLeft, BusRight;
     }
 
     struct Edge { public int To, Road; }
@@ -317,14 +320,18 @@ public static class MapRoutes
             // body, 1.1 m to either side of the lane, on it, and at least 0.95 m, so two cars still pass: at 1.5 m on a 4 m
             // street a car drove with a wheel on the pavement, and over its corner turning into it)
             float off = road.OneWay ? OneWayLane(road.Width, road.Lanes) : Math.Max(0.95f, Math.Min(Clamp(road.Width / 4f, 1.5f, 3.5f), road.Width / 2f - 1.1f));
-            if (road.ParkLeft || road.ParkRight)
+            if (road.ParkLeft || road.ParkRight || road.BusLeft || road.BusRight)
             {
                 // parked cars take ParkDepth of the carriageway on their side: the lane runs between them and the centre
                 // line (or in the middle of a one-way street's free part)
                 bool along = Aligned(road.Line, p, d);
                 int sides = (road.ParkLeft ? 1 : 0) + (road.ParkRight ? 1 : 0);
-                float depth = ParkDepth(road.Width, road.OneWay, sides);
+                float depth = sides > 0 ? ParkDepth(road.Width, road.OneWay, sides) : 0f;
                 float parkR = (along ? road.ParkRight : road.ParkLeft) ? depth : 0f, parkL = (along ? road.ParkLeft : road.ParkRight) ? depth : 0f;
+                // a bus lane: a lane's width (3 m, at most a third of the carriageway) kept free like parked cars
+                float bus = Math.Min(3f, road.Width / 3f);
+                if (along ? road.BusRight : road.BusLeft) parkR += bus;
+                if (along ? road.BusLeft : road.BusRight) parkL += bus;
                 float half = road.Width / 2f;
                 if (road.OneWay)
                 {
