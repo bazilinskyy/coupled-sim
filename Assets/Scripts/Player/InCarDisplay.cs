@@ -80,11 +80,10 @@ public class InCarDisplay : DesignedEhmi
         if (mph) text = text.Replace("km/h", "mph");
         if (text.IndexOf('{') < 0) return text;
         var ci = CultureInfo.InvariantCulture;
-        float speed = _rb != null ? Mathf.Abs(Vector3.Dot(_rb.linearVelocity, _rb.transform.forward)) * 3.6f : 0f;
+        float speed = SpeedKmh();
         float left = _automation != null && _automation.State == AutomatedDriving.Control.TakeOverRequested
             ? Mathf.Max(0f, _automation.TimeBudget - (Time.time - _automation.RequestTime)) : 0f;
         string mode = StateKey == "AUTOMATED" ? "Automated" : StateKey == "TAKEOVER" ? "Take over" : "Manual";
-        if (_dyn != null) speed = Mathf.Abs(_dyn.SpeedKmh);
         var env = EnvironmentController.Instance;
         string clock = "";
         if (text.Contains("{clock}") && env != null) { float h = Mathf.Repeat(env.TimeOfDay, 24f); clock = $"{(int)h:00}:{(int)((h - (int)h) * 60f):00}"; }
@@ -105,15 +104,23 @@ public class InCarDisplay : DesignedEhmi
 
     bool _moved;
 
+    // the car's speed (km/h) from its rigidbody: the vehicle dynamics only update theirs while the car is driven by hand, so
+    // under automation (AICar sets the velocity) they read 0 and the displays showed 0 km/h and P all through an AV drive
+    float SpeedKmh() => _rb != null ? Mathf.Abs(Vector3.Dot(_rb.linearVelocity, _rb.transform.forward)) * 3.6f
+                      : _dyn != null ? Mathf.Abs(_dyn.SpeedKmh) : 0f;
+
     string Gear()
     {
         if (_dyn == null) return "D";
         if (_dyn.Gear < 0) return "R";
         // P only before the car first moves: stopped in traffic or at a light an automatic stays in D (the cluster showed P at
         // every stop of the automated drive in London)
-        if (Mathf.Abs(_dyn.SpeedKmh) > 3f) _moved = true;
-        if (!_moved && Mathf.Abs(_dyn.SpeedKmh) < 0.5f && VehicleInput.GetAxis("Throttle") < 0.05f) return "P";
-        return "D" + Mathf.Max(1, _dyn.Gear);
+        float speed = SpeedKmh();
+        if (speed > 3f) _moved = true;
+        if (!_moved && speed < 0.5f && VehicleInput.GetAxis("Throttle") < 0.05f) return "P";
+        // under automation the powertrain does not run, so its gear is stale: plain D
+        bool automated = _automation != null && _automation.enabled && _automation.State != AutomatedDriving.Control.Manual;
+        return automated ? "D" : "D" + Mathf.Max(1, _dyn.Gear);
     }
 
     protected override bool When(string condition)
