@@ -162,10 +162,18 @@ namespace CoupledSim.Tests
                 var w = far.transform.TransformPoint(v);
                 // (1.5 m towards the centre, along the side the point lies on)
                 var inward = Mathf.Abs(w.x) > Mathf.Abs(w.z) ? new Vector3(-Mathf.Sign(w.x) * 1.5f, 0f, 0f) : new Vector3(0f, 0f, -Mathf.Sign(w.z) * 1.5f);
-                // (not where water reaches the edge: the far ground is land)
-                if (!Ground(w + inward, out var g) || hitName.StartsWith("Water")) continue;
+                // (the map's own ground there, not the pavements and roads that run on past its edge, nor water: the far
+                // ground meets the ground)
+                float g = 0f, best = float.MaxValue; string gName = "";
+                foreach (var hit in Physics.RaycastAll(w + inward + Vector3.up * 3f, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (!surfaces.Contains(hit.collider) || !hit.collider.name.StartsWith("Ground")) continue;
+                    float dd = Mathf.Abs(hit.point.y - w.y);
+                    if (dd < best) { best = dd; g = hit.point.y; gName = hit.collider.name; }
+                }
+                if (best == float.MaxValue) continue;
                 edge++;
-                if (Mathf.Abs(w.y - g) > 0.6f) { step++; if (steps.Count < 12) steps.Add($"{w}: {w.y - g:F2} m from {hitName}"); }
+                if (Mathf.Abs(w.y - g) > 0.6f) { step++; if (steps.Count < 12) steps.Add($"{w}: {w.y - g:F2} m from {gName}"); }
             }
             Debug.Log($"{map}: far ground to {farMesh.bounds.extents.x:F0} m; {edge} points on the map's edge, {step} off its ground");
             Assert.LessOrEqual(step, Math.Max(2, edge / 50), $"{map}: {step} of {edge} far ground points on the map's edge off its ground:\n  " + string.Join("\n  ", steps));
