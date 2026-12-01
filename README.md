@@ -1273,7 +1273,7 @@ Without the GitHub CLI: on github.com open the repository ➡️ **Settings** �
 
 **Two agents.** A second editor on an instant copy of the project can be a client: on macOS `cp -cR coupled-sim coupled-sim-client` (APFS copies in seconds; delete its `Temp` folder), then run the host with `-clients 1` and the client with `SmokeTest.Run -connect 127.0.0.1`. The reports list what each agent saw.
 
-**Retaking the README pictures.** `Tools/readme_screenshots.sh` (macOS, screen unlocked, about 10 minutes) opens the editor and walks through the windows and screens shown in [Getting started](docs/getting-started.md) (`Assets/Editor/ReadmeScreenshots.cs`), saving them to `ReadmeShots/raw`. The pictures in `ReadmeFiles/guide` are made from these (cropped, with numbered markers).
+**Retaking the README pictures.** `Tools/readme_screenshots.sh` (macOS, screen unlocked, about 10 minutes) opens the editor and walks through the windows and screens shown in [Getting started](docs/getting-started.md) (`Assets/Editor/ReadmeScreenshots.cs`), saving them to `ReadmeShots/raw`. The pictures in `ReadmeFiles/guide` are made from these (cropped, with numbered markers). The other pictures in `ReadmeFiles` are rendered by `Tools/readme_pictures.sh [NAME ...]` (each picture's runs of the smoke test, with its cameras and settings: 1-10 minutes a run, all of them 6-8 hours, so name the ones you need) into `ReadmeRenders`, and put together by `python3 Tools/readme_pictures.py ReadmeRenders` (Pillow) into `ReadmeFiles`; traffic and people differ from run to run, so look at each picture before committing it.
 
 ## Hardware
 ### Several monitors and mirrors
@@ -1383,7 +1383,7 @@ All agents must be in the same local network; the host's IP address is in its co
 Bug reports, ideas and pull requests are welcome.
 - **Bugs and questions:** open an [issue](https://github.com/bazilinskyy/coupled-sim/issues) with the Unity version, what you did and a screenshot of the **Console** (or the log of a build).
 - **Pull requests** go to `master`. The edit-mode tests run on every pull request (see [Automatic tests on GitHub](#testing)); run them and the smoke test locally first ([Testing](#testing)). Keep your own experiments in new files rather than changing the examples, so updates do not clash with them.
-- **README pictures and clips:** the screenshots of the step-by-step guide are retaken with `Tools/readme_screenshots.sh` ([Testing](#testing)), the short videos as described in [Making clips like the README's](docs/readme-videos.md).
+- **README pictures and clips:** the screenshots of the step-by-step guide are retaken with `Tools/readme_screenshots.sh` ([Testing](#testing)), the other pictures with `Tools/readme_pictures.sh` and `Tools/readme_pictures.py`, the short videos as described in [Making clips like the README's](docs/readme-videos.md).
 
 ## Support the coupled simulator
 The coupled simulator is free and stays free. If it is useful for your research or teaching and you would like to give something back, you can [sponsor it on GitHub](https://github.com/sponsors/bazilinskyy) (monthly or once) or [buy me a coffee on Ko-fi](https://ko-fi.com/bazilinskyy). Citing the [paper](#citation), bug reports, ideas and pull requests help just as much.
