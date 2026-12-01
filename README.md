@@ -1178,7 +1178,7 @@ Columns:
 
 Messages can also be put in a design's own `"messages"` list, with their place on the panel (`x`, `y`, `w`, `h`). Every message shown is logged to `ExperimentLogs/InCarMessages-*.csv`, with the time, the display, the text and the distance driven. `Example.csv` is included.
 
-![The Toyota Corolla's live instrument cluster at 45 km/h in D2 with a scheduled message (left); the driver’s view with the head-up display, in Eindhoven (right)](ReadmeFiles/instrument_cluster.jpg)
+![The Toyota Corolla's live instrument cluster at 51 km/h in D2 with a scheduled message (left); the driver’s view with the head-up display, in Eindhoven (right)](ReadmeFiles/instrument_cluster.jpg)
 
 ![Head-up display, centre screen and cluster while driving automated (left) and during a take-over request (right), in the town](ReadmeFiles/incar_displays.jpg)
 
