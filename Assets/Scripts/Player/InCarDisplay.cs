@@ -345,6 +345,10 @@ public class InCarDisplay : DesignedEhmi
         foreach (var g in dash.GetComponentsInChildren<UnityEngine.UI.Graphic>(true)) g.enabled = false;
         foreach (var t in _car.GetComponentsInChildren<Transform>(true))
             if (t.name.Contains("DashBoardBlinker")) { var r = t.GetComponent<Renderer>(); if (r != null) r.enabled = false; }
+        // the old speedometer face (a quad with the material Speedometer or SpeedometerHatchback), still shown in some cars
+        // (the Kenney sedan's stood out below the cluster)
+        foreach (var r in _car.GetComponentsInChildren<MeshRenderer>(true))
+            if (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("Speedometer")) r.enabled = false;
         // the panel's canvas is turned 180° (eHMIs face forward); the dashboard canvas faces the driver
         transform.SetParent(dash, false);
         transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -354,6 +358,93 @@ public class InCarDisplay : DesignedEhmi
         // stood out of its dial faces and crossed the new gauges as two black rings); not much more, or the old
         // display behind shows at its edge when seen at an angle (from the passenger seat)
         transform.position = dash.position - dash.forward * 0.012f;
+        var dials = OldInstruments(rt);
+        if (dials.HasValue) FillBezel(dials.Value, s);
         return true;
+    }
+
+    /// <summary>
+    /// The extent (in the dashboard canvas's space) of the car model's own instrument parts: separate meshes lying in the
+    /// canvas's rectangle, just behind it (the Toyota Corolla's dial faces, needles and the screen between them); null when
+    /// there are none (cars whose dashboard is part of one merged body mesh).
+    /// </summary>
+    Rect? OldInstruments(RectTransform dash)
+    {
+        var area = dash.rect;
+        Vector3 lo = Vector3.one * float.MaxValue, hi = Vector3.one * float.MinValue;
+        bool any = false;
+        foreach (var r in _car.GetComponentsInChildren<MeshRenderer>())
+        {
+            if (!r.enabled || r.transform.IsChildOf(dash)) continue;
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            var b = mf.sharedMesh.bounds;
+            Vector3 mn = Vector3.one * float.MaxValue, mx = Vector3.one * float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                var l = dash.InverseTransformPoint(r.transform.TransformPoint(c));
+                mn = Vector3.Min(mn, l); mx = Vector3.Max(mx, l);
+            }
+            const float margin = 0.02f;   // m
+            if (mn.x < area.xMin - margin || mx.x > area.xMax + margin || mn.y < area.yMin - margin || mx.y > area.yMax + margin) continue;
+            if (mn.z < -0.03f || mx.z > 0.06f) continue;   // in the panel: from just in front of the canvas to 6 cm behind it
+            lo = Vector3.Min(lo, mn); hi = Vector3.Max(hi, mx); any = true;
+        }
+        if (!any) return null;
+        return Rect.MinMaxRect(Mathf.Max(lo.x, area.xMin), Mathf.Max(lo.y, area.yMin), Mathf.Min(hi.x, area.xMax), Mathf.Min(hi.y, area.yMax));
+    }
+
+    Texture2D _bezelTex;
+
+    // The panel keeps its design's shape (2:1 for Cluster) and is fitted to the dashboard's height, so on a wider
+    // instrument panel the car's own dial faces showed at both sides of it (the Toyota Corolla's 0.31 m wide dials
+    // around the 0.22 m cluster: scale numbers, fuel and temperature gauges). A face in the design's background colour,
+    // behind the design, covers them (dials: their extent in the dashboard canvas's space; scale: the display's): a pill
+    // shape, whose round ends follow the outer edges of round dials (square corners stood out over the Corolla's dial
+    // rims). The colour is in the texture, as in the design: as a UI vertex colour, #0A0D12 came out as #0D0D16 (8-bit
+    // vertex colours in linear space), a lighter, bluer face around the cluster.
+    void FillBezel(Rect dials, float scale)
+    {
+        var panel = GetComponentInChildren<Canvas>(true);
+        float halfW = Loaded.width * scale * 0.5f, halfH = Loaded.height * scale * 0.5f;
+        if (panel == null || dials.xMin >= -halfW && dials.xMax <= halfW && dials.yMin >= -halfH && dials.yMax <= halfH) return;
+        // the design's own area is covered too, so that the face is one piece behind it
+        var area = Rect.MinMaxRect(Mathf.Min(dials.xMin, -halfW), Mathf.Min(dials.yMin, -halfH), Mathf.Max(dials.xMax, halfW), Mathf.Max(dials.yMax, halfH));
+        int tw = 512, th = Mathf.Clamp(Mathf.RoundToInt(tw * area.height / area.width), 8, 512);
+        var c = (Color32)ParseColor(Loaded.background, Color.black);
+        var px = new Color32[tw * th];
+        float r = Mathf.Min(th, tw) * 0.5f;
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++)
+            {
+                // inside the pill: within r of the segment between its two end circles' centres (in texels)
+                float cx = Mathf.Clamp(x + 0.5f, r, tw - r), dx = x + 0.5f - cx, dy = y + 0.5f - th * 0.5f;
+                float cover = Mathf.Clamp01(r - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f);
+                px[y * tw + x] = new Color32(c.r, c.g, c.b, (byte)(255f * cover));
+            }
+        _bezelTex = new Texture2D(tw, th, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        _bezelTex.SetPixels32(px);
+        _bezelTex.Apply(false);
+        var go = new GameObject("Bezel fill", typeof(RectTransform));
+        go.layer = gameObject.layer;
+        var frt = (RectTransform)go.transform;
+        frt.SetParent(panel.transform, false);
+        frt.SetAsFirstSibling();   // drawn first: the design over it
+        frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(0.5f, 0.5f);
+        // the panel canvas: 1 unit = 1 mm of the display, whose units are the dashboard's divided by scale; turned
+        // 180° twice (display, panel), so its axes are the dashboard canvas's
+        float k = 1000f / scale;
+        frt.anchoredPosition = area.center * k;
+        frt.sizeDelta = area.size * k;
+        var img = go.AddComponent<UnityEngine.UI.RawImage>();
+        img.texture = _bezelTex;
+        img.raycastTarget = false;
+    }
+
+    protected override void OnDestroy()
+    {
+        if (_bezelTex != null) Destroy(_bezelTex);
+        base.OnDestroy();
     }
 }
