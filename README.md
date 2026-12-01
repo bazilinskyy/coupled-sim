@@ -570,7 +570,7 @@ python3 Tools/aerial_photo.py --list
 
 `--list` shows the sources the tool knows. All are open data without a key: PDOK (the Netherlands), Digitaal Vlaanderen (Flanders), PNOA (Spain), GSI (Japan), NYS ITS (New York State), USGS (the United States, about 1 m per pixel) and NSW Spatial Services (New South Wales). Another source can be added to `SOURCES` and `MAP_SOURCE` in the tool: any XYZ tile server, or a WMS. Tiles are cached in `~/.cache/coupled-sim-aerial`.
 
-![Delft without (top left) and with the aerial photo (top right); Barcelona from 120 m and a street there at eye level (bottom)](ReadmeFiles/aerial_photos.jpg)
+![Delft without (top left) and with the aerial photo (top right: flat roofs and grass take their colours from the photo); Barcelona from 120 m and a street there at eye level (bottom)](ReadmeFiles/aerial_photos.jpg)
 
 **Road surfaces and details.** Roads use OpenStreetMap's `surface` tag:
 - brick paving (Dutch "klinkers", `paving_stones` and `bricks`);
@@ -580,11 +580,11 @@ python3 Tools/aerial_photo.py --list
 
 Asphalt gets repair patches and manhole covers, and brick roads get manhole covers too. Every road can get puddles along the kerb, which show only while it rains. All are placed the same way on every agent. At night (sun below 1°), the 8 cars nearest the viewer switch on their headlights, which light the road ahead. These are spot lights without shadows, so they cost little frame time.
 
-![Eindhoven: manhole cover and kerb when dry (left), puddle in rain (middle), headlights at night (right)](ReadmeFiles/road_details.jpg)
+![A London street when dry (left), wet cobbles in Ghent in rain (middle), Ghent at night with headlights (right)](ReadmeFiles/road_details.jpg)
 
 **Street furniture and parked vehicles.** From the OpenStreetMap data the map also gets benches, waste bins, bicycle racks with parked bicycles, bollards, bus stops (sign, and shelter with bench where mapped), café terraces, recycling containers, street cabinets, garden walls, fences and hedges, and parked cars in parking lots, parking spaces and along streets with street-side parking (at most 250 cars and 400 bicycles, those nearest the centre, so the frame rate stays up). Placement is the same on every agent. The parked bicycle and car prefabs are in `Assets/Prefabs/Props`; to rebuild them after changing the bicycle or car models use `Coupled Sim` ➡️ `Maps` ➡️ `Build street props`.
 
-![Delft from the 3D BAG, a parking lot with bicycle racks, bicycles on a square, a bus stop in Eindhoven](ReadmeFiles/city_maps_3dbag.jpg)
+![Delft from the 3D BAG from above and a street with a cycle path (top); bicycle racks and a street in Eindhoven (bottom)](ReadmeFiles/city_maps_3dbag.jpg)
 
 ![Window styles by age and type: Delft (left), London (right)](ReadmeFiles/facade_styles.jpg)
 
@@ -764,7 +764,7 @@ Each frame contains the time, the position and rotation of every car with its bl
 
 **Replay.** Every log has a small `.replay.json` file next to it with the experiment, scene, city map, time of day, weather and the vehicle and pedestrian models. In `Play Mode`, before `Start host` or `Start client`, press **Replay a recording** and pick a recording (newest first): the simulator loads that world and plays the trial back with every participant, AI car and traffic light, without network or new logs. At the bottom: a time slider, play/pause and speed, and buttons to follow a participant. Keys: `Space` play/pause, `←`/`→` 5 s back/forward, `-`/`+` slower/faster (0.1× to 8×), `1`-`9` follow participant 1-9, `C` the participant's own view (with the car's mirrors showing the replay behind it) or from behind, `0` free camera (`W` `A` `S` `D`, `Q`/`E` down/up, `Shift` faster, hold the right mouse button to look around), `T` trails of the participants' paths, `Esc` back to the start screen. Logs from before the replay existed have no `.replay.json`: they are listed as "older"; after clicking one, choose the experiment it was recorded in (and the city map, for map experiments), and the replay uses the standard car and pedestrian models. Logs from much older versions of the simulator may be in a different format and cannot be read. From the command line: `-replay ExperimentLogs/<log>.binLog` (for older logs add `-replayExperiment <short name>` and, for map experiments, `-replayMap <map>`). Drones (the participants' and the AI drones) are in the logs since November 2026 and are replayed with their propellers; a participant's drone can be followed like the other participants. A log has the other participants only as the network brought them to that agent, so the replay moves them smoothly from one received sample to the next (a jump faster than a vehicle or person can go stays a jump). Their own logs have them at every physics step: `-replayWith "ExperimentLogs/<cyclist's log>.binLog;ExperimentLogs/<pedestrian's log>.binLog"` (the other agents' logs of the same session, e.g. copied from the clients) moves each of them as in its own log, from the moment the host's log first shows them moving; the log says how fast each clock ran against the host's (on an overloaded host the host's own car and the AI traffic run slower than the others). Steering is not logged: a car's steering wheel turns with the curvature of its logged path and stands still while the car stands. Two-wheeler riders keep their hands on the grips and feet on the pedals.
 
-![Replay of a drive in Delft: the participant's own view (left) and from above with the trail (right)](ReadmeFiles/replay.jpg)
+![Replay of a drive in Delft: the car from behind (left) and the driver's own view (right)](ReadmeFiles/replay.jpg)
 
 **Live data.** The per-frame logger of each agent also sends its frames over UDP to `localhost:40131`, every `NetworkingManager` ➡️ `Realtime Log Interval` seconds (default 0.2 s; read when the simulator starts), so experiments can be monitored with external tools. `Tools/log_receiver.py` is an example receiver: start it with `python log_receiver.py` (Python 3) from the `Tools` folder before starting the simulation. Packets start with a type (`1` = begin, `2` = frame). A received frame looks like this:
 ```
@@ -995,7 +995,7 @@ Requests come from:
 
 `ExperimentLogs/TakeOver-{date}.csv` lists the events (automation mode, request with its source, take-over with the input used and the reaction time, no reaction, engaged) with the time, speed and position.
 
-![A take-over request in the driver's view (the town)](ReadmeFiles/take_over_request.jpg)
+![A take-over request in the automated car at 26 km/h, seen from the participant's seat (the town)](ReadmeFiles/take_over_request.jpg)
 
 ### Scripted paths
 A car can follow a path from a file instead of waypoints in the scene: a CSV with the columns `x` and `z` (scene coordinates in metres, as in the logs; `y` optional) and optionally `speed` (km/h) and `t` (seconds):
@@ -1137,7 +1137,7 @@ Each element has a place in the panel (`x`, `y`, `w`, `h` from 0 to 1, from the 
 
 Give a role's AV a designed eHMI with `EhmiDesign` (the file name) and `EhmiDesignPlacement`: `Hood`, `Top`, `Windshield`, `Bumper`, or `Road` (projected on the road 1.8-4.2 m ahead of the car). Per trial, the trial parameter `ehmiDesign=LightBarCyan@Bumper` (or `none`) sets the AVs' designed eHMI on every agent (the host sends it), e.g. to compare eHMIs within participants (see the tutorial [Your first study](docs/first-study.md)). It is switched and synchronised like the other eHMIs (passenger keys, host, dashboard). On any other object (a pole at a crossing, a pedestrian's wearable) add a `DesignedEhmi` component and set `Follow Ehmi` to the number of the eHMI it should show. Included: `LightBarCyan`, `TextWalk`, `DirectionalChevrons`, `RoadProjection`. To preview one: `-ehmiDesign RoadProjection@Road -ehmiState WALK`.
 
-![Designed eHMIs on the automated car in the town, seen from the kerb: light bar on the hood, text on the roof, chevrons on the bumper, a projection on the road](ReadmeFiles/ehmi_designs.jpg)
+![Designed eHMIs on the automated car in the town, seen from the kerb: a light bar across the front, text on the roof, chevrons on the bumper, a projection on the road](ReadmeFiles/ehmi_designs.jpg)
 
 ### In-car displays (head-up display, centre screen, instrument cluster) and timed messages
 The participant's car (driver or AV passenger) can have three displays, each designed like a [designed eHMI](#designed-ehmis) in `Assets/StreamingAssets/InCar/<name>.json`:
@@ -1180,7 +1180,7 @@ Messages can also be put in a design's own `"messages"` list, with their place o
 
 ![The Toyota Corolla's live instrument cluster at 63 km/h in D2 with a scheduled message (left); the driver’s view with the head-up display, in Eindhoven (right)](ReadmeFiles/instrument_cluster.jpg)
 
-![Head-up display and centre screen while driving automated (left) and during a take-over request (right), in the town](ReadmeFiles/incar_displays.jpg)
+![Head-up display, centre screen and cluster while driving automated (left) and during a take-over request (right), in the town](ReadmeFiles/incar_displays.jpg)
 
 ### Haptic cues
 `Haptics.Cue(name, intensity, duration, pattern)` (pattern `pulse`, `double`, `triple`, `continuous`) plays a cue on gamepads (rumble), headset controllers, Logitech wheels (vibration; with the Logitech SDK, see [wheels](#steering-wheels-pedals-and-gamepads)) and external devices: with `-hapticsUdp host:port` every cue is also sent as JSON, `{"cue":"takeover","intensity":1.0,"duration":1.2,"pattern":"triple","time":12.3}`, e.g. to an Arduino or Raspberry Pi driving a vibrating seat, belt, helmet or handlebar. Take-over requests play a `takeover` cue. Cues are logged to `ExperimentLogs/Haptics-*.csv`.
