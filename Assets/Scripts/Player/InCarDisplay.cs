@@ -358,17 +358,18 @@ public class InCarDisplay : DesignedEhmi
         // stood out of its dial faces and crossed the new gauges as two black rings); not much more, or the old
         // display behind shows at its edge when seen at an angle (from the passenger seat)
         transform.position = dash.position - dash.forward * 0.012f;
-        var dials = OldInstruments(rt);
-        if (dials.HasValue) FillBezel(dials.Value, s);
+        var dials = OldInstruments(rt, out float front);
+        if (dials.HasValue) FillBezel(dials.Value, s, rt, front);
         return true;
     }
 
     /// <summary>
     /// The extent (in the dashboard canvas's space) of the car model's own instrument parts: separate meshes lying in the
     /// canvas's rectangle, just behind it (the Toyota Corolla's dial faces, needles and the screen between them); null when
-    /// there are none (cars whose dashboard is part of one merged body mesh).
+    /// there are none (cars whose dashboard is part of one merged body mesh). front: the z of their nearest point to the
+    /// driver (the canvas's z axis points away from the driver).
     /// </summary>
-    Rect? OldInstruments(RectTransform dash)
+    Rect? OldInstruments(RectTransform dash, out float front)
     {
         var area = dash.rect;
         Vector3 lo = Vector3.one * float.MaxValue, hi = Vector3.one * float.MinValue;
@@ -391,6 +392,7 @@ public class InCarDisplay : DesignedEhmi
             if (mn.z < -0.03f || mx.z > 0.06f) continue;   // in the panel: from just in front of the canvas to 6 cm behind it
             lo = Vector3.Min(lo, mn); hi = Vector3.Max(hi, mx); any = true;
         }
+        front = any ? lo.z : 0f;
         if (!any) return null;
         return Rect.MinMaxRect(Mathf.Max(lo.x, area.xMin), Mathf.Max(lo.y, area.yMin), Mathf.Min(hi.x, area.xMax), Mathf.Min(hi.y, area.yMax));
     }
@@ -404,7 +406,10 @@ public class InCarDisplay : DesignedEhmi
     // shape, whose round ends follow the outer edges of round dials (square corners stood out over the Corolla's dial
     // rims). The colour is in the texture, as in the design: as a UI vertex colour, #0A0D12 came out as #0D0D16 (8-bit
     // vertex colours in linear space), a lighter, bluer face around the cluster.
-    void FillBezel(Rect dials, float scale)
+    // It lies just in front of the old parts (front: their nearest z in the dashboard canvas's space), not with the design
+    // 1.2 cm in front of them: across that gap the old dial face showed past its edges when seen at an angle (the
+    // Corolla's right-hand scale beside the cluster and its odometer row below it).
+    void FillBezel(Rect dials, float scale, RectTransform dash, float front)
     {
         var panel = GetComponentInChildren<Canvas>(true);
         float halfW = Loaded.width * scale * 0.5f, halfH = Loaded.height * scale * 0.5f;
@@ -437,6 +442,8 @@ public class InCarDisplay : DesignedEhmi
         float k = 1000f / scale;
         frt.anchoredPosition = area.center * k;
         frt.sizeDelta = area.size * k;
+        // back onto the old parts: 2 mm in front of the nearest
+        frt.position = dash.TransformPoint(new Vector3(area.center.x, area.center.y, front - 0.002f));
         var img = go.AddComponent<UnityEngine.UI.RawImage>();
         img.texture = _bezelTex;
         img.raycastTarget = false;
