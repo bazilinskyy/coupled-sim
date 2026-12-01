@@ -262,7 +262,7 @@ public class PlayerAvatar : MonoBehaviour
         [NonSerialized]
         public HMI WindshieldHMI;
 
-        HMI Spawn(HMI prefab, ref HMI instance, Transform parent)
+        HMI Spawn(HMI prefab, ref HMI instance, Transform parent, bool standOnAnchor = false)
         {
             if (instance != null)
             {
@@ -271,6 +271,21 @@ public class PlayerAvatar : MonoBehaviour
             instance = GameObject.Instantiate(prefab, parent);
             instance.transform.localPosition = default;
             instance.transform.localRotation = Quaternion.identity;
+            if (standOnAnchor)
+            {
+                // the hood anchor is on the bonnet's surface: the display's bottom edge goes there, not its middle
+                float bottom = float.PositiveInfinity;
+                foreach (var r in instance.GetComponentsInChildren<Renderer>())
+                {
+                    var b = r.localBounds;
+                    for (int c = 0; c < 8; c++)
+                    {
+                        var p = new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z);
+                        bottom = Mathf.Min(bottom, parent.InverseTransformPoint(r.transform.TransformPoint(p)).y);
+                    }
+                }
+                if (!float.IsInfinity(bottom)) instance.transform.localPosition = new Vector3(0f, -bottom, 0f);
+            }
             return instance;
         }
         public HMI Spawn(HMISlot slot, HMI prefab)
@@ -282,7 +297,7 @@ public class PlayerAvatar : MonoBehaviour
                     Assert.IsFalse(true);
                     return null;
                 case HMISlot.Hood:
-                    return Spawn(prefab, ref HoodHMI, Hood);
+                    return Spawn(prefab, ref HoodHMI, Hood, true);
                 case HMISlot.Top:
                     return Spawn(prefab, ref TopHMI, Top);
                 case HMISlot.Windshield:

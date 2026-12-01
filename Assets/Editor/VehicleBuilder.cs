@@ -473,7 +473,9 @@ public static class VehicleBuilder
             // eHMI slots: windshield, roof, hood
             PlaceAt(root, Find(root, "CarLogic/ModelElements/HMI/Windshield"), new Vector3(0f, head.y - 0.13f, head.z + 0.75f));
             PlaceAt(root, Find(root, "CarLogic/ModelElements/HMI/Top"), new Vector3(0f, body.max.y + 0.02f, Mathf.Min(head.z + 0.3f, body.max.z - 0.3f)));
-            PlaceAt(root, Find(root, "CarLogic/ModelElements/HMI/Hood"), new Vector3(0f, tall ? ground + h * 0.45f : ground + h * 0.62f, front - (tall ? 0.05f : 0.6f)));
+            // the hood's on top of the bonnet near its front edge (EhmiAnchors), else (no bonnet: cab-over trucks, buses) on the front
+            PlaceAt(root, Find(root, "CarLogic/ModelElements/HMI/Hood"), EhmiAnchors.HoodPoint(root, out _)
+                ?? EhmiAnchors.OnFront(root, tall ? ground + h * 0.45f : ground + h * 0.62f));
             // objects other scripts refer to (switched per driving mode): moved with the driver, not removed
             MoveBy(root, "CarLogic/ModelElements/RearMirrors", delta);
             foreach (Transform t in root) if (t.name == "LensFlareOccluder" || t.name == "GameObject") t.position = root.TransformPoint(root.InverseTransformPoint(t.position) + new Vector3(0f, delta.y, b.max.z - 2.0f));

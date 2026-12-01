@@ -28,6 +28,8 @@ public class DesignedEhmi : HMI
     public int FollowEhmi = -1;
     [Tooltip("Pixels per metre of the drawn panel.")]
     public float Resolution = 256f;
+    [Tooltip("The panel's bottom edge at this object (standing on a surface, e.g. on the hood) instead of its middle.")]
+    public bool StandOnAnchor;
 
     [Serializable] public class Element
     {
@@ -136,6 +138,7 @@ public class DesignedEhmi : HMI
         canvas.renderMode = RenderMode.WorldSpace;
         var rt = (RectTransform)go.transform;
         rt.sizeDelta = new Vector2(Loaded.width * 1000f, Loaded.height * 1000f);   // 1 unit = 1 mm
+        if (StandOnAnchor) rt.pivot = new Vector2(0.5f, 0f);
         go.transform.localScale = Vector3.one * 0.001f;
         // the canvas faces -z: turn it to face forward (+z) like the car's other eHMIs
         go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
