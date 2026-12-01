@@ -1137,7 +1137,7 @@ Each element has a place in the panel (`x`, `y`, `w`, `h` from 0 to 1, from the 
 
 Give a role's AV a designed eHMI with `EhmiDesign` (the file name) and `EhmiDesignPlacement`: `Hood`, `Top`, `Windshield`, `Bumper`, or `Road` (projected on the road 1.8-4.2 m ahead of the car). Per trial, the trial parameter `ehmiDesign=LightBarCyan@Bumper` (or `none`) sets the AVs' designed eHMI on every agent (the host sends it), e.g. to compare eHMIs within participants (see the tutorial [Your first study](docs/first-study.md)). It is switched and synchronised like the other eHMIs (passenger keys, host, dashboard). On any other object (a pole at a crossing, a pedestrian's wearable) add a `DesignedEhmi` component and set `Follow Ehmi` to the number of the eHMI it should show. Included: `LightBarCyan`, `TextWalk`, `DirectionalChevrons`, `RoadProjection`. To preview one: `-ehmiDesign RoadProjection@Road -ehmiState WALK`.
 
-![Designed eHMIs on the automated car in the town, seen from the kerb: a light bar across the front, text on the roof, chevrons on the bumper, a projection on the road](ReadmeFiles/ehmi_designs.jpg)
+![Designed eHMIs on the automated car in the town, seen from the kerb: a light bar on the bonnet, text on the roof, chevrons on the bumper, a projection on the road](ReadmeFiles/ehmi_designs.jpg)
 
 ### In-car displays (head-up display, centre screen, instrument cluster) and timed messages
 The participant's car (driver or AV passenger) can have three displays, each designed like a [designed eHMI](#designed-ehmis) in `Assets/StreamingAssets/InCar/<name>.json`:
@@ -1178,7 +1178,7 @@ Columns:
 
 Messages can also be put in a design's own `"messages"` list, with their place on the panel (`x`, `y`, `w`, `h`). Every message shown is logged to `ExperimentLogs/InCarMessages-*.csv`, with the time, the display, the text and the distance driven. `Example.csv` is included.
 
-![The Toyota Corolla's live instrument cluster at 63 km/h in D2 with a scheduled message (left); the driver’s view with the head-up display, in Eindhoven (right)](ReadmeFiles/instrument_cluster.jpg)
+![The Toyota Corolla's live instrument cluster at 45 km/h in D2 with a scheduled message (left); the driver’s view with the head-up display, in Eindhoven (right)](ReadmeFiles/instrument_cluster.jpg)
 
 ![Head-up display, centre screen and cluster while driving automated (left) and during a take-over request (right), in the town](ReadmeFiles/incar_displays.jpg)
 
