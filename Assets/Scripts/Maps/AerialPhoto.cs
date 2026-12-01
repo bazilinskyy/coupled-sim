@@ -19,6 +19,9 @@ public sealed class AerialPhoto
     /// <summary>The coarser photo of the surroundings ({map}.aerial-far.jpg, 2 × FarHalfSize metres), or null.</summary>
     public Texture2D FarTexture;
     public float FarHalfSize;
+    /// <summary>The mean colour of the surroundings photo's outer edge (its outer twentieth): the far ground beyond it
+    /// goes on in that colour. Grey when the map has no surroundings photo.</summary>
+    public Color FarEdgeColor = Color.gray;
     public string Credit;
     /// <summary>What the ground is, read from the photo's colours on a grid of about half a metre (<see cref="ClassN"/>
     /// cells a side over the photo's square, row 0 south): <see cref="Paved"/>, <see cref="Green"/> (lawn, verges, tree
@@ -65,8 +68,24 @@ public sealed class AerialPhoto
         var tex = Image(jpg, map + " aerial photo", out var small, out int smallWidth, out int smallHeight, out var ground, true, meta.halfSize, out var classes, out int classN);
         if (tex == null) return null;
         var far = Path.Combine(Path.GetDirectoryName(jpg), map + ".aerial-far.jpg");
-        var farTex = meta.farHalfSize > meta.halfSize && File.Exists(far) ? Image(far, map + " surroundings photo", out _, out _, out _, out _, false, 0f, out _, out _) : null;
-        return new AerialPhoto { GroundTexture = ground, _small = small, _smallWidth = smallWidth, _smallHeight = smallHeight, Texture = tex, HalfSize = meta.halfSize, Credit = meta.credit, FarTexture = farTex, FarHalfSize = meta.farHalfSize, Classes = classes, ClassN = classN };
+        Color32[] farSmall = null; int farW = 0, farH = 0;
+        var farTex = meta.farHalfSize > meta.halfSize && File.Exists(far) ? Image(far, map + " surroundings photo", out farSmall, out farW, out farH, out _, false, 0f, out _, out _) : null;
+        return new AerialPhoto { GroundTexture = ground, _small = small, _smallWidth = smallWidth, _smallHeight = smallHeight, Texture = tex, HalfSize = meta.halfSize, Credit = meta.credit, FarTexture = farTex, FarHalfSize = meta.farHalfSize, FarEdgeColor = EdgeColor(farSmall, farW, farH), Classes = classes, ClassN = classN };
+    }
+
+    /// <summary>The mean colour of an image's outer twentieth on each side (grey without pixels).</summary>
+    static Color EdgeColor(Color32[] px, int w, int h)
+    {
+        if (px == null || w < 4 || h < 4) return Color.gray;
+        int b = Math.Max(1, Math.Min(w, h) / 20);
+        double r = 0, g = 0, bl = 0; int n = 0;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                if (x >= b && x < w - b && y >= b && y < h - b) continue;
+                var c = px[y * w + x]; r += c.r; g += c.g; bl += c.b; n++;
+            }
+        return n == 0 ? Color.gray : new Color((float)(r / n / 255.0), (float)(g / n / 255.0), (float)(bl / n / 255.0));
     }
 
     static Texture2D Image(string path, string name, out Color32[] small, out int smallWidth, out int smallHeight, out Texture2D ground, bool withGround, float halfSize,

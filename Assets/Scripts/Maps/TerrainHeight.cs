@@ -310,6 +310,8 @@ public sealed class TerrainHeight
                     var l2w = t.localToWorldMatrix; var w2l = t.worldToLocalMatrix;
                     // the distant surroundings (a few big triangles): flat, under the lowest ground of the map
                     bool surroundings = t.name.StartsWith("Surroundings");
+                    // the far ground beyond: from the height of the map's edge down to that level within 1.5 km
+                    bool farGround = t.name == "Far ground";
                     // the ground a little under the streets: its 10 m tiles cut corners on slopes the streets follow more closely
                     // (on a map with corridors also the parks and grass, just above the ground: under the roads through them)
                     bool ground = t.name == "Ground" || t.name.StartsWith("Ground ") || (clearance != null && t.name == "Green areas");
@@ -320,7 +322,10 @@ public sealed class TerrainHeight
                     for (int i = 0; i < v.Length; i++)
                     {
                         var w = l2w.MultiplyPoint3x4(v[i]);
-                        w.y += surroundings ? Min - 0.5f : Lift(w.x, w.z, layer) + extra;
+                        float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
+                        w.y += surroundings ? Min - 0.5f
+                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f)
+                            : Lift(w.x, w.z, layer) + extra;
                         if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         var lifted = w2l.MultiplyPoint3x4(w);

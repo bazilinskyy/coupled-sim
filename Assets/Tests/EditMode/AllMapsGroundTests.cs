@@ -149,6 +149,26 @@ namespace CoupledSim.Tests
             Assert.LessOrEqual(off, MaxShareOff * objects, $"{map}: {off} of {objects} objects off the ground:\n  " + string.Join("\n  ", worst));
             Assert.LessOrEqual(badSignals, Math.Max(1, signals / 20), $"{map}: {badSignals} of {signals} signal heads not 5 m over the ground");
             Assert.LessOrEqual(offRoad, MaxShareOff * Math.Max(1, points), $"{map}: {offRoad} of {points} road points off the road");
+
+            // the far ground beyond the map: there, reaching kilometres out, and on the map's edge at the height of the ground
+            // just inside it (no step or gap where the map ends)
+            var far = emittedSet.FirstOrDefault(go => go != null && go.name == "Far ground");
+            Assert.IsNotNull(far, $"{map}: no far ground beyond the map");
+            var farMesh = far.GetComponent<MeshFilter>().sharedMesh;
+            Assert.GreaterOrEqual(Mathf.Min(farMesh.bounds.extents.x, farMesh.bounds.extents.z), 7900f, $"{map}: the far ground does not reach 8 km");
+            int edge = 0, step = 0; var steps = new List<string>();
+            foreach (var v in farMesh.vertices)
+            {
+                var w = far.transform.TransformPoint(v);
+                // (1.5 m towards the centre, along the side the point lies on)
+                var inward = Mathf.Abs(w.x) > Mathf.Abs(w.z) ? new Vector3(-Mathf.Sign(w.x) * 1.5f, 0f, 0f) : new Vector3(0f, 0f, -Mathf.Sign(w.z) * 1.5f);
+                // (not where water reaches the edge: the far ground is land)
+                if (!Ground(w + inward, out var g) || hitName.StartsWith("Water")) continue;
+                edge++;
+                if (Mathf.Abs(w.y - g) > 0.6f) { step++; if (steps.Count < 12) steps.Add($"{w}: {w.y - g:F2} m from {hitName}"); }
+            }
+            Debug.Log($"{map}: far ground to {farMesh.bounds.extents.x:F0} m; {edge} points on the map's edge, {step} off its ground");
+            Assert.LessOrEqual(step, Math.Max(2, edge / 50), $"{map}: {step} of {edge} far ground points on the map's edge off its ground:\n  " + string.Join("\n  ", steps));
         }
     }
 }

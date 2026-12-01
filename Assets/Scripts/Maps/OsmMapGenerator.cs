@@ -1354,6 +1354,8 @@ public partial class OsmMapGenerator
             Emit(world, "Ground", ground, paved, true);
         }
 
+        EmitFarGround(world, h, gy, !_data.Ways.Any(w => w.Tag("building") != null));
+
         var green = new MeshBuilder();
         var waterMb = new MeshBuilder();
         foreach (var w in _data.Ways.Where(w => w.IsClosed))
@@ -3219,6 +3221,105 @@ public partial class OsmMapGenerator
             }
         var go = Emit(world, "Surroundings aerial photo", far, Mat("Surroundings aerial photo", Color.white, 0.05f, Aerial.FarTexture), false);
         if (go != null) go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    /// <summary>How far the far ground reaches from the map's centre (m; 0: none). Cameras high above the ground see
+    /// that far (<see cref="OsmMap"/>).</summary>
+    public float FarGroundReach { get; private set; }
+    // the far ground's hole (the ground that is there already: the map's own, the corridors' fields, the surroundings
+    // photo) and whether it follows the terrain at its inner edge
+    float _fgX0, _fgZ0, _fgX1, _fgZ1; bool _fgFollows;
+
+    /// <summary>
+    /// The far ground: flat land from the edge of the ground that is there (the map's square, the fields around a map's
+    /// corridors or the surroundings photo) out to 8 km or more, in the colour of that edge (the photo's edge, else a
+    /// patchwork of distant city or fields), without colliders or shadows, so the ground does not end at a line with the
+    /// sky's colour under it in high views (drones, -smokeShot top/rel views) and from street level where the map is small
+    /// (São Paulo); the haze fades it into the sky. On a map with terrain it starts at the height of the map's edge and
+    /// levels out under the lowest ground within 1.5 km (<see cref="FarGroundFollow"/>, TerrainHeight.Apply).
+    /// <c>-noFarGround</c> leaves it out.
+    /// </summary>
+    void EmitFarGround(Transform world, float h, float gy, bool fields)
+    {
+        if (Array.IndexOf(CommandLine.Args, "-noFarGround") >= 0) return;
+        bool photo = Aerial != null && Aerial.FarTexture != null;
+        float x0 = -h, z0 = -h, x1 = h, z1 = h, y = gy - 0.05f;
+        if (Area != null)
+        {
+            // (the fields around the corridors: 3 km around the area's box, 0.35 m low)
+            x0 = Area.MinX - 3000f; z0 = Area.MinZ - 3000f; y = -0.4f;
+            x1 = x0 + Mathf.Ceil((Area.MaxX + 3000f - x0) / 200f) * 200f; z1 = z0 + Mathf.Ceil((Area.MaxZ + 3000f - z0) / 200f) * 200f;   // (in whole 200 m tiles)
+        }
+        if (photo)
+        {
+            float fh = Aerial.FarHalfSize;
+            x0 = Mathf.Min(x0, -fh); z0 = Mathf.Min(z0, -fh); x1 = Mathf.Max(x1, fh); z1 = Mathf.Max(z1, fh); y = -0.3f;   // (under the photo's -0.1)
+        }
+        _fgX0 = x0; _fgZ0 = z0; _fgX1 = x1; _fgZ1 = z1;
+        // (the photo lies flat under the map: so does the far ground beyond it)
+        _fgFollows = !photo && Terrain != null;
+        float half = Mathf.Max(Mathf.Max(-x0, x1), Mathf.Max(-z0, z1));
+        float reach = Mathf.Max(8000f, half + 2000f);
+        FarGroundReach = reach;
+        // rings around the hole, from 3 m inside it (under the edge of the ground there: no crack where the edge bends
+        // over the terrain between the ring's points) outwards, ever wider apart
+        var rings = new List<float> { -3f, 0f, 30f, 100f, 250f, 500f, 900f, 1500f, 2500f, 4000f };
+        float last = reach - Mathf.Min(-x0, Mathf.Min(x1, Mathf.Min(-z0, z1)));   // (the ring that reaches `reach` on every side)
+        while (rings[rings.Count - 1] * 1.6f < last) rings.Add(rings[rings.Count - 1] * 1.6f);
+        rings.Add(last);
+        // points along each side: 10 m apart where the inner edge follows the terrain, else a few
+        int nx = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((x1 - x0) / 10f), 4, 400) : 4;
+        int nz = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((z1 - z0) / 10f), 4, 400) : 4;
+        Vector3 Point(float d, int i)
+        {
+            float ax = x0 - d, az = z0 - d, bx = x1 + d, bz = z1 + d;
+            // anticlockwise seen from above: south side west to east, east side, north side, west side
+            if (i < nx) return new Vector3(Mathf.Lerp(ax, bx, i / (float)nx), 0f, az);
+            i -= nx; if (i < nz) return new Vector3(bx, 0f, Mathf.Lerp(az, bz, i / (float)nz));
+            i -= nz; if (i < nx) return new Vector3(Mathf.Lerp(bx, ax, i / (float)nx), 0f, bz);
+            i -= nx; return new Vector3(ax, 0f, Mathf.Lerp(bz, az, i / (float)nz));
+        }
+        int m = 2 * (nx + nz);
+        const float TexMetres = 64 * 60f;   // (a 64 px patchwork of 60 m patches)
+        var mb = new MeshBuilder();
+        for (int k = 0; k + 1 < rings.Count; k++)
+            for (int i = 0; i < m; i++)
+            {
+                var a = Point(rings[k], i); var b = Point(rings[k], (i + 1) % m); var c = Point(rings[k + 1], (i + 1) % m); var d = Point(rings[k + 1], i);
+                // (the innermost ring a little lower, under the ground's own edge)
+                a.y = b.y = y + (rings[k] < 0f ? -0.05f : 0f); c.y = d.y = y;
+                Vector2 Uv(Vector3 p) => new Vector2(p.x, p.z) / TexMetres;
+                // (facing up: clockwise seen from above)
+                mb.Quad(a, b, c, d, Uv(a), Uv(b), Uv(c), Uv(d));
+            }
+        // its colour: the surroundings photo's edge; else fields (a road network without buildings), or the city going on:
+        // roofs, streets and trees mixed in patches, as a city looks from a few kilometres
+        Texture2D tex;
+        if (photo)
+        {
+            var e = Aerial.FarEdgeColor;
+            tex = Tex($"far_ground_{(int)(e.r * 255)}_{(int)(e.g * 255)}_{(int)(e.b * 255)}", 64, (px, py, r) => Noise(e, r, 0.12f));
+        }
+        else if (fields)
+            tex = Tex("far_ground_fields", 64, (px, py, r) => Noise(r.NextDouble() < 0.25 ? new Color(0.4f, 0.43f, 0.27f) : new Color(0.3f, 0.41f, 0.22f), r, 0.15f));
+        else
+            tex = Tex("far_ground_city", 64, (px, py, r) =>
+            {
+                double v = r.NextDouble();
+                return Noise(v < 0.25 ? new Color(0.4f, 0.43f, 0.36f) : v < 0.65 ? new Color(0.5f, 0.49f, 0.47f) : v < 0.8 ? new Color(0.5f, 0.46f, 0.43f) : new Color(0.44f, 0.44f, 0.45f), r, 0.12f);
+            });
+        var go = Emit(world, "Far ground", mb, Mat("Far ground " + tex.name, Color.white, 0.03f, tex), false);
+        if (go != null) go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    /// <summary>How much the far ground follows the terrain at a scene point (TerrainHeight.Apply): fully at the edge of
+    /// the ground that is there, not at all from 1.5 km beyond it; never beyond the surroundings photo.</summary>
+    public float FarGroundFollow(float x, float z)
+    {
+        if (!_fgFollows) return 0f;
+        float dx = Mathf.Max(0f, Mathf.Max(_fgX0 - x, x - _fgX1)), dz = Mathf.Max(0f, Mathf.Max(_fgZ0 - z, z - _fgZ1));
+        float d = Mathf.Sqrt(dx * dx + dz * dz);
+        return 1f - Mathf.SmoothStep(0f, 1f, d / 1500f);
     }
 
     static void CullWhenSmall(GameObject go, float screenFraction)
