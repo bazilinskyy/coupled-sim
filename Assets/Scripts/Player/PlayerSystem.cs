@@ -341,6 +341,11 @@ public class PlayerSystem : MonoBehaviour
         if (anchor != null)
         {
             go.transform.SetParent(anchor, false);
+            // the slot's own eHMI (the role's HoodHMI, TopHMI or WindshieldHMI) would stand in the same place and hide
+            // this one: not drawn; it stays registered and switched, so eHMI numbers and states are unchanged
+            var slotHmi = placement == EhmiPlacement.Hood ? avatar.HMISlots.HoodHMI : placement == EhmiPlacement.Top ? avatar.HMISlots.TopHMI : avatar.HMISlots.WindshieldHMI;
+            if (slotHmi != null)
+                foreach (var r in slotHmi.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
         }
         else
         {
@@ -375,6 +380,8 @@ public class PlayerSystem : MonoBehaviour
         go.layer = avatar.gameObject.layer;
         var ehmi = go.AddComponent<DesignedEhmi>();
         ehmi.Design = design;
+        // the hood anchor is on the bonnet's surface: the panel stands on it
+        ehmi.StandOnAnchor = placement == EhmiPlacement.Hood;
         return ehmi;
     }
 
