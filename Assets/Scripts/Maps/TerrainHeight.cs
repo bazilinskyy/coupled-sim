@@ -218,16 +218,19 @@ public sealed class TerrainHeight
     public float Lift(float x, float z, int layer)
     {
         var p = new Vector2(x, z);
-        float? own = null, any = null;
+        // the nearest piece of deck (a bridge is in pieces of a few metres, each with its own slope: the first whose
+        // footprint holds the point gave the height at its end to points over the next piece, a metre off on a slope)
+        float? own = null, any = null; float ownD = float.MaxValue, anyD = float.MaxValue;
         foreach (var b in _bridges)
         {
             if (b.Layer != 0 && b.Layer != layer) continue;
             var ab = b.B - b.A; float l2 = ab.sqrMagnitude;
             float t = l2 > 1e-6f ? Mathf.Clamp01(Vector2.Dot(p - b.A, ab) / l2) : 0f;
-            if ((b.A + ab * t - p).sqrMagnitude >= b.HalfWidth * b.HalfWidth) continue;
+            float d2 = (b.A + ab * t - p).sqrMagnitude;
+            if (d2 >= b.HalfWidth * b.HalfWidth) continue;
             float h = Mathf.Lerp(b.HA, b.HB, t);
-            if (b.Layer == layer && layer > 0) { own = h; break; }   // the point's own deck first
-            if (any == null) any = h;
+            if (b.Layer == layer && layer > 0) { if (d2 < ownD) { ownD = d2; own = h; } }   // the point's own deck first
+            else if (d2 < anyD) { anyD = d2; any = h; }
         }
         if (own.HasValue) return own.Value;
         if (any.HasValue) return any.Value;
