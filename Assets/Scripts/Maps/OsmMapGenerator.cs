@@ -989,7 +989,6 @@ public partial class OsmMapGenerator
         var hw = w.Tag("highway");
         return hw == "footway" || hw == "pedestrian" || hw == "path" || hw == "corridor";
     }
-    // (a building passage is at street level: its layer, often -1, only says it runs under the building)
     Dictionary<OsmWay, Func<float, float>> _bridgeDecks;
 
     public int BridgesCrested;
@@ -1088,6 +1087,76 @@ public partial class OsmMapGenerator
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
     }
 
+    Dictionary<long, int> _pathNodeUse;
+
+    /// <summary>
+    /// The structure of an elevated bridge under its road: a concrete slab 0.25-1.1 m deep (thinner where the deck is less
+    /// than 6 m over the ground, so it keeps 4.7 m clear over the road below), its fascias and a 1 m parapet along both
+    /// edges, 0.4 m beyond the deck's width. Lifted with the bridge's own layer, so it follows the deck; without it a deck
+    /// was a sheet of asphalt floating over the motorway. The parapet stops 4 m short of the road or path joining the
+    /// bridge at a node (beyond half its width), and runs on to the ends of the bridge.
+    /// </summary>
+    void BridgeBody(MeshBuilder mb, OsmWay w, List<V2> line, float deckWidth, int layer)
+    {
+        if (Terrain == null || line.Count < 2) return;
+        if (_pathNodeUse == null)
+        {
+            _pathNodeUse = new Dictionary<long, int>();
+            foreach (var x in _data.Ways)
+                if (x.Tag("highway") != null && x.Tag("area") != "yes")
+                    foreach (var id in x.NodeIds.Distinct()) _pathNodeUse[id] = _pathNodeUse.TryGetValue(id, out var c) ? c + 1 : 1;
+        }
+        // where along the line other ways join (an end node only when a third way meets there: two are the bridge going on)
+        var cuts = new List<(float at, float half)>();
+        var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
+        float run = 0f;
+        for (int k = 0; k < ids.Count; k++)
+        {
+            if (k > 0) run += V2.Distance(_pos[ids[k - 1]], _pos[ids[k]]);
+            bool end = k == 0 || k == ids.Count - 1;
+            if (_pathNodeUse.TryGetValue(ids[k], out var uses) && uses >= (end ? 3 : 2)) cuts.Add((run, 6f));
+        }
+        // the line in pieces of 2 m at most
+        var dense = new List<V2> { line[0] }; var at = new List<float> { 0f };
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            float seg = V2.Distance(line[i], line[i + 1]); int n = Math.Max(1, (int)Math.Ceiling(seg / 2f));
+            for (int k = 1; k <= n; k++) { dense.Add(V2.Lerp(line[i], line[i + 1], k / (float)n)); at.Add(at[at.Count - 1] + seg / n); }
+        }
+        float edge = deckWidth / 2f + 0.4f;
+        var outerL = new List<V2>(); var outerR = new List<V2>(); var innerL = new List<V2>(); var innerR = new List<V2>();
+        Geometry2D.Strip(dense, 2f * edge, 0, outerL, outerR);
+        Geometry2D.Strip(dense, 2f * (edge - 0.3f), 0, innerL, innerR);
+        var depth = dense.Select(q => Mathf.Clamp(Terrain.Lift(q.X, q.Y, layer) - Terrain.At(q.X, q.Y) - 4.7f, 0.25f, 1.1f)).ToList();
+        const float top = 0f, parapet = 1.0f, uv = 4f;
+        void Both(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
+        {
+            mb.Quad(a, b, c, d, new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v1), new Vector2(u1, v0));
+            mb.Quad(d, c, b, a, new Vector2(u1, v0), new Vector2(u1, v1), new Vector2(u0, v1), new Vector2(u0, v0));
+        }
+        for (int i = 0; i + 1 < dense.Count; i++)
+        {
+            float u0 = at[i] / uv, u1 = at[i + 1] / uv, d0 = -depth[i], d1 = -depth[i + 1];
+            V2 l0 = outerL[i], l1 = outerL[i + 1], r0 = outerR[i], r1 = outerR[i + 1];
+            // the slab's top just under the road and pavements (the edge strips beyond them are seen), its underside, fascias
+            mb.Quad(P(l0, top), P(l1, top), P(r1, top), P(r0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(2f * edge / uv, u1), new Vector2(2f * edge / uv, u0));
+            mb.Quad(new Vector3(l0.X, d0, l0.Y), new Vector3(r0.X, d0, r0.Y), new Vector3(r1.X, d1, r1.Y), new Vector3(l1.X, d1, l1.Y),
+                new Vector2(0, u0), new Vector2(2f * edge / uv, u0), new Vector2(2f * edge / uv, u1), new Vector2(0, u1));
+            Both(new Vector3(l0.X, d0, l0.Y), P(l0, top), P(l1, top), new Vector3(l1.X, d1, l1.Y), u0, u1, 0f, 0.25f);
+            Both(new Vector3(r0.X, d0, r0.Y), P(r0, top), P(r1, top), new Vector3(r1.X, d1, r1.Y), u0, u1, 0f, 0.25f);
+            float mid = (at[i] + at[i + 1]) / 2f;
+            if (cuts.Any(c => Math.Abs(c.at - mid) < c.half)) continue;
+            // the parapets: outer face (the fascia going on up), inner face and coping
+            foreach (var (o0, o1, n0, n1) in new[] { (l0, l1, innerL[i], innerL[i + 1]), (r0, r1, innerR[i], innerR[i + 1]) })
+            {
+                Both(P(o0, top), P(o0, parapet), P(o1, parapet), P(o1, top), u0, u1, 0f, parapet / uv);
+                Both(P(n0, top), P(n0, parapet), P(n1, parapet), P(n1, top), u0, u1, 0f, parapet / uv);
+                Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);
+            }
+        }
+    }
+
+    // (a building passage is at street level: its layer, often -1, only says it runs under the building)
     static int Layer(OsmWay w) => w.Tag("tunnel") == "building_passage" ? 0 : int.TryParse(w.Tag("layer"), out var l) ? l : 0;
 
     List<V2> Line(OsmWay w)
@@ -1154,6 +1223,7 @@ public partial class OsmMapGenerator
         var pavingTex = Tex("paving", 256, (x, y, r) => (x % 64 < 2 || y % 64 < 2) ? new Color(0.45f, 0.44f, 0.42f) : Noise(new Color(0.68f, 0.66f, 0.62f), r, 0.12f));
         var paving = Mat("Pavement", Color.white, 0.15f, pavingTex);
         var kerb = Mat("Kerb", new Color(0.62f, 0.61f, 0.58f), 0.2f);
+        var bridgeConcrete = Mat("Bridge concrete", Color.white, 0.1f, Tex("bridge_concrete", 256, (x, y, r) => Noise(new Color(0.6f, 0.59f, 0.56f) * (y % 64 < 1 ? 0.85f : 1f), r, 0.18f)));
         var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f);
         var grass = Mat("Grass", Color.white, 0.05f, Tex("grass", 256, (x, y, r) => Noise(new Color(0.28f, 0.42f, 0.2f), r, 0.4f)));
         var water = Mat("Water", new Color(0.12f, 0.2f, 0.22f), 0.95f);
@@ -1602,6 +1672,7 @@ public partial class OsmMapGenerator
         var walksAll = new Dictionary<int, MeshBuilder>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
         var marksAll = new Dictionary<int, MeshBuilder>();
+        var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
         var lamps = new List<(Vector3 p, float yaw)>();
         var left = new List<V2>(); var right = new List<V2>();
@@ -1683,6 +1754,7 @@ public partial class OsmMapGenerator
             var bridgeTag = w.Tag("bridge");
             bool onBridge = bridgeTag != null && bridgeTag != "no";
             bool elevated = onBridge && Layer(w) >= 1;
+            float deckWidth = 0f;
             if (Terrain != null && onBridge)
             {
                 // the deck as wide as what is built on it: a car road's pavements reach 2 m beyond its carriageway (below),
@@ -1690,7 +1762,7 @@ public partial class OsmMapGenerator
                 // under the bridge, a wall of paving across the motorway below each overpass of the A270
                 var swTag = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
                 bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate";
-                float deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
+                deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
                 int deckLayer = elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0;
                 var deck = BridgeDeck(w);
                 if (deck == null) Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), deckWidth, deckLayer);
@@ -1716,6 +1788,7 @@ public partial class OsmMapGenerator
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll);
+            if (bi > 0) BridgeBody(Get(decksAll), w, line, deckWidth, bi);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             if (CarRoads.Contains(hw))
             {
@@ -1871,7 +1944,7 @@ public partial class OsmMapGenerator
         }
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
-        foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).OrderBy(k => k).ToList())
+        foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).Union(decksAll.Keys).OrderBy(k => k).ToList())
         {
             var sfx = bi > 0 ? " bridge L" + bi : "";
             GameObject E(string n, Dictionary<int, MeshBuilder> d, Material m, bool c) => d.TryGetValue(bi, out var mb) ? Emit(world, n + sfx, mb, m, c) : null;
@@ -1901,6 +1974,7 @@ public partial class OsmMapGenerator
             }
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
+            if (bi > 0) E("Bridge decks", decksAll, bridgeConcrete, true);
         }
         EmitRoadDetails(world);
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
