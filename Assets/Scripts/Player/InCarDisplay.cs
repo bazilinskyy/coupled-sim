@@ -368,9 +368,15 @@ public class InCarDisplay : DesignedEhmi
     /// canvas's rectangle, just behind it (the Toyota Corolla's dial faces, needles and the screen between them); null when
     /// there are none (cars whose dashboard is part of one merged body mesh). front: the z of their nearest point to the
     /// driver (the canvas's z axis points away from the driver).
+    /// A readable mesh counts by its vertices near the canvas (up to Reach around it, 3 cm in front to 10 cm behind): when
+    /// they all lie behind the canvas, within 6 cm, they are a dial face. The Smart's dial face, 23 cm wide behind its 16 cm
+    /// canvas, is part of a mesh that also forms the centre console, so its bounds reach far beyond the canvas; the hood
+    /// over the dials (vertices in front of the canvas) and the dashboard further back do not count. Other meshes count
+    /// by their bounds, as a whole.
     /// </summary>
     Rect? OldInstruments(RectTransform dash, out float front)
     {
+        const float Reach = 0.05f;   // m
         var area = dash.rect;
         Vector3 lo = Vector3.one * float.MaxValue, hi = Vector3.one * float.MinValue;
         bool any = false;
@@ -379,6 +385,21 @@ public class InCarDisplay : DesignedEhmi
             if (!r.enabled || r.transform.IsChildOf(dash)) continue;
             var mf = r.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null) continue;
+            if (mf.sharedMesh.isReadable)
+            {
+                var m = dash.worldToLocalMatrix * r.transform.localToWorldMatrix;
+                Vector3 nmn = Vector3.one * float.MaxValue, nmx = Vector3.one * float.MinValue;
+                int near = 0;
+                foreach (var p in mf.sharedMesh.vertices)
+                {
+                    var l = m.MultiplyPoint3x4(p);
+                    if (l.x < area.xMin - Reach || l.x > area.xMax + Reach || l.y < area.yMin - Reach || l.y > area.yMax + Reach || l.z < -0.03f || l.z > 0.10f) continue;
+                    nmn = Vector3.Min(nmn, l); nmx = Vector3.Max(nmx, l); near++;
+                }
+                if (near < 3 || nmn.z < 0f || nmx.z > 0.06f) continue;
+                lo = Vector3.Min(lo, nmn); hi = Vector3.Max(hi, nmx); any = true;
+                continue;
+            }
             var b = mf.sharedMesh.bounds;
             Vector3 mn = Vector3.one * float.MaxValue, mx = Vector3.one * float.MinValue;
             for (int i = 0; i < 8; i++)
@@ -394,7 +415,7 @@ public class InCarDisplay : DesignedEhmi
         }
         front = any ? lo.z : 0f;
         if (!any) return null;
-        return Rect.MinMaxRect(Mathf.Max(lo.x, area.xMin), Mathf.Max(lo.y, area.yMin), Mathf.Min(hi.x, area.xMax), Mathf.Min(hi.y, area.yMax));
+        return Rect.MinMaxRect(Mathf.Max(lo.x, area.xMin - Reach), Mathf.Max(lo.y, area.yMin - Reach), Mathf.Min(hi.x, area.xMax + Reach), Mathf.Min(hi.y, area.yMax + Reach));
     }
 
     Texture2D _bezelTex;
