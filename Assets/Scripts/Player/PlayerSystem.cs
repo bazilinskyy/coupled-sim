@@ -380,8 +380,9 @@ public class PlayerSystem : MonoBehaviour
         go.layer = avatar.gameObject.layer;
         var ehmi = go.AddComponent<DesignedEhmi>();
         ehmi.Design = design;
-        // the hood anchor is on the bonnet's surface: the panel stands on it
-        ehmi.StandOnAnchor = placement == EhmiPlacement.Hood;
+        // the hood anchor is on the bonnet's surface, the windscreen's at the foot of the glass: the panel stands on it (a
+        // windscreen panel centred there had its lower half in the dashboard top)
+        ehmi.StandOnAnchor = placement == EhmiPlacement.Hood || placement == EhmiPlacement.Windshield;
         return ehmi;
     }
 
