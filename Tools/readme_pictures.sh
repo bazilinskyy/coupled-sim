@@ -73,13 +73,16 @@ unity() {
 
 # smoke RUN EXP MAP TIME WEATHER ROLE SECONDS SHOTS [more arguments]: a SmokeTest.Run (Assets/Editor/SmokeTest.cs)
 #   EXP the experiment (0 the town, 4 the city maps); MAP a city map, or - for the experiment's own scene;
-#   WEATHER the weather, then more ;key=value parameters; ROLE the participant's role; SECONDS how long it runs;
+#   WEATHER the weather, then more ;key=value parameters; ROLE the participant's role; SECONDS how long it runs
+#   (gN: N seconds of game time, -smokeGameSeconds, so a slow PC shows the same moment; real time is capped at 8N + 60 s);
 #   SHOTS -smokeShot (chase, front, rel:x,y,z,yaw,pitch[,fov] from the participant, at:x,y,z,yaw,pitch[,fov],
 #   near:Name[,dist], lineup, cluster, ...). With a duplicated argument the first one counts.
 smoke() {
   local name=$1 exp=$2 map=$3 time=$4 weather=$5 role=$6 secs=$7 shots=$8; shift 8
   local params="time=$time;weather=$weather"; [ "$map" != - ] && params="map=$map;$params"
-  unity "$name" -executeMethod SmokeTest.Run -smokeStartTimeout 900 -smokeSeconds "$secs" -smokeExperiment "$exp" \
+  local limit=(-smokeSeconds "$secs")
+  [ "${secs#g}" != "$secs" ] && limit=(-smokeGameSeconds "${secs#g}" -smokeSeconds $(( ${secs#g} * 8 + 60 )))
+  unity "$name" -executeMethod SmokeTest.Run -smokeStartTimeout 900 "${limit[@]}" -smokeExperiment "$exp" \
     -smokeRole "$role" -smokeParams "$params" -smokeShot "$shots" -smokeOut "$OUT/r-$name" "$@"
 }
 
@@ -151,7 +154,7 @@ R city_night                                  smoke  night-sydney     4 Sydney  
 R citygml_newyork_montreal                    smoke  citygml-ny       4 NewYork   11:00 Clear 0 6 "chase;rel:0,25,-40,0,20;rel:0,1.7,0,0,10,70;rel:0,60,-90,0,30" $CAR
 R citygml_newyork_montreal                    smoke  citygml-mtl      4 Montreal  11:00 Clear 0 6 "chase;rel:0,25,-40,0,20" $CAR
 # cyclist.jpg (with overview.jpg): riding in Ghent
-R cyclist,overview                            smoke  bike-ghent       4 Ghent     11:00 Clear 2 8 "chase;front;rel:0,1.6,-4,0,8;rel:-1.5,1.7,6,160,6" -smokeRide 0.6,0
+R cyclist,overview                            smoke  bike-ghent       4 Ghent     11:00 Clear 2 g8 "chase;front;rel:0,1.6,-4,0,8;rel:-1.5,1.7,6,160,6" -smokeRide 0.6,0
 # detailed_vehicles.jpg (bottom row; the top row is kept from the committed picture): Corolla and DAF driver views, the bus from above
 R detailed_vehicles                           smoke  drv-corolla      4 Eindhoven 11:00 Clear 0 6 "chase" $CAR -smokeDrive 4
 R detailed_vehicles                           smoke  drv-daf          4 Eindhoven 11:00 Clear 0 6 "chase" -driverCar DafXF95 -smokeDrive 4
@@ -172,7 +175,7 @@ R graphics_overview                           smoke  gfx-aer-delft    4 Delft   
 R graphics_overview                           smoke  gfx-ghent        4 Ghent     11:00 Clear 0 6 "rel:-1.5,1.2,-5,0,15;rel:0,1.7,0,-35,-5,70;rel:1.5,1.3,-5.5,-8,14" $CAR
 R graphics_overview                           smoke  gfx-ein-night    4 Eindhoven 23:00 Clear 0 7 "chase;front" $CAR -smokeDrive 4
 # highway_a270.jpg: the A270 near Eindhoven on autopilot
-R highway_a270                                smoke  hw-a270          4 Eindhoven 10:30 "PartlyCloudy;start=51.4603,5.5592,71;destination=51.4741,5.6235" 0 70 "chase;rel:-4,1.0,-1,-25,0;rel:0,120,-160,0,35;front;rel:-3,1.8,6,155,4;rel:4,1.5,-6,20,3" $CAR -autopilot -smokeUntilKmh 90
+R highway_a270                                smoke  hw-a270          4 Eindhoven 10:30 "PartlyCloudy;start=51.4603,5.5592,71;destination=51.4741,5.6235" 0 g70 "chase;rel:-4,1.0,-1,-25,0;rel:0,120,-160,0,35;front;rel:-3,1.8,6,155,4;rel:4,1.5,-6,20,3" $CAR -autopilot -smokeUntilKmh 90
 # highway_hudson_us36.jpg: the Hudson Parkway (New York) and US-36 (Boulder) on autopilot
 R highway_hudson_us36                         smoke  hw-hudson        4 NewYork   11:00 "Clear;start=40.770077,-73.994505,27;destination=40.811126,-73.966834" 0 70 "chase;front" $CAR -autopilot -smokeUntilKmh 70
 R highway_hudson_us36                         smoke  hw-us36          4 Boulder   10:30 "Clear;start=39.980965,-105.222687,118;destination=39.962811,-105.178607" 0 70 "chase" $CAR -autopilot -smokeUntilKmh 90
@@ -193,11 +196,11 @@ R opendrive_gridtown                          smoke  grid1            4 GridTown
 # openscenario_video.jpg: four frames of the CrossingPedestrian scenario's video (the town)
 R openscenario_video                          video  xosc -executeMethod SmokeTest.Run -smokeSeconds 19 -smokeExperiment 0 -smokeRole 0 -smokeParams animals=0 -openscenario "$XOSC" -videoCams "g=-26.3,1.7,16.8,-140,3,45" -videoSeconds 16 -videoStart 0.5 -videoFps 5 -videoKeepFrames -videoSize 960x540 -videoAudio 0 -smokeOut "$OUT/r-xosc"
 # overview.jpg (with bike-ghent above; rain-london also in snow_wind.jpg)
-R overview                                    smoke  ov-ein           4 Eindhoven 11:00 Clear 0 8 "chase;rel:-3,1.6,5,150,4" $CAR -smokeDrive 4
-R overview                                    smoke  ov-tokyo         4 Tokyo     10:00 "Clear;start=35.65930,139.70060,330" 0 7 "chase;rel:0,12,-25,0,20;rel:-3,1.6,5,150,4" $CAR -smokeDrive 3
-R overview,snow_wind                          smoke  rain-london      4 London    15:00 HeavyRain 0 6 "chase;front" $CAR
-R overview                                    smoke  night-bcn        4 Barcelona 22:00 Clear 0 6 "chase;front;rel:-3,1.7,4,150,5" $CAR
-R overview                                    smoke  ov-bus           4 Eindhoven 11:00 Clear 0 9 "chase;rel:0,14,-20,0,25" -driverCar ArticulatedBus -smokeDrive 4
+R overview                                    smoke  ov-ein           4 Eindhoven 11:00 Clear 0 g8 "chase;rel:-3,1.6,5,150,4" $CAR -smokeDrive 4
+R overview                                    smoke  ov-tokyo         4 Tokyo     10:00 "Clear;start=35.65930,139.70060,330" 0 g7 "chase;rel:0,12,-25,0,20;rel:-3,1.6,5,150,4" $CAR -smokeDrive 3
+R overview,snow_wind                          smoke  rain-london      4 London    15:00 HeavyRain 0 g6 "chase;front" $CAR
+R overview                                    smoke  night-bcn        4 Barcelona 22:00 Clear 0 g6 "chase;front;rel:-3,1.7,4,150,5" $CAR
+R overview                                    smoke  ov-bus           4 Eindhoven 11:00 Clear 0 g9 "chase;rel:0,14,-20,0,25" -driverCar ArticulatedBus -smokeDrive 4
 # pedestrian_group.jpg: a participant with three companions in Delft
 R pedestrian_group                            smoke  pedgroup         4 Delft     11:00 Clear 1 11 "rel:0.6,2.0,-5.5,-30,10;rel:3,1.7,4,-140,5;rel:-2,2.0,-6,25,8;rel:2,2.2,-7,-15,10" -companions "follow:-1.2,0;cross:1.4,0.4,3;hesitate:1.6,0,2"
 # pedestrians.jpg: the fourteen pedestrians lined up on Delft's Markt
@@ -245,7 +248,7 @@ R weather                                     smoke  wx-HeavyRain     4 Delft   
 R weather                                     smoke  wx-Fog           4 Delft     13:00 Fog 0 6 "chase" $CAR
 R weather                                     smoke  wx-Night         4 Delft     23:00 Clear 0 6 "chase" $CAR
 # windshield_ehmi.jpg: an eHMI on the windscreen, from the driver's seat (the town)
-R windshield_ehmi                             smoke  ws5              0 -         11:00 "Clear;ehmiDesign=TextWalk@Windshield" 1 4 "rel:-0.33,1.3,-0.4,0,6,62;rel:-0.33,1.35,-0.35,0,8,60;rel:-0.3,1.28,-0.45,0,5,66;rel:-0.33,1.4,-0.3,0,10,58" -ehmiState WALK -smokeShotSize 2936x1362
+R windshield_ehmi                             smoke  ws5              0 -         11:00 "Clear;ehmiDesign=TextWalk@Windshield" 1 g4 "rel:-0.33,1.3,-0.4,0,6,62;rel:-0.33,1.35,-0.35,0,8,60;rel:-0.3,1.28,-0.45,0,5,66;rel:-0.33,1.4,-0.3,0,10,58" -ehmiState WALK -smokeShotSize 2936x1362
 # world.jpg: the town from above
 R world                                       smoke  world2           0 -         11:00 Clear 0 6 "rel:0,90,-120,0,35;rel:40,60,40,200,40"
 
