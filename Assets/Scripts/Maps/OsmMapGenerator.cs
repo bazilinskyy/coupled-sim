@@ -1586,7 +1586,14 @@ public partial class OsmMapGenerator
             bool onBridge = bridgeTag != null && bridgeTag != "no";
             bool elevated = onBridge && Layer(w) >= 1;
             if (Terrain != null && onBridge)
-                Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), RoadWidth(w), elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0);
+            {
+                // the deck as wide as what is built on it: a car road's pavements reach 2 m beyond its carriageway (below),
+                // past the deck's own 1.5 m margin; their outer edges and kerbs, off the deck, went down to the ground
+                // under the bridge, a wall of paving across the motorway below each overpass of the A270
+                var swTag = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
+                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate";
+                Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), RoadWidth(w) + (paved ? 2f * 2.5f : 0f), elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0);
+            }
             // 0: on the ground; else the bridge's layer: each layer its own meshes, lifted only by its own bridges
             int bi = elevated && Terrain != null ? Math.Min(9, Layer(w)) : 0;
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
