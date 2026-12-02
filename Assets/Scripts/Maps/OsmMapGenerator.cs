@@ -3928,7 +3928,7 @@ public partial class OsmMapGenerator
 
     // ------------------------------------------------------------------ street furniture and parked vehicles
 
-    public int PropCount, ParkedCarCount, ParkedBicycleCount;
+    public int PropCount, ParkedCarCount, ParkedBicycleCount, NoiseBarrierCount;   // (NoiseBarrierCount: gantries too)
     const int MaxParkedCars = 250, MaxParkedBicycles = 400;
 
     // the nearest car road: its direction there and the distance from its centre line
@@ -3988,6 +3988,11 @@ public partial class OsmMapGenerator
         // (a tile is 4 bricks of 21 cm with a 1 cm joint by 8 courses of 6.5 cm with a 1 cm joint, 0.88 by 0.6 m, on UVs in
         // metres: stretched over a whole wall's segment the bricks were three to four times too big)
         brickWall.mainTextureScale = new Vector2(1f / 0.88f, 1f / 0.6f);
+        // noise barriers along motorways and railways: panels of grooved concrete between steel posts
+        var noisePanel = Mat("Noise barrier", Color.white, 0.15f, Tex("noise_barrier", 128, (x, y, r) =>
+            Noise(new Color(0.46f, 0.5f, 0.46f) * (y % 64 < 3 ? 0.55f : y % 64 < 6 ? 1.15f : 1f), r, 0.1f)));
+        noisePanel.mainTextureScale = new Vector2(1f, 1f);   // (a tile is a metre: two 0.5 m panel rows)
+        var noiseBarriers = new MeshBuilder(); var noisePosts = new MeshBuilder();
         MeshBuilder bollards = new MeshBuilder(), racks = new MeshBuilder(), hedges = new MeshBuilder(), walls = new MeshBuilder(),
             fences = new MeshBuilder(), woodFences = new MeshBuilder(), containers = new MeshBuilder(), containersPaper = new MeshBuilder(), containersPlastic = new MeshBuilder(), shelters = new MeshBuilder(), shelterFrames = new MeshBuilder(), shelterAds = new MeshBuilder(), furniture = new MeshBuilder(), cabinets = new MeshBuilder(), busSigns = new MeshBuilder();
         var assets = _assets;
@@ -4105,20 +4110,62 @@ public partial class OsmMapGenerator
         foreach (var w in _data.Ways)
         {
             var barrier = w.Tag("barrier"); var amenity = w.Tag("amenity");
-            if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
+            if (barrier == "wall" && w.Tag("wall") == "noise_barrier" || w.Tag("noise_barrier") == "yes" && barrier == null)
+            {
+                // (4 m where the height is not mapped: Dutch motorway barriers are 2-8 m, most 3-5 m; pieces of 4.5 m between
+                // H-section posts, each piece on the ground under it)
+                var line = Line(w);
+                if (line.Count < 2 || !line.Any(Inside)) continue;
+                float h = Mathf.Clamp(ParseMetres(w.Tag("height"), 4f), 1f, 10f);
+                for (int i = 0; i + 1 < line.Count; i++)
+                {
+                    var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
+                    var dir = V2.Normalize(b - a); float yaw = Yaw(dir);
+                    int n = Math.Max(1, (int)Math.Ceiling(len / 4.5f));
+                    for (int k = 0; k < n; k++)
+                    {
+                        var p0 = V2.Lerp(a, b, k / (float)n); var mid = V2.Lerp(a, b, (k + 0.5f) / n);
+                        float y = GroundAt(mid, 0f) - 0.3f;   // (sunk a little: the ground slopes under a piece)
+                        noiseBarriers.BoxMetres(new Vector3(mid.X, y, mid.Y), new Vector3(0.18f, h + 0.3f, len / n + 0.02f), yaw);
+                        noisePosts.BoxMetres(new Vector3(p0.X, GroundAt(p0, 0f) - 0.3f, p0.Y), new Vector3(0.3f, h + 0.45f, 0.22f), yaw);
+                    }
+                    if (i + 2 == line.Count) noisePosts.BoxMetres(new Vector3(b.X, GroundAt(b, 0f) - 0.3f, b.Y), new Vector3(0.3f, h + 0.45f, 0.22f), yaw);
+                }
+                NoiseBarrierCount++;
+            }
+            else if (w.Tag("man_made") == "gantry" && !w.IsClosed)
+            {
+                // a sign or camera gantry over a road: a post at each end and a lattice beam 6.5 m up (clear of lorries)
+                var line = Line(w);
+                if (line.Count < 2 || !line.Any(Inside)) continue;
+                var a = line[0]; var b = line[line.Count - 1]; float len = V2.Distance(a, b); if (len < 3f || len > 60f) continue;
+                float yaw = Yaw(V2.Normalize(b - a)), top = Math.Max(GroundAt(a, 0f), GroundAt(b, 0f)) + 6.5f;
+                foreach (var e in new[] { a, b })
+                {
+                    float g = GroundAt(e, 0f);
+                    noisePosts.BoxMetres(new Vector3(e.X, g - 0.2f, e.Y), new Vector3(0.45f, top - g + 1.2f, 0.45f), yaw);
+                }
+                var m = (a + b) / 2f;
+                noisePosts.BoxMetres(new Vector3(m.X, top, m.Y), new Vector3(0.7f, 0.9f, len), yaw);
+                NoiseBarrierCount++;
+            }
+            else if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
             {
                 var line = Line(w);
                 if (line.Count < 2 || !line.Any(Inside)) continue;
+                // (the mapped height where there is one)
+                float mapped = ParseMetres(w.Tag("height"), 0f);
                 for (int i = 0; i + 1 < line.Count; i++)
                 {
                     var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
                     var mid = (a + b) / 2; float yaw = Yaw(V2.Normalize(b - a));
                     var m3 = new Vector3(mid.X, GroundAt(mid, 0f), mid.Y);
-                    if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, 1.3f, len), yaw);
+                    float H(float usual) => mapped > 0.3f && mapped < 8f ? mapped : usual;
+                    if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, H(1.3f), len), yaw);
                     else if (barrier == "fence" && (w.Tag("fence_type") == "wood" || w.Tag("fence_type") == "panel"))
-                        woodFences.BoxMetres(m3, new Vector3(0.05f, 1.6f, len), yaw);
-                    else if (barrier == "fence") fences.BoxMetres(m3, new Vector3(0.05f, 1.3f, len), yaw);
-                    else walls.BoxMetres(m3, new Vector3(0.3f, barrier == "retaining_wall" ? 0.8f : 1.8f, len), yaw);
+                        woodFences.BoxMetres(m3, new Vector3(0.05f, H(1.6f), len), yaw);
+                    else if (barrier == "fence") fences.BoxMetres(m3, new Vector3(0.05f, H(1.3f), len), yaw);
+                    else walls.BoxMetres(m3, new Vector3(0.3f, H(barrier == "retaining_wall" ? 0.8f : 1.8f), len), yaw);
                 }
                 PropCount++;
             }
@@ -4244,6 +4291,13 @@ public partial class OsmMapGenerator
         Emit(props, "Bicycle racks", racks, metal, false);
         Emit(props, "Hedges", hedges, green, true);
         Emit(props, "Walls", walls, brickWall, true);
+        Gantries(props, noisePosts, metal);
+        if (NoiseBarrierCount + GantryCount > 0)
+        {
+            Emit(props, "Noise barriers", noiseBarriers, noisePanel, true);
+            Emit(props, "Noise barrier posts and gantries", noisePosts, metal, true);
+            Debug.Log($"OsmMap: {NoiseBarrierCount} noise barriers and gantries");
+        }
         Emit(props, "Fences", fences, RailingsMat(), true);
         Emit(props, "Wooden fences", woodFences, Mat("Wooden fence", Color.white, 0.1f, Tex("fence_wood", 128, (x, y, r) =>
             Noise(new Color(0.36f, 0.26f, 0.17f) * ((x % 16) < 1 ? 0.6f : 1f), r, 0.12f))), true);
