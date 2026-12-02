@@ -141,6 +141,64 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void PlaceTerrainFileLoadsBack()
+        {
+            // a map of any place: its terrain made by PlaceData (gaps filled, smoothed), written and read back as a terrain file
+            var pd = TypeNamed("PlaceData");
+            int n = 21; float step = 4f;
+            var h = new float[n * n];
+            for (int k = 0; k < n; k++) for (int i = 0; i < n; i++) h[k * n + i] = 0.5f * i * step;   // rising 0.5 m per metre east
+            h[5 * n + 5] = float.NaN; h[5 * n + 6] = float.NaN;
+            pd.GetMethod("FillGaps").Invoke(null, new object[] { h, n });
+            Assert.AreEqual(0.5f * 5 * step, h[5 * n + 5], 1f, "a gap filled from its neighbours' average");
+            Assert.IsFalse(h.Any(float.IsNaN), "no gaps left");
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "coupled-sim-test.height.bin.gz");
+            pd.GetMethod("Write").Invoke(null, new object[] { path, 51.44, 5.48, -40f, -40f, step, n, n, "test", h });
+            var proj = Activator.CreateInstance(TypeNamed("CoupledSim.Maps.GeoProjection"), 51.44, 5.48);
+            var t = TypeNamed("TerrainHeight").GetMethod("Load").Invoke(null, new[] { path, proj });
+            System.IO.File.Delete(path);
+            Assert.IsNotNull(t, "loads from a full path");
+            var at = t.GetType().GetMethod("At", new[] { typeof(float), typeof(float) });
+            Assert.AreEqual(0.5f * 40f, (float)at.Invoke(t, new object[] { 0f, 0f }), 0.01f, "the centre");
+            Assert.AreEqual(0.5f * 50f, (float)at.Invoke(t, new object[] { 10f, 0f }), 0.01f, "10 m east");
+        }
+
+        [Test]
+        public void OpeningTakesOffNarrowBumps()
+        {
+            // a building 8 m wide on a slope in a surface model: gone after an opening of 60 m; the slope stays
+            var pd = TypeNamed("PlaceData");
+            int n = 41;
+            var h = new float[n * n];
+            for (int k = 0; k < n; k++) for (int i = 0; i < n; i++) h[k * n + i] = 0.1f * i;
+            for (int k = 19; k <= 21; k++) for (int i = 19; i <= 21; i++) h[k * n + i] += 15f;
+            pd.GetMethod("Opening").Invoke(null, new object[] { h, n, 15 });
+            Assert.AreEqual(2.0f, h[20 * n + 20], 0.8f, "the bump is gone");
+            Assert.AreEqual(3.5f, h[20 * n + 35], 0.8f, "the slope stays");
+        }
+
+        [TestCase("GB", true)]
+        [TestCase("JP", true)]
+        [TestCase("NL", false)]
+        [TestCase("US", false)]
+        [TestCase(null, false)]
+        public void PlaceSideOfTheRoad(string code, bool left)
+        {
+            Assert.AreEqual(left, (bool)TypeNamed("PlaceData").GetMethod("DrivesOnLeft").Invoke(null, new object[] { code }));
+        }
+
+        [TestCase("NL", 51.44, 5.48, 2f)]
+        [TestCase("ES", 41.39, 2.17, 2f)]
+        [TestCase("US", 40.75, -73.99, -4f)]
+        [TestCase("US", 34.05, -118.24, -7f)]
+        [TestCase("AU", -33.87, 151.21, 10f)]
+        [TestCase("", 0.0, 30.0, 2f)]
+        public void PlaceClock(string code, double lat, double lon, float june)
+        {
+            Assert.AreEqual(june, (float)TypeNamed("PlaceData").GetMethod("UtcOffsetJune").Invoke(null, new object[] { code, lat, lon }), 1e-3f);
+        }
+
+        [Test]
         public void TerrainIsSampledBetweenItsPoints()
         {
             // a plane rising 1 m per metre to the east: height = x

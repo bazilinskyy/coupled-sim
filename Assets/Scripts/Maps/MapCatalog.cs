@@ -20,6 +20,8 @@ public struct MapInfo
     /// <summary>Bumps in the elevation data narrower than this (m) taken out of the terrain: structures the elevation
     /// model kept (0: none; Tokyo's has a paved dome several metres high beside a street near Shibuya crossing).</summary>
     public float TerrainBumps;
+    /// <summary>The terrain file when it is not StreamingAssets/Maps/{Name}.height.bin.gz (a map of any place: <see cref="PlaceData"/>).</summary>
+    public string TerrainFile;
 
     /// <summary>
     /// Hours ahead of UTC on a day of the year: <see cref="UtcOffsetJune"/> with the country's summer time (the

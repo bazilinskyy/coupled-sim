@@ -652,7 +652,12 @@ def main():
     done = 0
     for layer in a.layers.split(","):
         src = SOURCES.get((a.map, layer))
-        if src is None: continue
+        if src is None:
+            # no register: trees from the canopy map alone (worldwide), so a new place (Tools/new_place.py) gets its trees
+            if layer == "trees" and not a.no_canopy:
+                rows, extra = add_canopy_trees(a.map, bbox, [], area, a.canopy_mb)
+                if extra: write(a.map, layer, rows, extra); done += 1
+            continue
         fn, credit = src
         if area is None: rows = fn(bbox)
         else:

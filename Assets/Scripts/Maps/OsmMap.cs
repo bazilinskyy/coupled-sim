@@ -278,6 +278,19 @@ public class OsmMap : MonoBehaviour
                 Debug.LogError($"OsmMap: could not download OpenStreetMap data for {name} (internet needed the first time): {e.Message}");
                 return;
             }
+            // its country (signs, traffic lights, number plates, the side of the road, the clock) and terrain, as the
+            // catalogue's maps have them (PlaceData; downloaded the first time, then cached beside its data)
+            var dir = Path.GetDirectoryName(path);
+            var osmPath = path;
+            string ReadOsm() { try { using (var gz = new GZipStream(File.OpenRead(osmPath), CompressionMode.Decompress)) using (var r = new StreamReader(gz, Encoding.UTF8)) return r.ReadToEnd(); } catch { return null; } }
+            if (PlaceData.Country(lat, lon, ReadOsm, dir, out var country, out var code))
+            {
+                info.Country = country;
+                info.LeftHandTraffic = PlaceData.DrivesOnLeft(code);
+                info.UtcOffsetJune = PlaceData.UtcOffsetJune(code, lat, lon);
+                Debug.Log($"OsmMap: {name} is in {country} ({code}){(info.LeftHandTraffic ? ", left-hand traffic" : "")}, UTC{info.UtcOffsetJune:+0.#;-0.#} in June");
+            }
+            info.TerrainFile = PlaceData.Terrain(lat, lon, radius, dir);
         }
         else if (MapCatalog.TryGet(name, out info))
         {
