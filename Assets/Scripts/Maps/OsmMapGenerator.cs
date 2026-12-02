@@ -1247,17 +1247,6 @@ public partial class OsmMapGenerator
     }
     bool Inside(V2 p) => Area != null ? Area.Contains(p, 30f) : Math.Abs(p.X) < HalfSize + 30 && Math.Abs(p.Y) < HalfSize + 30;
 
-    static float BuildingHeight(OsmWay w)
-    {
-        float h = ParseMetres(w.Tag("height"), 0);
-        if (h > 2) return h;
-        if (float.TryParse(w.Tag("building:levels"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lv) && lv > 0) return lv * 3f + 1f;
-        var b = w.Tag("building");
-        if (b == "garage" || b == "garages" || b == "shed" || b == "kiosk" || b == "roof" || b == "carport") return 3f;
-        if (b == "church" || b == "cathedral") return 25f;
-        return 11.5f; // 3.5 floors
-    }
-
     // ------------------------------------------------------------------ build
 
     readonly List<MeshBuilder> _grassMeshes = new List<MeshBuilder>();
