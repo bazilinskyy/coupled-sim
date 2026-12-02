@@ -22,7 +22,7 @@ public static class MapExtras
             float.TryParse(this[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : fallback;
     }
 
-    public static string PathFor(string map, string layer) => Path.Combine(Application.streamingAssetsPath, "Maps", $"{map}.{layer}.csv");
+    public static string PathFor(string map, string layer) => Path.IsPathRooted(map) ? $"{map}.{layer}.csv" : Path.Combine(Application.streamingAssetsPath, "Maps", $"{map}.{layer}.csv");
 
     /// <summary><c>-noRealData</c>: build maps from OpenStreetMap alone (comparisons).</summary>
     public static bool Disabled => Array.IndexOf(CommandLine.Args, "-noRealData") >= 0;
