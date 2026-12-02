@@ -158,7 +158,7 @@ R detailed_vehicles                           smoke  drv-daf          4 Eindhove
 R detailed_vehicles                           smoke  bus-top          4 Eindhoven 11:00 Clear 0 9 "rel:-6,24,-2,0,75,60" -driverCar ArticulatedBus -smokeDrive 4 -smokeSteer -0.8
 # drones.jpg: the swarm, the delivery drone and a swarm drone over Delft
 R drones                                      smoke  drone1           4 Delft     10:30 "Clear;droneSwarm=10" 6 14 "aidrone:Swarm;aidrone:Delivery;aidrone:Patrol;aidrone:3;rel:0,2,-6,0,5,75" -smokeFly 0.25,0.06,0.55,0 -droneView chase
-R drones                                      smoke  drone2           4 Delft     10:30 "Clear;droneSwarm=10" 6 60 "aidrone:Delivery;aidrone:Swarm;aidrone:Swarm:1" -smokeShotSize 1920x1080
+R drones                                      smoke  drone2           4 Delft     10:30 "Clear;droneSwarm=10" 6 150 "aidrone:Delivery;aidrone:Swarm;aidrone:Swarm:1" -smokeShotSize 1920x1080
 # ehmi_designs.jpg: four eHMI designs on the automated car, seen from the kerb (the town)
 R ehmi_designs                                smoke  eh3-hood         0 -         11:00 "Clear;$AV;ehmiDesign=LightBarCyan@Hood" 1 8 "$EH" -ehmiState WALK
 R ehmi_designs                                smoke  eh3-top          0 -         11:00 "Clear;$AV;ehmiDesign=TextWalk@Top" 1 8 "$EH" -ehmiState WALK

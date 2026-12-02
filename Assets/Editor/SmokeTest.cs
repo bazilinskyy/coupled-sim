@@ -46,6 +46,7 @@ public static class SmokeTest
 
     static double _startTime = -1;
     static double _inGameSince = -1;
+    static float _inGameTime;   // the game's clock (Time.time) when the experiment started running
     static bool _configured;
     static readonly Dictionary<int, (string name, Vector3 start)> _startPositions = new Dictionary<int, (string, Vector3)>();
     static double _lastSnapshot;
@@ -171,7 +172,7 @@ public static class SmokeTest
             var avatars = UnityEngine.Object.FindObjectsByType<PlayerAvatar>();
             if (SceneManager.GetActiveScene().path != "Assets/_Scenes/StartScene.unity" && avatars.Length > 0 && Time.timeScale > 0)
             {
-                _inGameSince = EditorApplication.timeSinceStartup;
+                _inGameSince = EditorApplication.timeSinceStartup; _inGameTime = Time.time;
                 foreach (var a in avatars)
                     _startPositions[a.GetInstanceIDSafe()] = (a.name, a.transform.position);
                 Debug.Log($"SmokeTest: experiment running after {_inGameSince - _startTime:F0} s");
@@ -346,9 +347,14 @@ public static class SmokeTest
         // -smokeUntilKmh v: finish (and take the pictures) as soon as the participant's car goes that fast; -smokeSeconds
         // stays the limit. For a picture at a speed: batch-mode frames are slow and uneven, so the game time (and the
         // speed) reached after a set number of real seconds varies from run to run.
+        // -smokeGameSeconds g: finish after g seconds of game time (-smokeSeconds stays the limit in real seconds): a drive,
+        // ride or flight then reaches the same point however slowly the machine renders (at 3 fps a frame's game time is
+        // capped at a third of a second, and the game falls behind the clock)
         float untilKmh = Arg2("-smokeUntilKmh", -1f);
         bool fastEnough = untilKmh > 0f && LocalKmh() >= untilKmh;
-        if ((elapsed >= SessionState.GetFloat(KeySeconds, 20) || fastEnough) && !VideoExport.Busy)   // (a video being made is finished first)
+        float gameSecs = Arg2("-smokeGameSeconds", -1f);
+        bool gameDone = gameSecs > 0f && Time.time - _inGameTime >= gameSecs;
+        if ((elapsed >= SessionState.GetFloat(KeySeconds, 20) || fastEnough || gameDone) && !VideoExport.Busy)   // (a video being made is finished first)
         {
             Finish();
         }
@@ -454,6 +460,7 @@ public static class SmokeTest
         sb.AppendLine($"Unity {Application.unityVersion}, scenes loaded: " +
                       string.Join(", ", Enumerable.Range(0, SceneManager.sceneCount).Select(i => SceneManager.GetSceneAt(i).name)));
         sb.AppendLine($"Average frame time: {_frameMs:F1} ms (batch mode, no vsync)");
+        if (_inGameSince >= 0) sb.AppendLine($"Ran for {EditorApplication.timeSinceStartup - _inGameSince:F1} s, {Time.time - _inGameTime:F1} s of game time (-smokeGameSeconds)");
         if (_viewSamples > 0) sb.AppendLine($"Participant's view ({_viewName}, {NetworkingManager.Instance?.PlayerSystem.PlayerInputMode} mode): {_viewJumps} jumps of more than 30° in {_viewSamples} samples");
 
         int movedCars = 0, cars = 0, peds = 0, movedPeds = 0;
