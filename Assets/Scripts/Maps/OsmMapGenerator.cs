@@ -1088,6 +1088,76 @@ public partial class OsmMapGenerator
     }
 
     Dictionary<long, int> _pathNodeUse;
+    MeshBuilder _piers;   // the columns under elevated bridges, on the ground (BridgePiers)
+    readonly List<V2> _pierSpots = new List<V2>();
+    Dictionary<(int, int), List<(V2 a, V2 b, float half)>> _underCells;
+
+    /// <summary>Whether a pier would stand on a road, path or railway on the ground (or within 1.5 m of it).</summary>
+    bool InTheWay(V2 q)
+    {
+        if (_underCells == null)
+        {
+            _underCells = new Dictionary<(int, int), List<(V2, V2, float)>>();
+            foreach (var x in _data.Ways)
+            {
+                var hw = x.Tag("highway"); var rw = x.Tag("railway");
+                if ((hw == null && rw == null) || x.Tag("area") == "yes" || Layer(x) > 0 || (x.Tag("bridge") ?? "no") != "no") continue;
+                float half = hw != null && CarRoads.Contains(hw) ? RoadWidth(x) / 2f : rw != null ? 2.5f : 1.5f;
+                var l = Line(x);
+                for (int i = 1; i < l.Count; i++)
+                {
+                    var a = l[i - 1]; var b = l[i];
+                    for (int cx = (int)Math.Floor(Math.Min(a.X, b.X) / 20f) - 1; cx <= (int)Math.Floor(Math.Max(a.X, b.X) / 20f) + 1; cx++)
+                        for (int cz = (int)Math.Floor(Math.Min(a.Y, b.Y) / 20f) - 1; cz <= (int)Math.Floor(Math.Max(a.Y, b.Y) / 20f) + 1; cz++)
+                        {
+                            if (!_underCells.TryGetValue((cx, cz), out var list)) _underCells[(cx, cz)] = list = new List<(V2, V2, float)>();
+                            list.Add((a, b, half));
+                        }
+                }
+            }
+        }
+        if (!_underCells.TryGetValue(((int)Math.Floor(q.X / 20f), (int)Math.Floor(q.Y / 20f)), out var segs)) return false;
+        foreach (var (a, b, half) in segs)
+        {
+            var ab = b - a; float len2 = ab.LengthSquared();
+            float u = len2 < 1e-4f ? 0f : Math.Max(0f, Math.Min(1f, V2.Dot(q - a, ab) / len2));
+            if (V2.Distance(q, a + ab * u) < half + 1.5f) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Piers under an elevated bridge where it is at least 4.5 m over the ground: a row of square concrete columns across
+    /// it under a crosshead, at least 18 m from the next pier, wherever none of its columns would stand on a road, path
+    /// or railway below (an overpass's pier in the central reservation of the motorway). On the ground's layer, from
+    /// under the ground up to the slab.
+    /// </summary>
+    void BridgePiers(List<V2> dense, List<V2> outerL, List<V2> outerR, List<float> depth, int layer)
+    {
+        _piers = _piers ?? new MeshBuilder();
+        for (int i = 1; i + 1 < dense.Count; i++)
+        {
+            var c = dense[i];
+            float ground = Terrain.At(c.X, c.Y), under = Terrain.Lift(c.X, c.Y, layer) - depth[i] - ground;
+            if (under < 4.5f - depth[i] || _pierSpots.Any(q => V2.DistanceSquared(q, c) < 18f * 18f)) continue;
+            var across = outerR[i] - outerL[i]; float w = across.Length(); if (w < 2f) continue;
+            int n = Math.Max(1, (int)Math.Round(w / 6f));
+            var cols = Enumerable.Range(0, n).Select(k => V2.Lerp(outerL[i], outerR[i], n == 1 ? 0.5f : (0.12f + 0.76f * k / (n - 1)))).ToList();
+            if (cols.Any(InTheWay)) continue;
+            var dir = dense[i + 1] - dense[i - 1];
+            float yaw = Mathf.Atan2(dir.X, dir.Y) * Mathf.Rad2Deg;
+            foreach (var q in cols)
+            {
+                float top = Terrain.Lift(q.X, q.Y, layer) - depth[i] - Terrain.At(q.X, q.Y);
+                _piers.Box(P(q, -0.5f), new Vector3(0.8f, top - 0.1f, 0.8f), yaw);   // up to the crosshead
+            }
+            // the crosshead under the slab, across the deck
+            float topC = Terrain.Lift(c.X, c.Y, layer) - depth[i] - ground;
+            _piers.Box(P(c, topC - 0.6f), new Vector3(w - 0.4f, 0.65f, 1.0f), yaw);
+            _pierSpots.Add(c);
+        }
+    }
+
 
     /// <summary>
     /// The structure of an elevated bridge under its road: a concrete slab 0.25-1.1 m deep (thinner where the deck is less
@@ -1128,6 +1198,7 @@ public partial class OsmMapGenerator
         Geometry2D.Strip(dense, 2f * edge, 0, outerL, outerR);
         Geometry2D.Strip(dense, 2f * (edge - 0.3f), 0, innerL, innerR);
         var depth = dense.Select(q => Mathf.Clamp(Terrain.Lift(q.X, q.Y, layer) - Terrain.At(q.X, q.Y) - 4.7f, 0.25f, 1.1f)).ToList();
+        BridgePiers(dense, outerL, outerR, depth, layer);
         const float top = 0f, parapet = 1.0f, uv = 4f;
         void Both(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
         {
@@ -1977,6 +2048,7 @@ public partial class OsmMapGenerator
             if (bi > 0) E("Bridge decks", decksAll, bridgeConcrete, true);
         }
         EmitRoadDetails(world);
+        if (_piers != null) Emit(world, "Bridge piers", _piers, bridgeConcrete, true);
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
 
         // zebra crossings at OSM crossing nodes on car roads
