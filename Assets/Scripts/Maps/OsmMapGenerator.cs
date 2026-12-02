@@ -1296,6 +1296,7 @@ public partial class OsmMapGenerator
         var kerb = Mat("Kerb", new Color(0.62f, 0.61f, 0.58f), 0.2f);
         var bridgeConcrete = Mat("Bridge concrete", Color.white, 0.1f, Tex("bridge_concrete", 256, (x, y, r) => Noise(new Color(0.6f, 0.59f, 0.56f) * (y % 64 < 1 ? 0.85f : 1f), r, 0.18f)));
         var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f);
+        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f);
         var grass = Mat("Grass", Color.white, 0.05f, Tex("grass", 256, (x, y, r) => Noise(new Color(0.28f, 0.42f, 0.2f), r, 0.4f)));
         var water = Mat("Water", new Color(0.12f, 0.2f, 0.22f), 0.95f);
         var roof = Mat("Roof", new Color(0.27f, 0.27f, 0.28f), 0.2f);
@@ -1743,6 +1744,7 @@ public partial class OsmMapGenerator
         var walksAll = new Dictionary<int, MeshBuilder>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
         var marksAll = new Dictionary<int, MeshBuilder>();
+        var yellowMarksAll = new Dictionary<int, MeshBuilder>();   // centre lines in the Americas and the Nordic countries
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
         var lamps = new List<(Vector3 p, float yaw)>();
@@ -1858,7 +1860,7 @@ public partial class OsmMapGenerator
             int bi = elevated && Terrain != null ? Math.Min(9, Layer(w)) : 0;
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
-            cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll);
+            cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             if (bi > 0) BridgeBody(Get(decksAll), w, line, deckWidth, bi);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             if (CarRoads.Contains(hw))
@@ -1931,7 +1933,7 @@ public partial class OsmMapGenerator
                     var piece = Geometry2D.SubLine(line, from, to);
                     if (piece.Count < 2) continue;
                     if (width >= 5.5f && hw != "service" && hw != "living_street")
-                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f);
+                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks);
                     var sw = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
                     // street lamps every 25 m at the kerb (also where the pavements are mapped as ways of their own, as in
                     // New York and Sydney: those streets were dark at night)
@@ -2045,6 +2047,7 @@ public partial class OsmMapGenerator
             }
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
+            if (yellowMarksAll.TryGetValue(bi, out var ym) && ym.V.Count > 0) E("Road markings yellow", yellowMarksAll, yellowMarking, false);
             if (bi > 0) E("Bridge decks", decksAll, bridgeConcrete, true);
         }
         EmitRoadDetails(world);

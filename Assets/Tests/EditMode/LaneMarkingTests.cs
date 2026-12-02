@@ -108,5 +108,19 @@ namespace CoupledSim.Tests
                 .Invoke(null, new object[] { way, dir, oneWay, lht });
             Assert.AreEqual(expected, actual, tags);
         }
+
+        [TestCase("United States", true, true)]
+        [TestCase("Canada", true, true)]
+        [TestCase("Brazil", true, true)]
+        [TestCase("Norway", true, false)]
+        [TestCase("Netherlands", false, false)]
+        [TestCase("United Kingdom", false, false)]
+        [TestCase(null, false, false)]
+        public void YellowLinesByCountry(string country, bool centre, bool leftEdge)
+        {
+            var args = new object[] { country, false };
+            Assert.AreEqual(centre, (bool)Gen.GetMethod("YellowCentreLine", BindingFlags.Public | BindingFlags.Static).Invoke(null, args), country);
+            Assert.AreEqual(leftEdge, (bool)args[1], country);
+        }
     }
 }
