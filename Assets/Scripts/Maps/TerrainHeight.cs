@@ -24,10 +24,11 @@ public sealed class TerrainHeight
 
     public static bool Disabled => Array.IndexOf(CommandLine.Args, "-flatTerrain") >= 0;
 
+    /// <summary>A map's terrain: by its name (StreamingAssets/Maps), or a full path to the file.</summary>
     public static TerrainHeight Load(string map, GeoProjection proj)
     {
         if (Disabled || string.IsNullOrEmpty(map)) return null;
-        var path = Path.Combine(Application.streamingAssetsPath, "Maps", map + ".height.bin.gz");
+        var path = Path.IsPathRooted(map) ? map : Path.Combine(Application.streamingAssetsPath, "Maps", map + ".height.bin.gz");
         if (!File.Exists(path)) return null;
         var t = new TerrainHeight();
         using (var gz = new GZipStream(File.OpenRead(path), CompressionMode.Decompress))

@@ -105,13 +105,15 @@ def main():
     ap.add_argument("--zoom", type=int, help="tile zoom level (default: the source's best)")
     ap.add_argument("--far-half", type=float, default=3000.0, help="half the side (m) of the surroundings photo (default 3 km)")
     ap.add_argument("--far-size", type=int, default=2048, help="pixels per side of the surroundings photo")
+    ap.add_argument("--source", choices=sorted(SOURCES), help="the source (default: the map's in MAP_SOURCE; Tools/new_place.py picks one by place)")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
     if a.list or not a.map:
         for m, s in MAP_SOURCE.items(): print("%-10s %s" % (m, SOURCES[s]["credit"]))
         return
-    if a.map not in MAP_SOURCE: sys.exit("no open aerial photo source for %s (see --list)" % a.map)
-    src = SOURCES[MAP_SOURCE[a.map]]
+    source = a.source or MAP_SOURCE.get(a.map)
+    if source is None: sys.exit("no open aerial photo source for %s (see --list)" % a.map)
+    src = SOURCES[source]
     z = a.zoom or src.get("zoom", 0)
     s_, w_, n_, e_ = bounds(a.map)
     lat0, lon0 = centre(a.map)
@@ -134,7 +136,7 @@ def main():
     def basis(x, zz): return np.stack([np.ones_like(x), x, zz, x * x, x * zz, zz * zz], -1)
     B = basis(XZ[:, 0], XZ[:, 1])
     clat = np.linalg.lstsq(B, LA, rcond=None)[0]; clon = np.linalg.lstsq(B, LO, rcond=None)[0]
-    cache = os.path.join(os.path.expanduser("~"), ".cache", "coupled-sim-aerial", MAP_SOURCE[a.map])
+    cache = os.path.join(os.path.expanduser("~"), ".cache", "coupled-sim-aerial", source)
     os.makedirs(cache, exist_ok=True)
     dst = os.path.join(MAPS, a.map + ".aerial.jpg")
     far_h = a.far_half
@@ -146,7 +148,7 @@ def main():
         # the surroundings, for distant views: 6 km square (or --far-half), coarser
         fz = max(12, min(z - 4, int(round(math.log2(156543.0 * math.cos(math.radians(lat0)) * a.far_size / (2 * far_h))))))
         cut(src, fz, far_h, a.far_size, basis, clat, clon, cache, os.path.join(MAPS, a.map + ".aerial-far.jpg"), a.map)
-    json.dump({"halfSize": h, "metresPerPixel": 2 * h / a.size, "zoom": z, "farHalfSize": far_h, "source": MAP_SOURCE[a.map], "credit": src["credit"]},
+    json.dump({"halfSize": h, "metresPerPixel": 2 * h / a.size, "zoom": z, "farHalfSize": far_h, "source": source, "credit": src["credit"]},
               open(os.path.join(MAPS, a.map + ".aerial.json"), "w"), indent=1)
 
 

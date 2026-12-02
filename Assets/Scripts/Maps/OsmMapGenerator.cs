@@ -1269,7 +1269,7 @@ public partial class OsmMapGenerator
         _emitted.Clear();
         NightMaterials.Clear();
         _photoWalls = !_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.WallDetail != null && _assets.WallDetail.Length >= 5;
-        try { Terrain = TerrainHeight.Load(_map.Name, _proj); if (Terrain != null && _map.TerrainBumps > 0f) Terrain.RemoveBumps(_map.TerrainBumps); }
+        try { Terrain = TerrainHeight.Load(string.IsNullOrEmpty(_map.TerrainFile) ? _map.Name : _map.TerrainFile, _proj); if (Terrain != null && _map.TerrainBumps > 0f) Terrain.RemoveBumps(_map.TerrainBumps); }
         catch (Exception e) { Debug.LogWarning("TerrainHeight: " + e.Message); Terrain = null; }
 
         var asphalt = Mat("Asphalt", Color.white, 0.2f, Tex("asphalt", 256, (x, y, r) => Noise(new Color(0.23f, 0.23f, 0.24f), r, 0.35f)));
