@@ -60,6 +60,9 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           testMode: editmode
+          # a fixed game-ci CLI release: with "latest" the action asks GitHub's API for the newest one, which
+          # failed twice with 403 (rate limit shared by all jobs on the runner's IP) before any test ran
+          cliVersion: v0.1.77
           githubToken: ${{ secrets.GITHUB_TOKEN }}
           checkName: EditMode test results
 
