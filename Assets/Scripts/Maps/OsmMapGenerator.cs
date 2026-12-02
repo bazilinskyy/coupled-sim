@@ -990,6 +990,104 @@ public partial class OsmMapGenerator
         return hw == "footway" || hw == "pedestrian" || hw == "path" || hw == "corridor";
     }
     // (a building passage is at street level: its layer, often -1, only says it runs under the building)
+    Dictionary<OsmWay, Func<float, float>> _bridgeDecks;
+
+    public int BridgesCrested;
+
+    static bool IsBridge(OsmWay w) { var b = w.Tag("bridge"); return b != null && b != "no" && w.Tag("highway") != null; }
+
+    /// <summary>
+    /// The deck heights at a bridge way's two ends, from the ground at the ends of the whole bridge it is part of:
+    /// OpenStreetMap often splits a bridge into ways that meet over what it crosses (each carriageway of an overpass of
+    /// the A270 near Eindhoven in two, joined over the central reservation), and each piece taking the ground's height at
+    /// its own ends made the deck dip to the road below in the middle, 2 m over the motorway. Bridge ways of one layer that
+    /// meet end to end (two at a node) are one bridge; its deck runs straight from one end's ground to the other's.
+    /// An elevated one (layer 1 and up) rises in the middle to the highest ground within 20 m beyond its ends (at most 4 m
+    /// more): its ends too often lie in the model's gap under the real structure, filled from the road below (that
+    /// overpass's ends 1-2 m under the embankments' tops, 3 m over the motorway).
+    /// Returns the deck's height at a distance along this way (from its first node), or null when it is not a bridge.
+    /// </summary>
+    Func<float, float> BridgeDeck(OsmWay w)
+    {
+        if (Terrain == null) return null;
+        if (_bridgeDecks == null)
+        {
+            _bridgeDecks = new Dictionary<OsmWay, Func<float, float>>();
+            var atNode = new Dictionary<long, List<OsmWay>>();
+            var bridges = _data.Ways.Where(x => IsBridge(x) && x.NodeIds.Count >= 2 && x.NodeIds.All(_pos.ContainsKey)).ToList();
+            foreach (var x in bridges)
+                foreach (var id in new[] { x.NodeIds[0], x.NodeIds[x.NodeIds.Count - 1] })
+                { if (!atNode.TryGetValue(id, out var l)) atNode[id] = l = new List<OsmWay>(); l.Add(x); }
+            // the other bridge way of the same layer joined at this end, if exactly one
+            OsmWay Next(OsmWay x, long node)
+            {
+                var l = atNode[node].Where(y => y != x && Layer(y) == Layer(x)).ToList();
+                return l.Count == 1 && atNode[node].Count == 2 ? l[0] : null;
+            }
+            float Len(OsmWay x) { float d = 0; for (int i = 0; i + 1 < x.NodeIds.Count; i++) d += V2.Distance(_pos[x.NodeIds[i]], _pos[x.NodeIds[i + 1]]); return d; }
+            var done = new HashSet<OsmWay>();
+            foreach (var x in bridges)
+            {
+                if (done.Contains(x)) continue;
+                // back to the chain's start, then forwards: each way with the node it is entered at
+                var cur = x; long entry = x.NodeIds[0];
+                var seen = new HashSet<OsmWay> { x };
+                while (true)
+                {
+                    var p = Next(cur, entry);
+                    if (p == null || seen.Contains(p)) break;
+                    seen.Add(p);
+                    entry = p.NodeIds[0] == entry ? p.NodeIds[p.NodeIds.Count - 1] : p.NodeIds[0];
+                    cur = p;
+                }
+                var chain = new List<(OsmWay w, bool fwd, float from, float to)>();
+                float run = 0f;
+                while (cur != null && !done.Contains(cur))
+                {
+                    done.Add(cur);
+                    bool fwd = cur.NodeIds[0] == entry;
+                    float len = Len(cur);
+                    chain.Add((cur, fwd, run, run + len));
+                    run += len;
+                    long exit = fwd ? cur.NodeIds[cur.NodeIds.Count - 1] : cur.NodeIds[0];
+                    var n = Next(cur, exit);
+                    entry = exit; cur = n;
+                }
+                var first = chain[0]; var last = chain[chain.Count - 1];
+                var s0 = _pos[first.fwd ? first.w.NodeIds[0] : first.w.NodeIds[first.w.NodeIds.Count - 1]];
+                var s1 = _pos[last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 1] : last.w.NodeIds[0]];
+                float h0 = Terrain.At(s0.X, s0.Y), h1 = Terrain.At(s1.X, s1.Y);
+                // the highest ground within 20 m beyond an end, straight on from the bridge
+                float Beyond(V2 end, V2 inner)
+                {
+                    var d = end - inner; float l = d.Length(); if (l < 0.01f) return float.MinValue;
+                    d /= l; float best = float.MinValue;
+                    for (float t = 2f; t <= 20f; t += 2f) best = Math.Max(best, Terrain.At(end.X + d.X * t, end.Y + d.Y * t));
+                    return best;
+                }
+                float bump = 0f;
+                if (Layer(first.w) >= 1 && run > 10f)
+                {
+                    var i0 = _pos[first.fwd ? first.w.NodeIds[1] : first.w.NodeIds[first.w.NodeIds.Count - 2]];
+                    var i1 = _pos[last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 2] : last.w.NodeIds[1]];
+                    float crest = Math.Max(Math.Max(h0, Beyond(s0, i0)), Math.Max(h1, Beyond(s1, i1)));
+                    bump = Mathf.Clamp(crest - (h0 + h1) / 2f, 0f, 4f);
+                    if (bump > 0.5f) BridgesCrested++;
+                    else bump = 0f;
+                }
+                float total = run, b0 = h0, b1 = h1, bp = bump;
+                float Deck(float s) { float f = total > 0f ? Mathf.Clamp01(s / total) : 0f; return Mathf.Lerp(b0, b1, f) + bp * 4f * f * (1f - f); }
+                foreach (var (cw, fwd, from, to) in chain)
+                {
+                    float a = from, z = to;
+                    _bridgeDecks[cw] = fwd ? (Func<float, float>)(d => Deck(a + d)) : d => Deck(z - d);
+                }
+            }
+            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends)");
+        }
+        return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
+    }
+
     static int Layer(OsmWay w) => w.Tag("tunnel") == "building_passage" ? 0 : int.TryParse(w.Tag("layer"), out var l) ? l : 0;
 
     List<V2> Line(OsmWay w)
@@ -1592,7 +1690,26 @@ public partial class OsmMapGenerator
                 // under the bridge, a wall of paving across the motorway below each overpass of the A270
                 var swTag = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
                 bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate";
-                Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), RoadWidth(w) + (paved ? 2f * 2.5f : 0f), elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0);
+                float deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
+                int deckLayer = elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0;
+                var deck = BridgeDeck(w);
+                if (deck == null) Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), deckWidth, deckLayer);
+                else
+                {
+                    // in pieces of 5 m at most, each at the deck's height along the whole bridge
+                    float along = 0f;
+                    for (int i = 0; i + 1 < line.Count; i++)
+                    {
+                        float seg = V2.Distance(line[i], line[i + 1]); int n = Math.Max(1, (int)Math.Ceiling(seg / 5f));
+                        for (int k = 0; k < n; k++)
+                        {
+                            var a = V2.Lerp(line[i], line[i + 1], k / (float)n); var b = V2.Lerp(line[i], line[i + 1], (k + 1) / (float)n);
+                            float da = along + seg * k / n, db = along + seg * (k + 1) / n;
+                            Terrain.AddBridge(new List<Vector2> { new Vector2(a.X, a.Y), new Vector2(b.X, b.Y) }, deckWidth, deckLayer, deck(da), deck(db));
+                        }
+                        along += seg;
+                    }
+                }
             }
             // 0: on the ground; else the bridge's layer: each layer its own meshes, lifted only by its own bridges
             int bi = elevated && Terrain != null ? Math.Min(9, Layer(w)) : 0;

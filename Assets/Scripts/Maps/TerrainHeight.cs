@@ -193,10 +193,10 @@ public sealed class TerrainHeight
     /// <summary>A bridge from its line; <paramref name="layer"/> 1 and up: above other roads or the ground: it lifts only the geometry
     /// of its own layer (the generator's "... bridge L{layer}" meshes and that layer's lines), not what passes under it (nor
     /// other decks stacked over or under it). Layer 0: a bridge over water or a small valley, lifting everything on it.</summary>
-    public void AddBridge(List<Vector2> line, float width, int layer = 0)
+    public void AddBridge(List<Vector2> line, float width, int layer = 0, float? startHeight = null, float? endHeight = null)
     {
         if (line.Count < 2) return;
-        float ha = At(line[0].x, line[0].y), hb = At(line[line.Count - 1].x, line[line.Count - 1].y);
+        float ha = startHeight ?? At(line[0].x, line[0].y), hb = endHeight ?? At(line[line.Count - 1].x, line[line.Count - 1].y);
         float total = 0f; for (int i = 0; i + 1 < line.Count; i++) total += Vector2.Distance(line[i], line[i + 1]);
         float run = 0f;
         for (int i = 0; i + 1 < line.Count; i++)
