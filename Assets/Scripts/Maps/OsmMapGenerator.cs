@@ -991,7 +991,7 @@ public partial class OsmMapGenerator
     }
     Dictionary<OsmWay, Func<float, float>> _bridgeDecks;
 
-    public int BridgesCrested;
+    public int BridgesCrested, BridgeEndsRaised;
 
     static bool IsBridge(OsmWay w) { var b = w.Tag("bridge"); return b != null && b != "no" && w.Tag("highway") != null; }
 
@@ -1069,6 +1069,27 @@ public partial class OsmMapGenerator
                 {
                     var i0 = _pos[first.fwd ? first.w.NodeIds[1] : first.w.NodeIds[first.w.NodeIds.Count - 2]];
                     var i1 = _pos[last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 2] : last.w.NodeIds[1]];
+                    // the ends as high as the road just beyond them: where the terrain model has a gap over the bridge
+                    // (its deck taken out, the gap filled from around), the end nodes lie on its slope down to the road
+                    // below; Smits van Oyenlaan's over the A270 lay 1.4 and 1.9 m under the embankments 10 m beyond, and
+                    // drivers dropped that much onto the bridge
+                    float Near(V2 end, V2 inner)
+                    {
+                        var d = end - inner; float l = d.Length(); if (l < 0.01f) return float.MinValue;
+                        d /= l; float best = float.MinValue;
+                        for (float t = 2f; t <= 8f; t += 2f) best = Math.Max(best, Terrain.At(end.X + d.X * t, end.Y + d.Y * t));
+                        return best;
+                    }
+                    // (and the road onto it, straight on for 12 m from the end at the deck's height down to the ground
+                    // there: a piece of layer 0, which lifts what lies on it, so the road on the ground meets the deck)
+                    void Approach(V2 end, V2 inner, float h, OsmWay w)
+                    {
+                        var d = V2.Normalize(end - inner); var far = end + d * 12f;
+                        Terrain.AddBridge(new List<Vector2> { new Vector2(end.X, end.Y), new Vector2(far.X, far.Y) }, RoadWidth(w) + 5f, 0, h, Terrain.At(far.X, far.Y));
+                    }
+                    float n0 = Near(s0, i0), n1 = Near(s1, i1);
+                    if (n0 > h0 + 0.3f) { h0 = n0; Approach(s0, i0, h0, first.w); BridgeEndsRaised++; }
+                    if (n1 > h1 + 0.3f) { h1 = n1; Approach(s1, i1, h1, last.w); BridgeEndsRaised++; }
                     float crest = Math.Max(Math.Max(h0, Beyond(s0, i0)), Math.Max(h1, Beyond(s1, i1)));
                     bump = Mathf.Clamp(crest - (h0 + h1) / 2f, 0f, 4f);
                     if (bump > 0.5f) BridgesCrested++;
@@ -1082,7 +1103,7 @@ public partial class OsmMapGenerator
                     _bridgeDecks[cw] = fwd ? (Func<float, float>)(d => Deck(a + d)) : d => Deck(z - d);
                 }
             }
-            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends)");
+            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond)");
         }
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
     }
