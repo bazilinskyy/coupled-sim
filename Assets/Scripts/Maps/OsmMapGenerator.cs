@@ -1250,17 +1250,6 @@ public partial class OsmMapGenerator
     /// <summary>The name the real-world data files go by: a place's data prefix (location=), else the map's name.</summary>
     string DataName => string.IsNullOrEmpty(_map.DataPrefix) ? _map.Name : _map.DataPrefix;
 
-    static float BuildingHeight(OsmWay w)
-    {
-        float h = ParseMetres(w.Tag("height"), 0);
-        if (h > 2) return h;
-        if (float.TryParse(w.Tag("building:levels"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lv) && lv > 0) return lv * 3f + 1f;
-        var b = w.Tag("building");
-        if (b == "garage" || b == "garages" || b == "shed" || b == "kiosk" || b == "roof" || b == "carport") return 3f;
-        if (b == "church" || b == "cathedral") return 25f;
-        return 11.5f; // 3.5 floors
-    }
-
     // ------------------------------------------------------------------ build
 
     readonly List<MeshBuilder> _grassMeshes = new List<MeshBuilder>();
@@ -1299,6 +1288,7 @@ public partial class OsmMapGenerator
         var kerb = Mat("Kerb", new Color(0.62f, 0.61f, 0.58f), 0.2f);
         var bridgeConcrete = Mat("Bridge concrete", Color.white, 0.1f, Tex("bridge_concrete", 256, (x, y, r) => Noise(new Color(0.6f, 0.59f, 0.56f) * (y % 64 < 1 ? 0.85f : 1f), r, 0.18f)));
         var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f);
+        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f);
         var grass = Mat("Grass", Color.white, 0.05f, Tex("grass", 256, (x, y, r) => Noise(new Color(0.28f, 0.42f, 0.2f), r, 0.4f)));
         var water = Mat("Water", new Color(0.12f, 0.2f, 0.22f), 0.95f);
         var roof = Mat("Roof", new Color(0.27f, 0.27f, 0.28f), 0.2f);
@@ -1746,6 +1736,7 @@ public partial class OsmMapGenerator
         var walksAll = new Dictionary<int, MeshBuilder>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
         var marksAll = new Dictionary<int, MeshBuilder>();
+        var yellowMarksAll = new Dictionary<int, MeshBuilder>();   // centre lines in the Americas and the Nordic countries
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
         var lamps = new List<(Vector3 p, float yaw)>();
@@ -1861,7 +1852,7 @@ public partial class OsmMapGenerator
             int bi = elevated && Terrain != null ? Math.Min(9, Layer(w)) : 0;
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
-            cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll);
+            cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             if (bi > 0) BridgeBody(Get(decksAll), w, line, deckWidth, bi);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             if (CarRoads.Contains(hw))
@@ -1934,7 +1925,7 @@ public partial class OsmMapGenerator
                     var piece = Geometry2D.SubLine(line, from, to);
                     if (piece.Count < 2) continue;
                     if (width >= 5.5f && hw != "service" && hw != "living_street")
-                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f);
+                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks);
                     var sw = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
                     // street lamps every 25 m at the kerb (also where the pavements are mapped as ways of their own, as in
                     // New York and Sydney: those streets were dark at night)
@@ -2048,6 +2039,7 @@ public partial class OsmMapGenerator
             }
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
+            if (yellowMarksAll.TryGetValue(bi, out var ym) && ym.V.Count > 0) E("Road markings yellow", yellowMarksAll, yellowMarking, false);
             if (bi > 0) E("Bridge decks", decksAll, bridgeConcrete, true);
         }
         EmitRoadDetails(world);
@@ -3931,7 +3923,7 @@ public partial class OsmMapGenerator
 
     // ------------------------------------------------------------------ street furniture and parked vehicles
 
-    public int PropCount, ParkedCarCount, ParkedBicycleCount;
+    public int PropCount, ParkedCarCount, ParkedBicycleCount, NoiseBarrierCount;   // (NoiseBarrierCount: gantries too)
     const int MaxParkedCars = 250, MaxParkedBicycles = 400;
 
     // the nearest car road: its direction there and the distance from its centre line
@@ -3991,6 +3983,11 @@ public partial class OsmMapGenerator
         // (a tile is 4 bricks of 21 cm with a 1 cm joint by 8 courses of 6.5 cm with a 1 cm joint, 0.88 by 0.6 m, on UVs in
         // metres: stretched over a whole wall's segment the bricks were three to four times too big)
         brickWall.mainTextureScale = new Vector2(1f / 0.88f, 1f / 0.6f);
+        // noise barriers along motorways and railways: panels of grooved concrete between steel posts
+        var noisePanel = Mat("Noise barrier", Color.white, 0.15f, Tex("noise_barrier", 128, (x, y, r) =>
+            Noise(new Color(0.46f, 0.5f, 0.46f) * (y % 64 < 3 ? 0.55f : y % 64 < 6 ? 1.15f : 1f), r, 0.1f)));
+        noisePanel.mainTextureScale = new Vector2(1f, 1f);   // (a tile is a metre: two 0.5 m panel rows)
+        var noiseBarriers = new MeshBuilder(); var noisePosts = new MeshBuilder();
         MeshBuilder bollards = new MeshBuilder(), racks = new MeshBuilder(), hedges = new MeshBuilder(), walls = new MeshBuilder(),
             fences = new MeshBuilder(), woodFences = new MeshBuilder(), containers = new MeshBuilder(), containersPaper = new MeshBuilder(), containersPlastic = new MeshBuilder(), shelters = new MeshBuilder(), shelterFrames = new MeshBuilder(), shelterAds = new MeshBuilder(), furniture = new MeshBuilder(), cabinets = new MeshBuilder(), busSigns = new MeshBuilder();
         var assets = _assets;
@@ -4108,20 +4105,62 @@ public partial class OsmMapGenerator
         foreach (var w in _data.Ways)
         {
             var barrier = w.Tag("barrier"); var amenity = w.Tag("amenity");
-            if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
+            if (barrier == "wall" && w.Tag("wall") == "noise_barrier" || w.Tag("noise_barrier") == "yes" && barrier == null)
+            {
+                // (4 m where the height is not mapped: Dutch motorway barriers are 2-8 m, most 3-5 m; pieces of 4.5 m between
+                // H-section posts, each piece on the ground under it)
+                var line = Line(w);
+                if (line.Count < 2 || !line.Any(Inside)) continue;
+                float h = Mathf.Clamp(ParseMetres(w.Tag("height"), 4f), 1f, 10f);
+                for (int i = 0; i + 1 < line.Count; i++)
+                {
+                    var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
+                    var dir = V2.Normalize(b - a); float yaw = Yaw(dir);
+                    int n = Math.Max(1, (int)Math.Ceiling(len / 4.5f));
+                    for (int k = 0; k < n; k++)
+                    {
+                        var p0 = V2.Lerp(a, b, k / (float)n); var mid = V2.Lerp(a, b, (k + 0.5f) / n);
+                        float y = GroundAt(mid, 0f) - 0.3f;   // (sunk a little: the ground slopes under a piece)
+                        noiseBarriers.BoxMetres(new Vector3(mid.X, y, mid.Y), new Vector3(0.18f, h + 0.3f, len / n + 0.02f), yaw);
+                        noisePosts.BoxMetres(new Vector3(p0.X, GroundAt(p0, 0f) - 0.3f, p0.Y), new Vector3(0.3f, h + 0.45f, 0.22f), yaw);
+                    }
+                    if (i + 2 == line.Count) noisePosts.BoxMetres(new Vector3(b.X, GroundAt(b, 0f) - 0.3f, b.Y), new Vector3(0.3f, h + 0.45f, 0.22f), yaw);
+                }
+                NoiseBarrierCount++;
+            }
+            else if (w.Tag("man_made") == "gantry" && !w.IsClosed)
+            {
+                // a sign or camera gantry over a road: a post at each end and a lattice beam 6.5 m up (clear of lorries)
+                var line = Line(w);
+                if (line.Count < 2 || !line.Any(Inside)) continue;
+                var a = line[0]; var b = line[line.Count - 1]; float len = V2.Distance(a, b); if (len < 3f || len > 60f) continue;
+                float yaw = Yaw(V2.Normalize(b - a)), top = Math.Max(GroundAt(a, 0f), GroundAt(b, 0f)) + 6.5f;
+                foreach (var e in new[] { a, b })
+                {
+                    float g = GroundAt(e, 0f);
+                    noisePosts.BoxMetres(new Vector3(e.X, g - 0.2f, e.Y), new Vector3(0.45f, top - g + 1.2f, 0.45f), yaw);
+                }
+                var m = (a + b) / 2f;
+                noisePosts.BoxMetres(new Vector3(m.X, top, m.Y), new Vector3(0.7f, 0.9f, len), yaw);
+                NoiseBarrierCount++;
+            }
+            else if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
             {
                 var line = Line(w);
                 if (line.Count < 2 || !line.Any(Inside)) continue;
+                // (the mapped height where there is one)
+                float mapped = ParseMetres(w.Tag("height"), 0f);
                 for (int i = 0; i + 1 < line.Count; i++)
                 {
                     var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
                     var mid = (a + b) / 2; float yaw = Yaw(V2.Normalize(b - a));
                     var m3 = new Vector3(mid.X, GroundAt(mid, 0f), mid.Y);
-                    if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, 1.3f, len), yaw);
+                    float H(float usual) => mapped > 0.3f && mapped < 8f ? mapped : usual;
+                    if (barrier == "hedge") hedges.Box(m3, new Vector3(0.9f, H(1.3f), len), yaw);
                     else if (barrier == "fence" && (w.Tag("fence_type") == "wood" || w.Tag("fence_type") == "panel"))
-                        woodFences.BoxMetres(m3, new Vector3(0.05f, 1.6f, len), yaw);
-                    else if (barrier == "fence") fences.BoxMetres(m3, new Vector3(0.05f, 1.3f, len), yaw);
-                    else walls.BoxMetres(m3, new Vector3(0.3f, barrier == "retaining_wall" ? 0.8f : 1.8f, len), yaw);
+                        woodFences.BoxMetres(m3, new Vector3(0.05f, H(1.6f), len), yaw);
+                    else if (barrier == "fence") fences.BoxMetres(m3, new Vector3(0.05f, H(1.3f), len), yaw);
+                    else walls.BoxMetres(m3, new Vector3(0.3f, H(barrier == "retaining_wall" ? 0.8f : 1.8f), len), yaw);
                 }
                 PropCount++;
             }
@@ -4247,6 +4286,13 @@ public partial class OsmMapGenerator
         Emit(props, "Bicycle racks", racks, metal, false);
         Emit(props, "Hedges", hedges, green, true);
         Emit(props, "Walls", walls, brickWall, true);
+        Gantries(props, noisePosts, metal);
+        if (NoiseBarrierCount + GantryCount > 0)
+        {
+            Emit(props, "Noise barriers", noiseBarriers, noisePanel, true);
+            Emit(props, "Noise barrier posts and gantries", noisePosts, metal, true);
+            Debug.Log($"OsmMap: {NoiseBarrierCount} noise barriers and gantries");
+        }
         Emit(props, "Fences", fences, RailingsMat(), true);
         Emit(props, "Wooden fences", woodFences, Mat("Wooden fence", Color.white, 0.1f, Tex("fence_wood", 128, (x, y, r) =>
             Noise(new Color(0.36f, 0.26f, 0.17f) * ((x % 16) < 1 ? 0.6f : 1f), r, 0.12f))), true);
