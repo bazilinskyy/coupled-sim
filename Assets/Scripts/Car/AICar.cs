@@ -213,7 +213,8 @@ public class AICar : MonoBehaviour, IVehicle
             // participant's on the autopilot swung their heading 15-20 degrees from side to side about once a second)
             var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + 2.5f + 0.22f * vNow + 0.45f * Mathf.Max(0f, vNow - 10f));
             aim = ap.position;
-            // (a cyclist of the map's traffic riding beside its route's line: its own place across the path, or overtaking)
+            // (a cyclist of the map's traffic riding beside its route's line: its own place across the path, or overtaking; a
+            // car of it in the lane beside its route's, overtaking on a motorway)
             if (_trafficCar != null && Mathf.Abs(_trafficCar.LateralRight) > 0.01f)
             {
                 var ad = ap.direction; ad.y = 0f;
