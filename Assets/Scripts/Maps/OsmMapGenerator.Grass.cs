@@ -44,7 +44,7 @@ public partial class OsmMapGenerator
                 }
             }
         }
-        foreach (var r in Roads) AddLine(r.Line);
+        foreach (var r in Roads) AddLine(r.Middle());
         foreach (var l in Pavements) AddLine(l);
         foreach (var l in CyclePaths) AddLine(l);
         bool NearWay(V2 q)
