@@ -345,6 +345,24 @@ public class TrafficCar : MonoBehaviour
         _leaderSpeed = leader.Speed;
         if (Speed > 0.3f) _stoppedSince = 0f; else if (_stoppedSince == 0f) _stoppedSince = Time.time;
         Acceleration = Model.Acceleration(Speed, leader, dt);
+        // (merging: a gap in the lane it merges into, or giving way to the one merging into its lane)
+        if (!IsRider && Time.time >= _nextMerge)
+        {
+            _nextMerge = Time.time + 0.25f;
+            var m = MergeLeader(out var mergeWhat, out var mergeWith);
+            if (mergeWith != null && mergeWith != _mergeWith)
+            {
+                MergeYields++;
+                if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: merge: {name} at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h: {mergeWhat}");
+            }
+            _merge = m; _mergeWhat = mergeWhat; _mergeWith = mergeWith;
+        }
+        else if (_merge.Present) _merge.Gap = Mathf.Max(0.1f, _merge.Gap - (Speed - _merge.Speed) * dt);   // (closing in between the checks)
+        if (_merge.Present && _mergeWith != null)
+        {
+            float a = Model.Acceleration(Speed, _merge, dt);
+            if (a < Acceleration) { Acceleration = a; LeaderDescription = _mergeWhat; LeaderGap = _merge.Gap; _blocker = _mergeWith; }
+        }
         Speed = Mathf.Max(0f, Speed + Acceleration * dt);
         // the model's speed stays close to the body's: a car held by something (a pole, a kerb, another car) does not
         // go on believing it drives on, and the cars behind it, which follow its speed, stop behind it
@@ -1389,6 +1407,97 @@ public class TrafficCar : MonoBehaviour
         LateralRight = Mathf.MoveTowards(LateralRight, _laneDelta * _laneWidth, dt * 0.9f);
     }
 
+    float _nextMerge; Leader _merge = Leader.None; string _mergeWhat; Transform _mergeWith;
+    readonly List<Vector3> _theirPath = new List<Vector3>();
+    /// <summary>-debugTraffic: merges in which a vehicle let another go first and followed it in.</summary>
+    public static int MergeYields;
+
+    /// <summary>
+    /// Merging on a fast road (70 km/h and over where the lanes join: a slip road onto a motorway, a lane that ends):
+    /// with a vehicle in another lane whose way joins this one's within 5 s at its speed (at least 60 m), the one coming
+    /// from the slower road gives way (on the same road, the one whose lane bends into the other's; else the one that gets
+    /// there later, the one placed later on a tie). Vehicles changing lanes are left to their own gaps (LaneClear).
+    /// Giving way, it follows the other into the lane as though it were ahead already (by how far each has to go to where
+    /// the lanes join); with the other behind, it goes first only with a gap of 0.6 s at the other's speed (2 s more for
+    /// each m/s the other is faster), else it holds back short of where the lanes join until the other has gone by. A
+    /// vehicle standing behind does not count. As drivers merge from a slip road: a car on the A270 cut in 5 m ahead of
+    /// the participant's, which stopped for 2 s.
+    /// </summary>
+    Leader MergeLeader(out string what, out Transform whom)
+    {
+        what = null; whom = null;
+        if (_circuit == null || _tracker == null) return Leader.None;
+        // (changing lanes, or in the lane beside its route's: the lane change's own gaps, LaneClear)
+        if (_laneDelta != 0 || _laneWant != 0 || Mathf.Abs(LateralRight) > 0.3f) return Leader.None;
+        RefreshCaches();
+        float start = _tracker.ProgressDistance;
+        var me = transform.position; var fwd = Flat(transform.forward).normalized;
+        float reach = Mathf.Clamp(5f * Speed, 60f, 160f);
+        if (Mathf.Max(RoadSpeedLimits.At(me), RoadSpeedLimits.At(_circuit.GetRoutePoint(start + reach / 2f).position), RoadSpeedLimits.At(_circuit.GetRoutePoint(start + reach).position)) < 70f) return Leader.None;
+        if (_endsRoute > 0) reach = Mathf.Min(reach, _circuit.OpenLength - Mathf.Repeat(start, _circuit.Length));
+        float hl = VehicleLength / 2f, hw = VehicleWidth / 2f;
+        Leader best = Leader.None; float bestA = float.MaxValue;
+        foreach (var c in _cars)
+        {
+            var o = c.tc;
+            if (c.t == transform || o == null || o.IsRider || o._circuit == null || o._tracker == null || o._circuit == _circuit) continue;
+            if (o._laneDelta != 0 || Mathf.Abs(o.LateralRight) > 0.3f) continue;   // (one changing lanes: its own gaps)
+            if (Vector3.Dot(Flat(c.fwd).normalized, fwd) < 0.5f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
+            var rel = Flat(c.pos - me);
+            float along0 = Vector3.Dot(rel, fwd);
+            if (along0 < -reach || along0 > reach || Mathf.Abs(Vector3.Dot(rel, Vector3.Cross(Vector3.up, fwd))) > 15f) continue;
+            float need = hw + o.VehicleWidth / 2f + 0.3f;
+            // (in this lane already: followed, FindLeader's)
+            if (AlongRoute(start, c.pos, along0, out _, out float across) && Mathf.Abs(across - LateralRight) < need) continue;
+            // where their ways join: the first point of this one's within need of the other's
+            _theirPath.Clear();
+            float os = o._tracker.ProgressDistance;
+            for (float u = 0f; u <= reach + 2f * Mathf.Max(0f, -along0) + 20f; u += 2f) _theirPath.Add(o._circuit.GetRoutePoint(os + u).position + o.RideOffset(os + u));
+            float at = -1f, theirs = 0f;
+            for (float sd = 0f; sd <= reach && at < 0f; sd += 2f)
+            {
+                var p = _circuit.GetRoutePoint(start + sd).position + RideOffset(start + sd);
+                for (int j = 0; j < _theirPath.Count; j++)
+                    if (Flat2(p - _theirPath[j]) < need * need) { at = sd; theirs = j * 2f; break; }
+            }
+            // (joined already, or side by side within a body length: the side-by-side rule and the last check)
+            if (at < 0f || at < hl + 1f || theirs < o.VehicleLength / 2f + 1f) continue;
+            var joint = _circuit.GetRoutePoint(start + at).position;
+            if (RoadSpeedLimits.At(joint) < 70f) continue;
+            // who gives way: the one from the slower road; on the same road, the one whose lane turns into the other's (its
+            // way bends more over the 40 m before the join: a lane that ends, a slip road's), else the one there later
+            float mineLimit = RoadSpeedLimits.At(me), theirLimit = RoadSpeedLimits.At(c.pos);
+            float tMe = at / Mathf.Max(Speed, 1f), tThem = theirs / Mathf.Max(o.Speed, 1f);
+            float bendMe = Vector3.Angle(Flat(_circuit.GetRoutePoint(start + Mathf.Max(0f, at - 40f)).direction), Flat(_circuit.GetRoutePoint(start + at).direction));
+            float bendThem = Vector3.Angle(Flat(o._circuit.GetRoutePoint(os + Mathf.Max(0f, theirs - 40f)).direction), Flat(o._circuit.GetRoutePoint(os + theirs).direction));
+            bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f
+                && (bendMe > bendThem + 2f || Mathf.Abs(bendMe - bendThem) <= 2f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank));
+            float x = at - theirs, half = (VehicleLength + o.VehicleLength) / 2f;
+            Leader l;
+            if (!yield)
+            {
+                // (with right of way: one giving way that is nearer the join and can no longer stop short of it without
+                // braking over 3 m/s², is let in, followed from here: a car on a slip road held back 10 m before the
+                // join at 34 km/h, slid in 1 m ahead of the participant's at 90, and that one braked to 30)
+                float theirRoom = theirs - o.VehicleLength / 2f - 2f;
+                if (x <= 0f || o.Speed < 3f || o.Speed * o.Speed / (2f * Mathf.Max(0.5f, theirRoom)) <= 3f) continue;
+                l = Leader.Vehicle(Mathf.Max(0.1f, x - half), o.Speed);
+            }
+            else if (x > 0f) l = Leader.Vehicle(Mathf.Max(0.1f, x - half), o.Speed);   // (ahead of it: followed in)
+            else
+            {
+                float behind = -x - half;
+                if (o.Speed < 1f || behind >= Mathf.Max(4f, 0.6f * o.Speed + 2f * Mathf.Max(0f, o.Speed - Speed))) continue;   // (it goes first)
+                // (too near the join to stop short of it without braking over 3 m/s²: it goes on in, and the other lets it)
+                if (Speed > 3f && Speed * Speed / (2f * Mathf.Max(0.5f, at - hl - 2f)) > 3f) continue;
+                l = Leader.Stationary(Mathf.Max(0.1f, at - hl - 2f));   // (holds back short of the join)
+            }
+            float a = Model.Acceleration(Speed, l, Time.fixedDeltaTime);
+            if (a < bestA) { bestA = a; best = l; whom = c.t; what = $"merging behind {c.name} ({at:F0} m to where the lanes join, it {theirs:F0} m)"; }
+        }
+        return best;
+    }
+
     /// <summary>Moved to another place on its route (recycled): in its route's lane.</summary>
     public void BackInLane() { if (IsRider) return; _laneDelta = _laneWant = 0; _dropBackTo = -1f; LateralRight = 0f; }
 
@@ -1569,7 +1678,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
