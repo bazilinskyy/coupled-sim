@@ -36,7 +36,23 @@ public partial class OsmMapGenerator
         public int Phase;
         /// <summary>The approach has a lane only for turning across the oncoming traffic (left, or right in left-hand traffic): it gets a turn-arrow head and its own phase.</summary>
         public bool TurnLane;
+        /// <summary>The road's class (5 motorway or trunk, 4 primary, 3 secondary, 2 tertiary, 1 other): the main road's green is longer.</summary>
+        public int Rank;
+        /// <summary>The approach from the junction's node upstream (the traffic runs towards point 0), for the detectors of actuated control.</summary>
+        public List<V2> Upstream;
     }
+
+    static int RoadRank(OsmWay w)
+    {
+        var h = (w.Tag("highway") ?? "").Replace("_link", "");
+        return h == "motorway" || h == "trunk" ? 5 : h == "primary" ? 4 : h == "secondary" ? 3 : h == "tertiary" ? 2 : 1;
+    }
+
+    // actuated control (s): the minimum and maximum green of the main road's stage, of the crossing road's, of the turn
+    // arrows' and of the pedestrians' (a signalised crossing of one road); the green ends earlier when the traffic on it
+    // has gone and someone waits elsewhere, and a junction with no one waiting rests in the main road's green
+    public const float MinMainGreen = 8f, MinSideGreen = 6f, MinTurnGreen = 5f, MaxTurnGreen = 12f, PedestrianGreen = 8f;
+    public static float MaxGreen(int rank, bool main) => main ? (rank >= 4 ? 50f : rank == 3 ? 40f : 30f) : Mathf.Min(30f, 18f + 3f * rank);
 
     sealed class PedHead
     {
@@ -74,6 +90,46 @@ public partial class OsmMapGenerator
         int Degree(long id) => at.TryGetValue(id, out var l) ? l.Sum(e => (e.i > 0 ? 1 : 0) + (e.i < e.pts.Count - 1 ? 1 : 0)) : 0;
         float JunctionWidth(long id) => at.TryGetValue(id, out var l) ? l.Max(e => e.width) : 6f;
         bool Signalised(OsmNode n) => n.Tag("crossing") == "traffic_signals" || n.Tag("crossing:signals") == "yes" || n.Tag("traffic_signals") == "crossing";
+        // the approach to node i of way w0 for the traffic coming from index i + from: up to `length` metres upstream,
+        // on along the way joined at its end (the straightest one the traffic may come along)
+        List<V2> Upstream(OsmWay w0, int i0, int from0, float length)
+        {
+            var w = w0; int i = i0, dir = from0; float got = 0f;
+            var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
+            var line = new List<V2> { _pos[ids[i]] };
+            for (int hop = 0; hop < 6 && got < length; hop++)
+            {
+                int k = i + dir;
+                for (; k >= 0 && k < ids.Count && got < length; k += dir)
+                {
+                    var p = _pos[ids[k]];
+                    got += V2.Distance(line[line.Count - 1], p);
+                    line.Add(p);
+                }
+                if (got >= length || line.Count < 2 || !at.TryGetValue(ids[k - dir], out var list)) break;
+                var back = line[line.Count - 1] - line[line.Count - 2];
+                if (back.LengthSquared() < 1e-6f) break;
+                back = V2.Normalize(back);
+                OsmWay bw = null; int bi = 0, bd = 0; float bestDot = 0.7f;
+                foreach (var e in list)
+                {
+                    if (e.w == w) continue;
+                    int ow = OneWayDir(e.w);
+                    foreach (int d in new[] { -1, 1 })
+                    {
+                        int q = e.i + d;
+                        if (q < 0 || q >= e.pts.Count || V2.DistanceSquared(e.pts[q], e.pts[e.i]) < 1e-6f) continue;
+                        if ((d < 0 && ow < 0) || (d > 0 && ow > 0)) continue;   // (the traffic runs from q to e.i)
+                        float dot = V2.Dot(V2.Normalize(e.pts[q] - e.pts[e.i]), back);
+                        if (dot > bestDot) { bestDot = dot; bw = e.w; bi = e.i; bd = d; }
+                    }
+                }
+                if (bw == null) break;
+                w = bw; i = bi; dir = bd;
+                ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
+            }
+            return line;
+        }
 
         var signalNodes = at.Keys.Where(id => _data.Nodes.TryGetValue(id, out var n) && n.Tag("highway") == "traffic_signals" && Inside(_pos[id])).OrderBy(id => id).ToList();
         var crossingNodes = at.Keys.Where(id => _data.Nodes.TryGetValue(id, out var n) && Inside(_pos[id]) &&
@@ -119,7 +175,8 @@ public partial class OsmMapGenerator
                         float along = V2.Dot(cp - stop, t);
                         if (along > -2.5f && along < 25f && Math.Abs(Cross(t, cp - stop)) < width / 2f + 1f) stop += t * (along - 2.5f);   // (2.5 m before its node)
                     }
-                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0) });
+                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0),
+                        Rank = RoadRank(w), Upstream = Upstream(w, i, from, back + 80f) });
                 }
             }
         }
@@ -228,45 +285,92 @@ public partial class OsmMapGenerator
             }
             var A = Section("Phase A", byPhase[0]); var B = Section("Phase B", byPhase[1]);
             var PA = PedSection("Pedestrians with phase A", pedByPhase[0]); var PB = PedSection("Pedestrians with phase B", pedByPhase[1]);
-            // the stages of the cycle: each direction straight on (with its pedestrians), then its protected turns
-            // across the oncoming traffic when it has turn arrows (the pedestrians wait then)
+            // the stages: each direction straight on (with its pedestrians), then its protected turns across the oncoming
+            // traffic when it has turn arrows (the pedestrians wait then); in a signalised crossing of one road only, the
+            // pedestrians' stage
             bool arrows = turnByPhase[0].Count + turnByPhase[1].Count > 0;
-            var stages = new List<(CarSection cars, PedestrianSection peds, float green, string name)>
+            int RankOf(int phase) => ch.Where(h => h.Phase == phase).Select(h => h.Rank).DefaultIfEmpty(1).Max();
+            var stages = new List<(CarSection cars, PedestrianSection peds, float green, string name, int phase, bool turns, float min, float max)>
             {
-                (A, PA, arrows ? MainGreen - 6f : MainGreen, "A"),
+                (A, PA, arrows ? MainGreen - 6f : MainGreen, "A", 0, false, MinMainGreen, MaxGreen(RankOf(0), true)),
             };
-            if (turnByPhase[0].Count > 0) stages.Add((Section("Phase A turns", turnByPhase[0]), null, TurnGreen, "A turns"));
-            stages.Add((B, PB, twoPhase ? (arrows ? SideGreen - 3f : SideGreen) : 10f, "B"));   // one direction: the pedestrians' green
-            if (turnByPhase[1].Count > 0) stages.Add((Section("Phase B turns", turnByPhase[1]), null, TurnGreen, "B turns"));
+            if (turnByPhase[0].Count > 0) stages.Add((Section("Phase A turns", turnByPhase[0]), null, TurnGreen, "A turns", 0, true, MinTurnGreen, MaxTurnGreen));
+            if (twoPhase) stages.Add((B, PB, arrows ? SideGreen - 3f : SideGreen, "B", 1, false, pedByPhase[1].Count > 0 ? MinSideGreen + 1f : MinSideGreen, MaxGreen(RankOf(1), false)));
+            else stages.Add((B, PB, 10f, "B", 1, false, PedestrianGreen, PedestrianGreen));   // (one direction: the pedestrians' green)
+            if (turnByPhase[1].Count > 0) stages.Add((Section("Phase B turns", turnByPhase[1]), null, TurnGreen, "B turns", 1, true, MinTurnGreen, MaxTurnGreen));
             var none = new CarSection[0]; var noPed = new PedestrianSection[0];
             TrafficLightEvent E(string name, float dt, LightState state, CarSection[] cars, PedestrianSection[] ped) =>
                 new TrafficLightEvent { name = name, deltaTime = dt, state = state, carSections = cars, pedestrianSections = ped };
             PedestrianSection[] Peds(PedestrianSection p) => p != null ? new[] { p } : noPed;
             var initial = new List<TrafficLightEvent> { E(stages[0].name + " green", 0, LightState.GREEN, new[] { stages[0].cars }, Peds(stages[0].peds)) };
             for (int k = 1; k < stages.Count; k++) initial.Add(E(stages[k].name + " red", 0, LightState.RED, new[] { stages[k].cars }, Peds(stages[k].peds)));
+            // the change from each stage to each other one (the host picks the next stage from the traffic waiting)
+            int n = stages.Count;
             var events = new List<TrafficLightEvent>();
-            for (int k = 0; k < stages.Count; k++)
+            var tStart = new int[n * n]; var tEnd = new int[n * n];
+            for (int k = 0; k < n; k++)
+                for (int m = 0; m < n; m++)
+                {
+                    if (k == m) continue;
+                    tStart[k * n + m] = events.Count;
+                    var st = stages[k]; var next = stages[m];
+                    bool carsHere = st.cars.carStreetLights.Length > 0, carsNext = next.cars.carStreetLights.Length > 0;
+                    if (st.peds != null)
+                    {
+                        events.Add(E(st.name + " pedestrians blink", 0, LightState.BLINK_GREEN, none, Peds(st.peds)));
+                        events.Add(E(st.name + " amber", PedestrianBlink, LightState.YELLOW, new[] { st.cars }, noPed));
+                        events.Add(E(st.name + " pedestrians red", 0, LightState.RED, none, Peds(st.peds)));
+                    }
+                    else events.Add(E(st.name + " amber", 0, LightState.YELLOW, new[] { st.cars }, noPed));
+                    events.Add(E(st.name + " red", Amber, LightState.RED, new[] { st.cars }, noPed));
+                    if (redAmber && carsHere && carsNext)
+                    {
+                        events.Add(E(next.name + " red and amber", AllRed - 0.5f, LightState.RED_AND_YELLOW, new[] { next.cars }, noPed));
+                        events.Add(E(next.name + " green", 2f, LightState.GREEN, new[] { next.cars }, Peds(next.peds)));
+                    }
+                    else events.Add(E(next.name + " green", AllRed, LightState.GREEN, new[] { next.cars }, Peds(next.peds)));
+                    tEnd[k * n + m] = events.Count;
+                }
+            // the detectors: along each stage's approaches (a turn arrow's: its lane, beside the oncoming traffic), and
+            // at the kerbs its pedestrians wait at
+            var demand = new JunctionDemand(n, _map.LeftHandTraffic, new Vector2(_pos[cluster.Key].X, _pos[cluster.Key].Y));
+            for (int k = 0; k < n; k++)
             {
-                var st = stages[k]; var next = stages[(k + 1) % stages.Count];
-                bool carsHere = st.cars.carStreetLights.Length > 0, carsNext = next.cars.carStreetLights.Length > 0;
+                var st = stages[k];
+                foreach (var h in ch)
+                {
+                    if (h.Phase != st.phase || (st.turns && !h.TurnLane) || h.Upstream == null || h.Upstream.Count < 2) continue;
+                    float half = h.Width / 2f;
+                    var zone = new JunctionDemand.Zone
+                    {
+                        Line = h.Upstream.Select(q => new Vector2(q.X, q.Y)).ToArray(),
+                        Stop = AlongLine(h.Upstream, h.Stop),
+                        // (the lanes may lie up to 2.5 m off the mapped line, moved onto the surveyed road surface)
+                        From = st.turns ? (h.OneWay ? -half - 3f : -1.5f) : (h.OneWay ? -half - 3f : -1.5f),
+                        To = st.turns ? (h.OneWay ? -half + 3.5f : 3.5f) : half + 3f,
+                        TurnOnly = st.turns,
+                    };
+                    demand.AddZone(k, zone);
+                }
                 if (st.peds != null)
-                {
-                    events.Add(E(st.name + " pedestrians blink", st.green - PedestrianBlink, LightState.BLINK_GREEN, none, Peds(st.peds)));
-                    events.Add(E(st.name + " amber", PedestrianBlink, LightState.YELLOW, new[] { st.cars }, noPed));
-                    events.Add(E(st.name + " pedestrians red", 0, LightState.RED, none, Peds(st.peds)));
-                }
-                else events.Add(E(st.name + " amber", st.green, LightState.YELLOW, new[] { st.cars }, noPed));
-                events.Add(E(st.name + " red", Amber, LightState.RED, new[] { st.cars }, noPed));
-                if (redAmber && carsHere && carsNext)
-                {
-                    events.Add(E(next.name + " red and amber", AllRed - 0.5f, LightState.RED_AND_YELLOW, new[] { next.cars }, noPed));
-                    events.Add(E(next.name + " green", 2f, LightState.GREEN, new[] { next.cars }, Peds(next.peds)));
-                }
-                else events.Add(E(next.name + " green", AllRed, LightState.GREEN, new[] { next.cars }, Peds(next.peds)));
+                    foreach (var h in cp)
+                        if (h.Phase == st.phase)
+                            foreach (var pc in Crossings)
+                                if (pc.name == $"Crossing {h.Node} {(h.Side > 0 ? "A" : "B")}")
+                                {
+                                    demand.AddKerb(k, new Vector2(pc.NearPoint.x, pc.NearPoint.z));
+                                    demand.AddKerb(k, new Vector2(pc.FarPoint.x, pc.FarPoint.z));
+                                }
             }
             var manager = go.AddComponent<TrafficLightsManager>();
-            // junctions do not all switch at once: a start offset from the junction's node (the same for every agent)
-            manager.Configure(initial.ToArray(), events.ToArray(), (float)(((ulong)cluster.Key * 2654435761UL) % 1000UL) / 1000f * (MainGreen - PedestrianBlink));
+            // junctions do not all switch at once: a start in the main road's green from the junction's node (the same for every agent)
+            manager.ConfigureActuated(initial.ToArray(), events.ToArray(), n, tStart, tEnd,
+                stages.Select(x => x.min).ToArray(), stages.Select(x => x.max).ToArray(), stages.Select(x => x.green).ToArray(),
+                (float)(((ulong)cluster.Key * 2654435761UL) % 1000UL) / 1000f * MinMainGreen);
+            manager.Demand = demand;
+            if (_debugSignals)
+                Debug.Log($"SignalDebug: junction {cluster.Key}: stages " + string.Join(", ", stages.Select((x, k) =>
+                    $"{x.name} {x.min:F0}-{x.max:F0} s ({(demand.HasDetectors(k) ? "detected" : "no detectors")})")));
             managers.Add(manager);
             SignalJunctions++;
         }
@@ -279,6 +383,23 @@ public partial class OsmMapGenerator
     }
 
     static float Cross(V2 a, V2 b) => a.X * b.Y - a.Y * b.X;
+
+    /// <summary>The distance along <paramref name="line"/> of the point on it nearest to <paramref name="p"/>.</summary>
+    static float AlongLine(List<V2> line, V2 p)
+    {
+        float best = float.MaxValue, along = 0f, run = 0f;
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            var a = line[i]; var d = line[i + 1] - a;
+            float len = d.Length();
+            if (len < 1e-4f) continue;
+            float u = Math.Clamp(V2.Dot(p - a, d) / (len * len), 0f, 1f);
+            float dist = V2.DistanceSquared(a + d * u, p);
+            if (dist < best) { best = dist; along = run + u * len; }
+            run += len;
+        }
+        return along;
+    }
 
     /// <summary>Whether turn:lanes (of a direction) has a lane only for turning across the oncoming traffic
     /// (lanes are listed from the left; values like left, slight_left, left;through).</summary>

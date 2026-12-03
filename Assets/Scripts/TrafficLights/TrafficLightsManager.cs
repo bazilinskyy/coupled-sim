@@ -56,6 +56,7 @@ public class TrafficLightsManager : MonoBehaviour
             initialized = true;
         }
         if (streetLightEvents == null || streetLightEvents.Length == 0) return;
+        if (_stageCount > 0) { UpdateActuated(triggeredEvents); return; }
 
         int guard = 0;
         int maxSteps = streetLightEvents.Length * 2;
@@ -81,7 +82,111 @@ public class TrafficLightsManager : MonoBehaviour
         streetLightEvents = events;
         CurrentIndex = 0;
         CurrentTimer = startTimer;
+        _stageCount = 0;
         initialized = false;
+    }
+
+    // ---- vehicle-actuated control (city maps): stages of green, and the events of the change from each stage to each
+    // other one; the host picks the next stage from the traffic waiting for it
+
+    /// <summary>The traffic at a junction, for actuated control: who waits for a stage's green, and who still comes on its green.</summary>
+    public interface IDemand
+    {
+        /// <summary>Vehicles or pedestrians wait for (or approach) the stage's green.</summary>
+        bool Waiting(int stage);
+        /// <summary>Vehicles still come on the stage's green (the green is not wasted: no gap yet).</summary>
+        bool Coming(int stage);
+    }
+
+    public IDemand Demand;
+    int _stageCount, _stage, _target = -1, _transitionEnd;
+    int[] _transitionStart, _transitionEndAt;
+    float[] _minGreen, _maxGreen, _fixedGreen;
+    float _green, _nextLook;
+    /// <summary>The stage that has green (or is changing to <see cref="Target"/>).</summary>
+    public int Stage => _stage;
+    public int Target => _target;
+    public float GreenTime => _green;
+    /// <summary>-debugTraffic counts: changes of stage, of them ended by a gap in the traffic, by the maximum green, and
+    /// returns to the main road's green with no one waiting.</summary>
+    public static int Changes, GapOuts, MaxOuts, ReturnsToMain;
+
+    /// <summary>
+    /// Actuated control: <paramref name="stages"/> stages, stage 0 the main road's (where the junction rests while no one
+    /// waits elsewhere); the events of the change from stage s to stage t are events[start[s * stages + t] ..
+    /// end[s * stages + t]), the first of them at the decision. Without <see cref="Demand"/> the stages run in turn with
+    /// <paramref name="fixedGreen"/>. <paramref name="startGreen"/>: the time stage 0 has had green already.
+    /// </summary>
+    public void ConfigureActuated(TrafficLightEvent[] initial, TrafficLightEvent[] events, int stages, int[] start, int[] end,
+        float[] minGreen, float[] maxGreen, float[] fixedGreen, float startGreen = 0f)
+    {
+        initialStreetLightSetup = initial;
+        streetLightEvents = events;
+        _stageCount = stages;
+        _transitionStart = start; _transitionEndAt = end;
+        _minGreen = minGreen; _maxGreen = maxGreen; _fixedGreen = fixedGreen;
+        _stage = 0; _target = -1; _green = startGreen; _nextLook = 0f;
+        CurrentIndex = 0; CurrentTimer = 0f;
+        initialized = false;
+    }
+
+    void UpdateActuated(List<int> triggeredEvents)
+    {
+        float dt = Time.deltaTime;
+        if (_target >= 0)
+        {
+            CurrentTimer += dt;
+            RunTransition(triggeredEvents);
+            return;
+        }
+        _green += dt;
+        if (_green < _minGreen[_stage] || _stageCount < 2) return;
+        int next;
+        if (Demand == null)
+            next = _green >= _fixedGreen[_stage] ? (_stage + 1) % _stageCount : -1;
+        else
+        {
+            if (Time.time < _nextLook) return;
+            _nextLook = Time.time + 0.5f;
+            next = -1;
+            for (int k = 1; k < _stageCount && next < 0; k++)
+                if (Demand.Waiting((_stage + k) % _stageCount)) next = (_stage + k) % _stageCount;
+            if (next < 0)
+            {
+                // no one waits elsewhere: the green stays, a side road's until its traffic has gone, then back to the main road
+                if (_stage == 0 || Demand.Coming(_stage)) return;
+                next = 0;
+                ReturnsToMain++;
+            }
+            else if (_green >= _maxGreen[_stage]) MaxOuts++;
+            else if (!Demand.Coming(_stage)) GapOuts++;
+            else return;
+        }
+        if (next < 0) return;
+        Changes++;
+        _target = next;
+        CurrentIndex = _transitionStart[_stage * _stageCount + next];
+        _transitionEnd = _transitionEndAt[_stage * _stageCount + next];
+        CurrentTimer = 0f;
+        RunTransition(triggeredEvents);
+    }
+
+    void RunTransition(List<int> triggeredEvents)
+    {
+        while (CurrentIndex < _transitionEnd && CurrentTimer >= streetLightEvents[CurrentIndex].deltaTime)
+        {
+            triggeredEvents.Add(CurrentIndex);
+            TriggerEvent(CurrentIndex, false);
+            CurrentTimer -= Mathf.Max(0f, streetLightEvents[CurrentIndex].deltaTime);
+            CurrentIndex++;
+        }
+        if (CurrentIndex >= _transitionEnd)
+        {
+            _stage = _target;
+            _target = -1;
+            _green = CurrentTimer;
+            CurrentTimer = 0f;
+        }
     }
 
     public void TriggerEvent(int idx, bool initialSetup)
