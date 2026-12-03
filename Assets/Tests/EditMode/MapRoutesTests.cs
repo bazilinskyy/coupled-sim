@@ -158,6 +158,34 @@ namespace CoupledSim.Tests
             CollectionAssert.AreEqual(new[] { -1.75f, 1.75f, 5.25f }, MapRoutes.LaneMiddles(10.5f, 3, 1.75f));
         }
 
+        [TestCase(false, -1.75f)]
+        [TestCase(true, 1.75f)]
+        public void TurnLanesSendARouteToTheLaneForItsTurn(bool turnsLeft, float z)
+        {
+            // a one-way road of two lanes heading east, turn:lanes=left|through, and from its end only on east, or only
+            // left (north)
+            static MapRoutes.RoadLine Way(Vector3 a, Vector3 b, int lanes, string[] turns = null)
+            {
+                var l = new List<Vector3>();
+                for (int i = 0; i <= 10; i++) l.Add(Vector3.Lerp(a, b, i / 10f));
+                return new MapRoutes.RoadLine { Line = l, Width = 3.5f * lanes, Lanes = lanes, OneWay = true, SpeedKmh = 50f, TurnLanes = turns };
+            }
+            var roads = new[]
+            {
+                Way(new Vector3(-300, 0, 0), Vector3.Zero, 2, new[] { "left", "through" }),
+                turnsLeft ? Way(Vector3.Zero, new Vector3(0, 0, 300), 1) : Way(Vector3.Zero, new Vector3(300, 0, 0), 1),
+            };
+            var routes = MapRoutes.Build(roads, 300f, false);
+            Assert.AreEqual(1, routes.Count);
+            var r = routes[0]; var best = r[0];
+            foreach (var q in r) if (Math.Abs(q.X + 100f) + Math.Abs(q.Z - z) * 0.01f < Math.Abs(best.X + 100f) + Math.Abs(best.Z - z) * 0.01f) best = q;
+            Assert.AreEqual(z, best.Z, 0.2f, turnsLeft ? "in the left-turn lane" : "in the lane straight on");
+            Assert.IsTrue(MapRoutes.LaneFor("slight_left;left", -1));
+            Assert.IsTrue(MapRoutes.LaneFor("", 0));
+            Assert.IsFalse(MapRoutes.LaneFor("left", 0));
+            Assert.IsFalse(MapRoutes.LaneFor("merge_to_left", -1));
+        }
+
         [Test]
         public void SmoothingKeepsStraightLanesAndEnds()
         {
