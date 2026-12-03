@@ -88,6 +88,11 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
     public float Rain;
     public float Snowfall;
     public float Snow;
+    /// <summary>Drivers have their dipped headlights on by day too: in rain, snowfall or fog, or under a heavy sky with the
+    /// sun under 6° (set with the weather).</summary>
+    public bool PoorLight;
+    /// <summary>The deciduous trees' autumn colour (0 green, 1 full) and whether they are bare, from the date and the latitude.</summary>
+    public float Autumn; public bool Leafless;
     public bool StreetLightsOn;
 
     /// <summary>The wind in the scene (m/s), towards where it blows (horizontal).</summary>
@@ -480,6 +485,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             TimeOfDay = Mathf.Repeat(TimeOfDay + Time.deltaTime * TimeSpeed / 3600f, 24f);
         }
         Apply(false);
+        TreesChanged();
         FollowCamera();
         UpdateStreetLights(false);
         UpdateLiveReflections();
@@ -723,7 +729,9 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         _appliedSnow = snow; _appliedSnowfall = snowfall; _appliedWind = WindSpeed + WindDirection * 1000f;
         Snowfall = snowfall; Snow = snow;
         SetSnowfall(snowfall);
-        SetBareTrees(snow >= 0.3f);
+        LeafSeason(DayOfYear, Latitude, out Autumn, out Leafless);
+        SetBareTrees(snow >= 0.3f || Leafless);
+        SetAutumnTrees(_bare ? 0f : Autumn);
 
         // (the city's clock on that day: summer time or not, as the date falls)
         if (_hasClockZone) UtcOffset = _clockZone.UtcOffsetOn(DayOfYear);
@@ -731,6 +739,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         SolarPosition(solarTime, Latitude, DayOfYear, out var elevation, out var azimuth);
         SunElevation = elevation;
         float clouds = WeatherCloudiness();
+        PoorLight = rain >= 0.3f || snowfall >= 0.3f || fog >= 0.01f || (elevation < 6f && clouds >= 0.85f);
         float day = Mathf.Clamp01((elevation + 4f) / 9f);         // 0 at night, 1 from 5° up (the sky stays bright until sunset)
         float low = Mathf.Clamp01(1f - elevation / 25f);          // warmer light when low
 
@@ -1109,22 +1118,83 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
     readonly Dictionary<Material, Material> _bareOf = new Dictionary<Material, Material>();
     bool _bare;
 
+    /// <summary>
+    /// The deciduous trees through the year, away from the tropics (from 25° latitude; in the south half a year on): bare
+    /// from late November to mid-April, turning yellow, orange and brown from early October (fully by early November).
+    /// <paramref name="autumn"/>: 0 green, 1 in full autumn colour.
+    /// </summary>
+    public static void LeafSeason(int dayOfYear, float latitude, out float autumn, out bool bare)
+    {
+        autumn = 0f; bare = false;
+        if (Mathf.Abs(latitude) < 25f) return;
+        int d = ((dayOfYear - 1 + (latitude < 0f ? 182 : 0)) % 365 + 365) % 365 + 1;
+        bare = d >= 330 || d < 105;
+        if (!bare && d >= 275) autumn = Mathf.Clamp01((d - 275) / 30f);
+    }
+
+    // autumn: each deciduous tree's leaves tinted by its own shade (a property block per leaf material, the trunk untouched)
+    float _autumnApplied;
+    static readonly Color[] AutumnShades = { new Color(1.55f, 1.25f, 0.35f), new Color(1.6f, 0.85f, 0.3f), new Color(1.35f, 0.6f, 0.3f), new Color(1.1f, 0.75f, 0.45f), new Color(1f, 1f, 1f) };
+
+    void SetAutumnTrees(float autumn)
+    {
+        if (Mathf.Abs(autumn - _autumnApplied) < 0.02f) return;
+        _autumnApplied = autumn;
+        CollectLeafy();
+        var mpb = new MaterialPropertyBlock();
+        foreach (var kv in _leafy)
+        {
+            var r = kv.Key;
+            if (r == null) continue;
+            var shade = AutumnShades[(r.GetInstanceID() & 0x7fffffff) % AutumnShades.Length];
+            for (int i = 0; i < kv.Value.Length; i++)
+            {
+                var m = kv.Value[i];
+                if (m == null || !IsLeaves(m.name) || !m.HasProperty("_BaseColor")) continue;
+                r.GetPropertyBlock(mpb, i);
+                if (autumn <= 0f) mpb.Clear();
+                else mpb.SetColor("_BaseColor", m.GetColor("_BaseColor") * Color.Lerp(Color.white, shade, autumn));
+                r.SetPropertyBlock(mpb, i);
+            }
+        }
+    }
+
+    // (a map's trees made after the weather was applied, or made again: the season and the snow put on them too)
+    int _treesSeen = -1; float _nextTreeCheck;
+    void TreesChanged()
+    {
+        if (Time.unscaledTime < _nextTreeCheck) return;
+        _nextTreeCheck = Time.unscaledTime + 2f;
+        var trees = OsmMap.Current != null && OsmMap.Current.Generator != null ? OsmMap.Current.Generator.TreeTransforms : null;
+        int n = trees != null ? trees.Count : 0;
+        if (n == _treesSeen) return;
+        _treesSeen = n;
+        bool bare = _bare; float autumn = _autumnApplied;
+        SetAutumnTrees(0f); SetBareTrees(false);
+        _leafy.Clear();
+        SetBareTrees(bare);
+        SetAutumnTrees(bare ? 0f : autumn);
+    }
+
+    void CollectLeafy()
+    {
+        if (_leafy.Count > 0) return;
+        var trees = OsmMap.Current != null && OsmMap.Current.Generator != null ? OsmMap.Current.Generator.TreeTransforms : null;
+        if (trees == null) return;
+        foreach (var t in trees)
+            if (t != null)
+                foreach (var r in t.GetComponentsInChildren<Renderer>())
+                {
+                    var mats = r.sharedMaterials;
+                    if (mats.Any(m => m != null && IsLeaves(m.name))) _leafy[r] = mats;
+                }
+    }
+
     void SetBareTrees(bool bare)
     {
         if (bare == _bare) return;
         _bare = bare;
-        if (bare && _leafy.Count == 0)
-        {
-            var trees = OsmMap.Current != null && OsmMap.Current.Generator != null ? OsmMap.Current.Generator.TreeTransforms : null;
-            if (trees == null) return;
-            foreach (var t in trees)
-                if (t != null)
-                    foreach (var r in t.GetComponentsInChildren<Renderer>())
-                    {
-                        var mats = r.sharedMaterials;
-                        if (mats.Any(m => m != null && IsLeaves(m.name))) _leafy[r] = mats;
-                    }
-        }
+        if (bare) CollectLeafy();
         foreach (var kv in _leafy)
         {
             if (kv.Key == null) continue;

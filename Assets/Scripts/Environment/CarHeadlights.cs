@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Headlights that light the road at night: after dusk the nearest cars to the viewer (8 by default)
+/// Headlights that light the road at night (and by day in rain, snowfall, fog or a heavy sky at dusk): the nearest cars to the viewer (8 by default)
 /// get two spot lights (low beam: about 40 m, aimed slightly down) and their front lights switched
 /// on; the others keep only their glowing lamps. Called once a second by OsmMap (city maps) and
 /// works on any scene through <see cref="Update"/>.
@@ -15,10 +15,11 @@ public static class CarHeadlights
     static readonly Dictionary<Transform, Light[]> _lights = new Dictionary<Transform, Light[]>();
     static readonly List<Transform> _cars = new List<Transform>();
 
-    /// <summary>Updates which cars have lit headlights; <paramref name="sunElevation"/> in degrees.</summary>
-    public static void Update(float sunElevation)
+    /// <summary>Updates which cars have lit headlights; <paramref name="sunElevation"/> in degrees; <paramref name="poorLight"/>:
+    /// rain, snowfall, fog or a heavy sky at dusk, when drivers switch on their dipped beams by day too.</summary>
+    public static void Update(float sunElevation, bool poorLight = false)
     {
-        bool night = sunElevation < 1f;
+        bool night = sunElevation < 1f || poorLight;
         var at = EnvironmentController.Viewer;
         _cars.Clear();
         if (night)
