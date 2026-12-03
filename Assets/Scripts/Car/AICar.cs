@@ -209,7 +209,9 @@ public class AICar : MonoBehaviour, IVehicle
         if (_tracker != null && _tracker.Circuit != null)
         {
             float vNow = Mathf.Max(0f, Vector3.Dot(theRigidbody.linearVelocity, transform.forward));
-            var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + 2.5f + 0.22f * vNow);
+            // (and over 10 m/s, 0.45 s more of each m/s over: at 70-80 km/h on the A270, 7-8 m ahead, the cars and the
+            // participant's on the autopilot swung their heading 15-20 degrees from side to side about once a second)
+            var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + 2.5f + 0.22f * vNow + 0.45f * Mathf.Max(0f, vNow - 10f));
             aim = ap.position;
             // (a cyclist of the map's traffic riding beside its route's line: its own place across the path, or overtaking)
             if (_trafficCar != null && Mathf.Abs(_trafficCar.LateralRight) > 0.01f)
