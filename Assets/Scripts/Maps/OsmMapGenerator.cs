@@ -921,6 +921,10 @@ public partial class OsmMapGenerator
 
     // ------------------------------------------------------------------ OSM classification
 
+    static readonly HashSet<string> MainRoads = new HashSet<string>
+    {
+        "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link",
+    };
     static readonly HashSet<string> CarRoads = new HashSet<string>
     {
         "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link",
@@ -991,7 +995,7 @@ public partial class OsmMapGenerator
     }
     Dictionary<OsmWay, Func<float, float>> _bridgeDecks;
 
-    public int BridgesCrested;
+    public int BridgesCrested, BridgeEndsRaised, BridgesCleared;
 
     static bool IsBridge(OsmWay w) { var b = w.Tag("bridge"); return b != null && b != "no" && w.Tag("highway") != null; }
 
@@ -1069,10 +1073,52 @@ public partial class OsmMapGenerator
                 {
                     var i0 = _pos[first.fwd ? first.w.NodeIds[1] : first.w.NodeIds[first.w.NodeIds.Count - 2]];
                     var i1 = _pos[last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 2] : last.w.NodeIds[1]];
+                    // the ends as high as the road just beyond them: where the terrain model has a gap over the bridge
+                    // (its deck taken out, the gap filled from around), the end nodes lie on its slope down to the road
+                    // below; Smits van Oyenlaan's over the A270 lay 1.4 and 1.9 m under the embankments 10 m beyond, and
+                    // drivers dropped that much onto the bridge
+                    float Near(V2 end, V2 inner)
+                    {
+                        var d = end - inner; float l = d.Length(); if (l < 0.01f) return float.MinValue;
+                        d /= l; float best = float.MinValue;
+                        for (float t = 2f; t <= 8f; t += 2f) best = Math.Max(best, Terrain.At(end.X + d.X * t, end.Y + d.Y * t));
+                        return best;
+                    }
+                    // (and the road onto it, straight on from the end at the deck's height down to the ground there, at most
+                    // 6 % and at least 12 m: a piece of layer 0, which lifts what lies on it, so the road on the ground meets
+                    // the deck)
+                    void Approach(V2 end, V2 inner, float h, OsmWay w)
+                    {
+                        var d = V2.Normalize(end - inner);
+                        float len = 12f;
+                        for (int k = 0; k < 8 && (h - Terrain.At(end.X + d.X * len, end.Y + d.Y * len)) / len > 0.06f; k++) len = Math.Min(120f, len * 1.5f);
+                        var far = end + d * len;
+                        Terrain.AddBridge(new List<Vector2> { new Vector2(end.X, end.Y), new Vector2(far.X, far.Y) }, RoadWidth(w) + 5f, 0, h, Terrain.At(far.X, far.Y));
+                    }
+                    float n0 = Near(s0, i0), n1 = Near(s1, i1);
+                    bool up0 = n0 > h0 + 0.3f, up1 = n1 > h1 + 0.3f;
+                    if (up0) { h0 = n0; BridgeEndsRaised++; }
+                    if (up1) { h1 = n1; BridgeEndsRaised++; }
                     float crest = Math.Max(Math.Max(h0, Beyond(s0, i0)), Math.Max(h1, Beyond(s1, i1)));
                     bump = Mathf.Clamp(crest - (h0 + h1) / 2f, 0f, 4f);
                     if (bump > 0.5f) BridgesCrested++;
                     else bump = 0f;
+                    // clear of the roads and railways it crosses (5 m over a motorway: 4.7 m clear and the slab): where the model's gap under an
+                    // overpass is filled from the road below out past its ends, nothing lifted its deck, and Beekstraat's
+                    // ran 2 m over the A270, where motorway cars drove into it and the motorway stood. A crest of at most
+                    // 6 % from the ends first; what that leaves wanting raises the whole deck and the roads onto it (the
+                    // embankments the model lost)
+                    var need = PassesOver(chain).Select(c => { float f = Mathf.Clamp(c.at / run, 0.05f, 0.95f); return (q: 4f * f * (1f - f), more: c.ground + c.clear - Mathf.Lerp(h0, h1, f)); }).ToList();
+                    float wanted = need.Count == 0 ? 0f : need.Max(c => c.more / c.q);
+                    if (wanted > bump + 0.1f)
+                    {
+                        float b = Math.Min(wanted, Math.Max(bump, 0.06f * run / 4f));
+                        float lift = need.Max(c => c.more - b * c.q);
+                        if (lift > 0.1f) { h0 += lift; h1 += lift; up0 = up1 = true; }
+                        bump = b; BridgesCleared++;
+                    }
+                    if (up0) Approach(s0, i0, h0, first.w);
+                    if (up1) Approach(s1, i1, h1, last.w);
                 }
                 float total = run, b0 = h0, b1 = h1, bp = bump;
                 float Deck(float s) { float f = total > 0f ? Mathf.Clamp01(s / total) : 0f; return Mathf.Lerp(b0, b1, f) + bp * 4f * f * (1f - f); }
@@ -1082,9 +1128,74 @@ public partial class OsmMapGenerator
                     _bridgeDecks[cw] = fwd ? (Func<float, float>)(d => Deck(a + d)) : d => Deck(z - d);
                 }
             }
-            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends)");
+            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross)");
         }
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
+    }
+
+    Dictionary<(int, int), List<(V2 a, V2 b, int layer, float clear)>> _crossCells;
+
+    /// <summary>
+    /// Where a bridge (its ways in order, as <see cref="BridgeDeck"/> forms it) crosses a road for cars or a railway on a
+    /// lower layer, not in a tunnel: the distance along it, the ground's height there and the deck's height needed over
+    /// it (its maxheight and 0.3 m, else 5 m over main roads and railways and 4 m over streets) (not within 2 m of the
+    /// bridge's ends, where the roads onto it join).
+    /// </summary>
+    IEnumerable<(float at, float ground, float clear)> PassesOver(List<(OsmWay w, bool fwd, float from, float to)> chain)
+    {
+        if (_crossCells == null)
+        {
+            _crossCells = new Dictionary<(int, int), List<(V2, V2, int, float)>>();
+            foreach (var x in _data.Ways)
+            {
+                var hw = x.Tag("highway"); var rw = x.Tag("railway");
+                bool road = hw != null && CarRoads.Contains(hw), rail = rw == "rail" || rw == "light_rail" || rw == "tram";
+                if (!(road || rail) || x.Tag("area") == "yes" || (x.Tag("bridge") ?? "no") != "no" || (x.Tag("tunnel") ?? "no") != "no") continue;
+                float max = ParseMetres(x.Tag("maxheight"), 0f);
+                float clear = max > 2f && max < 6f ? max + 0.3f : rail || MainRoads.Contains(hw) ? 5f : 4f;
+                var l = Line(x);
+                for (int i = 1; i < l.Count; i++)
+                {
+                    var a = l[i - 1]; var b = l[i];
+                    for (int cx = (int)Math.Floor(Math.Min(a.X, b.X) / 20f); cx <= (int)Math.Floor(Math.Max(a.X, b.X) / 20f); cx++)
+                        for (int cz = (int)Math.Floor(Math.Min(a.Y, b.Y) / 20f); cz <= (int)Math.Floor(Math.Max(a.Y, b.Y) / 20f); cz++)
+                        {
+                            if (!_crossCells.TryGetValue((cx, cz), out var list)) _crossCells[(cx, cz)] = list = new List<(V2, V2, int, float)>();
+                            list.Add((a, b, Layer(x), clear));
+                        }
+                }
+            }
+        }
+        float total = chain[chain.Count - 1].to;
+        foreach (var (w, fwd, from, _) in chain)
+        {
+            var l = Line(w); if (!fwd) l.Reverse();
+            int layer = Layer(w); float run = from;
+            for (int i = 1; i < l.Count; i++)
+            {
+                var p = l[i - 1]; var r = l[i] - p; float len = r.Length();
+                var seen = new HashSet<(V2, V2)>();
+                for (int cx = (int)Math.Floor(Math.Min(p.X, l[i].X) / 20f); cx <= (int)Math.Floor(Math.Max(p.X, l[i].X) / 20f); cx++)
+                    for (int cz = (int)Math.Floor(Math.Min(p.Y, l[i].Y) / 20f); cz <= (int)Math.Floor(Math.Max(p.Y, l[i].Y) / 20f); cz++)
+                    {
+                        if (!_crossCells.TryGetValue((cx, cz), out var segs)) continue;
+                        foreach (var (a, b, lay, clear) in segs)
+                        {
+                            if (lay >= layer || !seen.Add((a, b))) continue;
+                            var e = b - a; float den = r.X * e.Y - r.Y * e.X;
+                            if (Math.Abs(den) < 1e-6f) continue;
+                            var ap = a - p;
+                            float t = (ap.X * e.Y - ap.Y * e.X) / den, u = (ap.X * r.Y - ap.Y * r.X) / den;
+                            if (t < 0f || t > 1f || u < 0f || u > 1f) continue;
+                            float at = run + t * len;
+                            if (at < 2f || at > total - 2f) continue;
+                            var q = p + r * t;
+                            yield return (at, Terrain.At(q.X, q.Y), clear);
+                        }
+                    }
+                run += len;
+            }
+        }
     }
 
     Dictionary<long, int> _pathNodeUse;
