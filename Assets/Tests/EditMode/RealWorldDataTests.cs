@@ -177,6 +177,29 @@ namespace CoupledSim.Tests
             Assert.AreEqual(3.5f, h[20 * n + 35], 0.8f, "the slope stays");
         }
 
+        // the canopy map's files: the same quadkeys as Tools/canopy.py
+        [TestCase(51.4793, 5.6570, "120203020")]
+        [TestCase(-33.044, -71.623, "210231012")]
+        [TestCase(40.0150, -105.2705, "023101012")]
+        public void PlaceTreesQuadkey(double lat, double lon, string expected)
+        {
+            Assert.AreEqual(expected, (string)TypeNamed("PlaceTrees").GetMethod("Quadkey").Invoke(null, new object[] { lat, lon, 9 }));
+        }
+
+        [Test]
+        public void PlaceTreesMercatorRoundTripAndHeights()
+        {
+            var t = TypeNamed("PlaceTrees");
+            var xy = ((double x, double y))t.GetMethod("Mercator").Invoke(null, new object[] { 51.4479, 5.4904 });
+            var ll = ((double lat, double lon))t.GetMethod("LatLon").Invoke(null, new object[] { xy.x, xy.y });
+            Assert.AreEqual(51.4479, ll.lat, 1e-9); Assert.AreEqual(5.4904, ll.lon, 1e-9);
+            Assert.AreEqual(17f, (float)t.GetMethod("Height").Invoke(null, new object[] { 10f }), 1e-4f);
+            Assert.AreEqual(30f, (float)t.GetMethod("Height").Invoke(null, new object[] { 40f }), 1e-4f);
+            var square = new double[] { 0, 0, 0, 1, 1, 1, 1, 0, 0, 0 };
+            Assert.IsTrue((bool)t.GetMethod("Inside").Invoke(null, new object[] { square, 0.5, 0.5 }));
+            Assert.IsFalse((bool)t.GetMethod("Inside").Invoke(null, new object[] { square, 1.5, 0.5 }));
+        }
+
         [TestCase("GB", true)]
         [TestCase("JP", true)]
         [TestCase("NL", false)]

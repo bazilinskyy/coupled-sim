@@ -22,6 +22,8 @@ public struct MapInfo
     public float TerrainBumps;
     /// <summary>The terrain file when it is not StreamingAssets/Maps/{Name}.height.bin.gz (a map of any place: <see cref="PlaceData"/>).</summary>
     public string TerrainFile;
+    /// <summary>A map of any place: where its real-world data files lie ({prefix}.trees.csv, ...), else StreamingAssets/Maps/{Name}.</summary>
+    public string DataPrefix;
 
     /// <summary>
     /// Hours ahead of UTC on a day of the year: <see cref="UtcOffsetJune"/> with the country's summer time (the

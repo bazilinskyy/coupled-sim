@@ -1358,6 +1358,9 @@ public partial class OsmMapGenerator
     }
     bool Inside(V2 p) => Area != null ? Area.Contains(p, 30f) : Math.Abs(p.X) < HalfSize + 30 && Math.Abs(p.Y) < HalfSize + 30;
 
+    /// <summary>The name the real-world data files go by: a place's data prefix (location=), else the map's name.</summary>
+    string DataName => string.IsNullOrEmpty(_map.DataPrefix) ? _map.Name : _map.DataPrefix;
+
     // ------------------------------------------------------------------ build
 
     readonly List<MeshBuilder> _grassMeshes = new List<MeshBuilder>();
@@ -2361,7 +2364,7 @@ public partial class OsmMapGenerator
         props.SetParent(root, false);
         // the city's own register of street lights, where there is one: every real pole, at its real height,
         // turned to the nearest road; else one every 25 m along streets with pavements
-        var realLamps = MapExtras.Load(_map.Name, "lamps", _proj, out var lampCredit);
+        var realLamps = MapExtras.Load(DataName, "lamps", _proj, out var lampCredit);
         // a pole that the road's width (estimated from OpenStreetMap) puts in the carriageway stands at its edge, as
         // trees do (traffic cars held by poles stopped and the cars behind them ran into them)
         int lampsMoved = 0;
@@ -2415,7 +2418,7 @@ public partial class OsmMapGenerator
                 return edge;
             }
             // the city's tree register, where there is one: every street and park tree it manages, at its height
-            var realTrees = MapExtras.Load(_map.Name, "trees", _proj, out var treeCredit);
+            var realTrees = MapExtras.Load(DataName, "trees", _proj, out var treeCredit);
             if (realTrees != null)
             {
                 float treeHeight = PrefabHeight(_assets.Trees[0], 12f);
@@ -3316,7 +3319,7 @@ public partial class OsmMapGenerator
     {
         var a = Aerial; int n = a.ClassN; float cell = 2f * a.HalfSize / n;
         var trees = new List<(V2 p, float r)>();
-        var reg = MapExtras.Load(_map.Name, "trees", _proj, out _);
+        var reg = MapExtras.Load(DataName, "trees", _proj, out _);
         if (reg != null) foreach (var t in reg) trees.Add((new V2(t.X, t.Z), Mathf.Clamp(t.Float("crown", 7f) / 2f, 2f, 9f)));
         foreach (var nd in _data.Nodes.Values)
             if (nd.Tag("natural") == "tree" && _pos.TryGetValue(nd.Id, out var q)) trees.Add((q, 3.5f));
@@ -3745,7 +3748,7 @@ public partial class OsmMapGenerator
     /// facing that traffic along the nearest road; signs on one pole stacked. False when the map has no register.</summary>
     bool PlaceRegisteredSigns(Transform signs, List<(OsmWay way, List<V2> line, float width)> roadWays)
     {
-        var reg = MapExtras.Load(_map.Name, "signs", _proj, out var credit);
+        var reg = MapExtras.Load(DataName, "signs", _proj, out var credit);
         if (reg == null) return false;
         var poles = new Dictionary<(int, int), int>();
         int skipped = 0;
