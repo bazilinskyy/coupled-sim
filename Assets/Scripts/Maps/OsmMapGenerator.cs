@@ -2429,6 +2429,8 @@ public partial class OsmMapGenerator
             int kindO = palette[(int)(Math.Abs(w.Id) % palette.Length)];
             var mb = buildingMbs[kindO * Styles + (int)style];
             var gsBase = GroundStyleFor(style, w.Tag("building"));
+            // (a pitched roof: the walls up to its eaves)
+            bool pitched = minHeight < 0.5f && PitchedRoof(w, poly, ref height, minHeight, mb, tileRoofs);
             float split = minHeight < 0.5f && height > GroundFloorHeight + 1.5f ? GroundFloorHeight : minHeight;
             float u = 0;
             for (int i = 0; i < poly.Count; i++)
@@ -2445,8 +2447,11 @@ public partial class OsmMapGenerator
                     new Vector2((u + len) / 3f, height / 3f), new Vector2((u + len) / 3f, split / 3f));
                 u += len;
             }
-            if (height > 6f) Cornice(cornices, poly, height);
-            roofs.Polygon(poly, height, 5f);
+            if (!pitched)
+            {
+                if (height > 6f) Cornice(cornices, poly, height);
+                roofs.Polygon(poly, height, 5f);
+            }
             BuildingCount++;
         }
         var buildings = new GameObject("Buildings").transform;
