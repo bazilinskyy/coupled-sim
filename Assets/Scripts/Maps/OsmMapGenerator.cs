@@ -66,6 +66,8 @@ public partial class OsmMapGenerator
     /// <summary>The pavement lines that cross a road (footway=crossing): walked along, but no place to start on.</summary>
     public readonly HashSet<List<Vector3>> CrossingLines = new HashSet<List<Vector3>>();
     public readonly List<PedestrianCrossing> Crossings = new List<PedestrianCrossing>();
+    /// <summary>The bus stops' poles (highway=bus_stop), on the ground: the traffic's buses stop at them (<see cref="BusStops"/>).</summary>
+    public readonly List<Vector3> BusStopPoints = new List<Vector3>();
     public float HalfSize;
     /// <summary>The map's area beyond its square: the centre and corridors along a highway or ring road
     /// (StreamingAssets/Maps/{map}.area.txt, Tools/map_area.py); null: the square of its data.</summary>
@@ -4329,6 +4331,7 @@ public partial class OsmMapGenerator
             {
                 var right = new V2(dir.Y, -dir.X);
                 // a pole with a blue sign
+                BusStopPoints.Add(p3);
                 bollards.Box(p3, new Vector3(0.07f, 2.6f, 0.07f), along);
                 busSigns.Box(p3 + Vector3.up * 2.1f, new Vector3(0.05f, 0.6f, 0.45f), along);
                 if (node.Tag("shelter") == "yes" || node.Tag("bench") == "yes")
