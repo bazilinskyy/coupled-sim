@@ -836,12 +836,15 @@ public partial class OsmMapGenerator
     /// narrower (160-200°), the step between their edges is tapered.</summary>
     void JunctionCorners(MeshBuilder roads, Dictionary<long, int> nodeUse)
     {
-        var arms = new Dictionary<long, List<(V2 dir, float half)>>();
+        var arms = new Dictionary<long, List<(V2 dir, float half, float taper)>>();
         foreach (var w in _data.Ways)
         {
             if (!CarRoads.Contains(w.Tag("highway") ?? "") || w.Tag("area") == "yes" || Layer(w) != 0 || w.Tag("tunnel") == "yes" || (w.Tag("bridge") ?? "no") != "no" || SurfaceOf(w) != RoadSurface.Asphalt) continue;
             var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
             float half = RoadWidth(w) / 2f;
+            // (a taper's metres per metre of step: long on fast roads, where a lane ends and drivers merge over it)
+            var hwt = w.Tag("highway");
+            float taper = hwt.StartsWith("motorway") || hwt.StartsWith("trunk") ? 20f : hwt.StartsWith("primary") || hwt.StartsWith("secondary") ? 8f : 4f;
             for (int k = 0; k < ids.Count; k++)
             {
                 if (!nodeUse.TryGetValue(ids[k], out var uses) || uses < 2) continue;
@@ -851,8 +854,8 @@ public partial class OsmMapGenerator
                 {
                     if (n < 0 || n >= ids.Count) continue;
                     var d = _pos[ids[n]] - at; if (d.LengthSquared() < 0.25f) continue;
-                    if (!arms.TryGetValue(ids[k], out var l)) arms[ids[k]] = l = new List<(V2, float)>();
-                    l.Add((V2.Normalize(d), half));
+                    if (!arms.TryGetValue(ids[k], out var l)) arms[ids[k]] = l = new List<(V2, float, float)>();
+                    l.Add((V2.Normalize(d), half, taper));
                 }
             }
         }
@@ -865,8 +868,24 @@ public partial class OsmMapGenerator
             var sorted = l.OrderBy(a => Math.Atan2(a.dir.Y, a.dir.X)).ToList();
             for (int i = 0; i < sorted.Count; i++)
             {
-                var (da, ha) = sorted[i]; var (db, hb) = sorted[(i + 1) % sorted.Count];
-                var poly = Geometry2D.CornerFillet(node, da, ha, db, hb, radius) ?? Geometry2D.WidthTaper(node, da, ha, db, hb);
+                var (da, ha, ta) = sorted[i]; var (db, hb, tb) = sorted[(i + 1) % sorted.Count];
+                var poly = Geometry2D.CornerFillet(node, da, ha, db, hb, radius);
+                if (poly == null && Geometry2D.WidthTaper(node, da, ha, db, hb, Math.Min(ta, tb)) is List<V2> taper)
+                {
+                    // (a taper: square pairs along it, the narrower road's edge [0..n] and back along its outer edge)
+                    int n = (taper.Count - 1) / 2;
+                    V2 Outer(int j) => j == n ? taper[n] : taper[2 * n - j];
+                    for (int j = 0; j < n; j++)
+                    {
+                        V2 a0 = taper[j], a1 = taper[j + 1], b1 = Outer(j + 1), b0 = Outer(j);
+                        float cross = (a1.X - a0.X) * (b0.Y - a0.Y) - (a1.Y - a0.Y) * (b0.X - a0.X);
+                        if (cross < 0) { (a0, b0) = (b0, a0); (a1, b1) = (b1, a1); }   // (a0, b0, b1, a1 clockwise from above: facing up)
+                        roads.Quad(P(a0, 0.02f), P(b0, 0.02f), P(b1, 0.02f), P(a1, 0.02f),
+                            new Vector2(a0.X / 4f, a0.Y / 4f), new Vector2(b0.X / 4f, b0.Y / 4f), new Vector2(b1.X / 4f, b1.Y / 4f), new Vector2(a1.X / 4f, a1.Y / 4f));
+                    }
+                    corners++;
+                    continue;
+                }
                 if (poly == null) continue;
                 // (a fan from the corner, wound like the strips: facing up)
                 for (int k = 1; k + 1 < poly.Count; k++)

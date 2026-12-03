@@ -156,6 +156,25 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AMotorwayLaneEndsOverALongTaper()
+        {
+            // a motorway of three lanes going on in two: the 3.5 m step tapered over 70 m (20 m per metre), with a point
+            // every 4 m or less along both its edges, so on a slope it follows the ground
+            var node = new Vector2(0, 0);
+            var south = new Vector2(0, -1); var north = new Vector2(0, 1);
+            var t = Geometry2D.WidthTaper(node, north, 3.5f, south, 7f, 20f);
+            Assert.IsNotNull(t);
+            Assert.IsTrue(t.Exists(p => Vector2.Distance(p, new Vector2(-7f, 0)) < 1e-4f), "from the wide road's edge");
+            Assert.IsTrue(t.Exists(p => Vector2.Distance(p, new Vector2(-3.5f, 70f)) < 1e-4f), "to the narrow one's edge, 70 m on");
+            for (int i = 1; i < t.Count; i++) Assert.LessOrEqual(Vector2.Distance(t[i - 1], t[i]), 4.01f);
+            Assert.IsTrue(Geometry2D.PointInPolygon(new Vector2(-4.5f, 20f), t));
+            Assert.IsFalse(Geometry2D.PointInPolygon(new Vector2(-6.5f, 60f), t));
+            // (capped at 80 m)
+            var capped = Geometry2D.WidthTaper(node, north, 3.5f, south, 10.5f, 20f);
+            Assert.IsTrue(capped.Exists(p => Vector2.Distance(p, new Vector2(-3.5f, 80f)) < 1e-4f));
+        }
+
+        [Test]
         public void ParsesOsmXml()
         {
             var xml = "<osm><node id=\"1\" lat=\"51.44\" lon=\"5.47\"><tag k=\"highway\" v=\"crossing\"/></node>" +
