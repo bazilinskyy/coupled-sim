@@ -367,7 +367,8 @@ public partial class OsmMapGenerator
             manager.ConfigureActuated(initial.ToArray(), events.ToArray(), n, tStart, tEnd,
                 stages.Select(x => x.min).ToArray(), stages.Select(x => x.max).ToArray(), stages.Select(x => x.green).ToArray(),
                 (float)(((ulong)cluster.Key * 2654435761UL) % 1000UL) / 1000f * MinMainGreen);
-            manager.Demand = demand;
+            manager.Waiting = demand.Waiting;
+            manager.Coming = demand.Coming;
             if (_debugSignals)
                 Debug.Log($"SignalDebug: junction {cluster.Key}: stages " + string.Join(", ", stages.Select((x, k) =>
                     $"{x.name} {x.min:F0}-{x.max:F0} s ({(demand.HasDetectors(k) ? "detected" : "no detectors")})")));

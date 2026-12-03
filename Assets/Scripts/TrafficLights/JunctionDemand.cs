@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// The detectors of an actuated junction (<see cref="TrafficLightsManager.IDemand"/>): for each stage, zones along its
+/// The detectors of an actuated junction (<see cref="TrafficLightsManager.Waiting"/>, <see cref="TrafficLightsManager.Coming"/>): for each stage, zones along its
 /// approaches (a line running from the junction upstream, the stop line some metres along it, and the band across the
 /// road its lanes take) and the kerbs where its pedestrians wait. A vehicle in a zone, heading for the stop line, waits
 /// for the stage; one moving on to it within about three seconds, or standing at the line, still comes on its green.
 /// Pedestrians standing at a kerb wait for it (the push button). Vehicles and pedestrians are the avatars (AI cars,
 /// cyclists, the participants, AI pedestrians), looked at every quarter of a second.
 /// </summary>
-public class JunctionDemand : TrafficLightsManager.IDemand
+public class JunctionDemand
 {
     public sealed class Zone
     {
@@ -136,6 +136,18 @@ public class JunctionDemand : TrafficLightsManager.IDemand
     static PlayerAvatar[] _avatars = new PlayerAvatar[0];
     static float _scanAt = -10f, _listAt = -10f;
 
+    /// <summary>Look at the avatars again at the next question (tests: the time does not run in the editor).</summary>
+    public static void Forget()
+    {
+        _scanAt = _listAt = -10f;
+    }
+
+    /// <summary>Forget the answers given at this time (tests).</summary>
+    public void Reset()
+    {
+        for (int s = 0; s < _waitingAt.Length; s++) _waitingAt[s] = _comingAt[s] = -1f;
+    }
+
     static void Scan()
     {
         float now = Time.time;
@@ -151,7 +163,7 @@ public class JunctionDemand : TrafficLightsManager.IDemand
         _now.Clear();
         foreach (var a in _avatars)
         {
-            if (a == null || !a.isActiveAndEnabled || a.Type == AvatarType.Drone) continue;
+            if (a == null || !a.enabled || !a.gameObject.activeInHierarchy || a.Type == AvatarType.Drone) continue;
             var t = a.transform;
             var p = new Vector2(t.position.x, t.position.z);
             var f = new Vector2(t.forward.x, t.forward.z);
