@@ -608,7 +608,10 @@ public class TrafficCar : MonoBehaviour
         if (SpeedLimitFactor <= 0f || !RoadSpeedLimits.Any || _circuit == null) return Mathf.Min(DesiredSpeed, MaxSpeed);
         if (Time.time < _nextLimit && _limitDesired > 0f) return _limitDesired;
         _nextLimit = Time.time + 0.5f;
-        float Want(float kmh) => kmh <= 0f ? DesiredSpeed : kmh > 55f ? kmh / 3.6f * SpeedLimitFactor : Mathf.Min(DesiredSpeed, kmh / 3.6f);
+        // (in town the driver's factor counts half again: in a 30 zone most drive 27-36 km/h, not all exactly 30; the
+        // participant's car on the autopilot, factor 1, keeps to the limit)
+        float town = Mathf.Clamp(1f + (SpeedLimitFactor - 1f) * 1.5f, 0.85f, 1.2f);
+        float Want(float kmh) => kmh <= 0f ? DesiredSpeed : kmh > 55f ? kmh / 3.6f * SpeedLimitFactor : Mathf.Min(DesiredSpeed, kmh / 3.6f * town);
         float start = _tracker.ProgressDistance;
         float v = Want(RoadSpeedLimits.At(_circuit.GetRoutePoint(start).position));
         for (float d = 25f; d <= 150f; d += 25f)
@@ -782,9 +785,22 @@ public class TrafficCar : MonoBehaviour
         float reach = Speed * Speed / (2f * GuardBraking) + 2f;
         float hl = (IsRider ? 1.8f : VehicleLength) / 2f, hw = IsRider ? 0.35f : VehicleWidth / 2f;
         var me = transform.position; var fwd0 = Flat(transform.forward).normalized;
-        float start = _tracker.ProgressDistance;
+        float progress = _tracker.ProgressDistance, start = progress;
         var path0 = _circuit.GetRoutePoint(start).position + RideOffset(start);
         var offset = Flat(me - path0);
+        // (from the path's point beside the body, not the tracker's: at speed the participant's tracker ran 6 m behind its
+        // car, the first samples fell behind the body, their heading turned back, and a box swung across the lane met the
+        // car beside it, 3.6 m away: the car stopped from 70 km/h on a free motorway)
+        for (int it = 0; it < 2; it++)
+        {
+            var dir0 = Flat(_circuit.GetRoutePoint(start).direction);
+            if (dir0.sqrMagnitude < 1e-6f) break;
+            float ahead = Mathf.Clamp(Vector3.Dot(offset, dir0.normalized), -15f, 15f);
+            if (Mathf.Abs(ahead) < 0.05f) break;
+            start = Mathf.Max(0f, start + ahead);
+            path0 = _circuit.GetRoutePoint(start).position + RideOffset(start);
+            offset = Flat(me - path0);
+        }
         // (the agents within reach)
         float near2 = (reach + hl + 6f) * (reach + hl + 6f);
         float best = float.PositiveInfinity;
@@ -900,7 +916,7 @@ public class TrafficCar : MonoBehaviour
                 if (!HitAt(sd, out var fw)) { clear = sd; continue; }
                 float lo = clear, hi = sd; string w = fw;
                 for (int it = 0; it < 3; it++) { float mid = (lo + hi) / 2f; if (HitAt(mid, out var fm)) { hi = mid; w = fm; } else lo = mid; }
-                _guardFixedAt = lo; _guardFixedWhat = w; _guardFixedStart = start;
+                _guardFixedAt = lo; _guardFixedWhat = w; _guardFixedStart = progress;   // (from the body; aged by the tracker's progress)
                 break;
             }
         }
