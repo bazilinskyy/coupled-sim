@@ -985,6 +985,47 @@ public partial class OsmMapGenerator
         return at < 0f ? 0f : (n / 2f - at) * RoadWidth(w) / n;
     }
 
+    public int TopoShifted;
+
+    /// <summary>
+    /// On a map with the national topography: how far a one-way road's carriageway, as drawn about its mapped line at its
+    /// width, moves sideways (m, to the right along the way) to lie on the topography's carriageway: the median, every
+    /// 4 m away from its ends, of the least move that keeps both its edges on the topography's road, as far as the road
+    /// there is wide enough; 0 under 0.3 m. On the Smits van Oyenlaan's three lanes before its bridge over the A270, mapped
+    /// 2 m off the carriageway's middle, the right-hand lane and its edge line lay on the grass, and the cars in it with them.
+    /// </summary>
+    float TopoShift(OsmWay w, List<V2> line, float width)
+    {
+        if (!TopographyGround || _topoCells == null || OneWayDir(w) == 0 || line.Count < 2) return 0f;
+        float total = Geometry2D.Length(line);
+        if (total < 40f) return 0f;
+        bool Road(V2 q) { var k = TopoKindAt(q); return k == "road" || k == "road_bricks"; }
+        float half = width / 2f, reach = half + 3.5f;
+        var moves = new List<float>();
+        for (float d = 15f; d <= total - 15f; d += 4f)
+        {
+            var (p, dir) = Geometry2D.PointAt(line, d);
+            var right = new V2(dir.Y, -dir.X);
+            if (!Road(p)) continue;
+            float r = -1f, l = -1f;
+            for (float o = 0.25f; o <= reach; o += 0.25f) if (!Road(p + right * o)) { r = o; break; }
+            for (float o = 0.25f; o <= reach; o += 0.25f) if (!Road(p - right * o)) { l = o; break; }
+            // (unbounded on a side within reach: a wider paved area, it says nothing)
+            float rr = r < 0f ? reach : r, ll = l < 0f ? reach : l;
+            if (rr + ll < width * 0.6f) continue;
+            float m = 0f;
+            if (ll < half) m = Math.Min(half - ll, Math.Max(0f, rr - half));
+            else if (rr < half) m = -Math.Min(half - rr, Math.Max(0f, ll - half));
+            moves.Add(m);
+        }
+        if (moves.Count < 5) return 0f;
+        moves.Sort();
+        float med = moves[moves.Count / 2];
+        if (Math.Abs(med) < 0.3f) return 0f;
+        TopoShifted++;
+        return Mathf.Clamp(med, -2.5f, 2.5f);
+    }
+
     static float RoadWidth(OsmWay w)
     {
         float width = ParseMetres(w.Tag("width"), 0);
@@ -1974,6 +2015,7 @@ public partial class OsmMapGenerator
             // the junctions, and the shift)
             var mapped = line;
             float shift = PlacementShift(w);
+            if (shift == 0f && Layer(w) == 0 && !(w.Tag("bridge") is string bt && bt != "no")) shift = TopoShift(w, mapped, RoadWidth(w));
             if (shift != 0f) { var l = new List<V2>(); var r = new List<V2>(); Geometry2D.Strip(mapped, 0f, shift, l, r); line = r; PlacementShifted++; }
             float lift = Math.Max(0, Layer(w)) * 0.02f;
             var bridgeTag = w.Tag("bridge");
@@ -2028,7 +2070,7 @@ public partial class OsmMapGenerator
                 BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
-                Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi, Shift = shift,
+                Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi, Shift = owDir < 0 ? -shift : shift,   // (oneway=-1: the line reversed)
                     SpeedLimitKmh = limit > 0f ? limit : RoadSpeedLimits.Default(hw), Lanes = int.TryParse(w.Tag("lanes"), out var nLanes) ? nLanes : 0,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
                     BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,
@@ -2167,6 +2209,7 @@ public partial class OsmMapGenerator
                 for (int k = cyclesBefore; k < CyclePaths.Count; k++) BridgeLines[CyclePaths[k]] = bi;
             }
         }
+        if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
