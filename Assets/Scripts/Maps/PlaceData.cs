@@ -181,14 +181,14 @@ public static class PlaceData
 
     static float Missing(float[] h) => h.Count(float.IsNaN) / (float)Math.Max(1, h.Length);
 
-    static HttpClient Http(int seconds)
+    internal static HttpClient Http(int seconds)
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(seconds) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         return http;
     }
 
-    static byte[] Range(HttpClient http, string url, long from, long count)
+    internal static byte[] Range(HttpClient http, string url, long from, long count)
     {
         for (int attempt = 0; ; attempt++)
         {

@@ -87,10 +87,26 @@ public partial class OsmMapGenerator
         if (TagInt(w, "lanes:bus") > 0 || TagInt(w, "lanes:psv") > 0) { if (ow != 0 ? kerbRight : !lht) right = true; else left = true; }
     }
 
-    /// <summary>The markings of one piece of a road between junctions.</summary>
-    void LaneMarkings(OsmWay w, List<V2> piece, float width, float y, MeshBuilder marks, MeshBuilder redLanes, bool endsAtJunction, bool startsAtJunction)
+    /// <summary>Countries whose centre line between the two directions is yellow (the Americas, after the US MUTCD and
+    /// its neighbours, and the Nordic countries), and those where the left edge of a one-way road is yellow too (the Americas).</summary>
+    public static bool YellowCentreLine(string country, out bool yellowLeftEdge)
+    {
+        switch (country)
+        {
+            case "United States": case "Canada": case "Mexico": case "Brazil": case "Argentina": case "Colombia": case "Peru":
+            case "Venezuela": case "Ecuador": case "Bolivia": case "Paraguay": case "Uruguay": case "Costa Rica": case "Panama":
+                yellowLeftEdge = true; return true;
+            case "Norway": case "Finland": case "Iceland":
+                yellowLeftEdge = false; return true;
+            default: yellowLeftEdge = false; return false;
+        }
+    }
+
+    /// <summary>The markings of one piece of a road between junctions (<paramref name="yellow"/>: the yellow lines, where the country has them).</summary>
+    void LaneMarkings(OsmWay w, List<V2> piece, float width, float y, MeshBuilder marks, MeshBuilder redLanes, bool endsAtJunction, bool startsAtJunction, MeshBuilder yellow = null)
     {
         bool lht = _map.LeftHandTraffic;
+        bool yellowCentre = YellowCentreLine(_map.Country, out bool yellowEdge) && yellow != null;
         LaneCounts(w, width, out int fwd, out int bwd);
         CycleLanes(w, lht, out bool cycR, out bool cycL);
         BusLanes(w, lht, out bool busR, out bool busL);
@@ -98,16 +114,18 @@ public partial class OsmMapGenerator
         bool redCountry = _map.Country == "Netherlands" || _map.Country == "Belgium";
         const float edge = 0.25f, line = 0.12f, cycleW = 1.5f;
         var l2 = new List<V2>(); var r2 = new List<V2>();
-        void Solid(float offset, float wdt = line) { Geometry2D.Strip(piece, wdt, offset, l2, r2); marks.Strip(l2, r2, y); }
-        void Dashed(float offset, float dash = 3f, float gap = 6f)
+        void Solid(float offset, float wdt = line, MeshBuilder into = null) { Geometry2D.Strip(piece, wdt, offset, l2, r2); (into ?? marks).Strip(l2, r2, y); }
+        void Dashed(float offset, float dash = 3f, float gap = 6f, MeshBuilder into = null)
         {
             var c = new List<V2>(); var d = new List<V2>();
             Geometry2D.Strip(piece, 0f, offset, c, d);
-            Dashes(c, marks, line, dash, gap, y);
+            Dashes(c, into ?? marks, line, dash, gap, y);
         }
-        // the road's edges, inside its cycle lanes
+        // the road's edges, inside its cycle lanes (in the Americas the left edge of a one-way road is yellow: the
+        // edge on the left of its traffic, at the negative side when it runs along the way)
         float rightEdge = width / 2 - edge, leftEdge = -width / 2 + edge;
-        Solid(leftEdge); Solid(rightEdge);
+        Solid(leftEdge, line, yellowEdge && yellowCentre && oneWay > 0 ? yellow : null);
+        Solid(rightEdge, line, yellowEdge && yellowCentre && oneWay < 0 ? yellow : null);
         if (cycR || cycL)
         {
             foreach (var (on, sign) in new[] { (cycR, 1f), (cycL, -1f) })
@@ -141,8 +159,9 @@ public partial class OsmMapGenerator
             float off = leftEdge + k * lw;
             if (k == leftCount && fwd > 0 && bwd > 0)
             {
-                if (n >= 3) { Solid(off - 0.1f); Solid(off + 0.1f); }   // a double line between the directions of a wide road
-                else Dashed(off);
+                var c = yellowCentre ? yellow : null;
+                if (n >= 3) { Solid(off - 0.1f, line, c); Solid(off + 0.1f, line, c); }   // a double line between the directions of a wide road
+                else Dashed(off, 3f, 6f, c);
             }
             else Dashed(off);
         }

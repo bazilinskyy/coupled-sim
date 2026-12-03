@@ -291,6 +291,7 @@ public class OsmMap : MonoBehaviour
                 Debug.Log($"OsmMap: {name} is in {country} ({code}){(info.LeftHandTraffic ? ", left-hand traffic" : "")}, UTC{info.UtcOffsetJune:+0.#;-0.#} in June");
             }
             info.TerrainFile = PlaceData.Terrain(lat, lon, radius, dir);
+            info.DataPrefix = PlaceTrees.Write(lat, lon, radius, dir, ReadOsm);
         }
         else if (MapCatalog.TryGet(name, out info))
         {
