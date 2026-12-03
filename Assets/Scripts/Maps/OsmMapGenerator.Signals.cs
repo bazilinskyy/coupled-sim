@@ -8,9 +8,13 @@ using V2 = System.Numerics.Vector2;
 /// <summary>
 /// Working traffic lights where OpenStreetMap has them (highway=traffic_signals, and crossings with
 /// crossing=traffic_signals): a signal head over each approach lane with a stop line, pedestrian lights on both kerbs
-/// of signalised crossings, and one controller per junction (signals within 40 m of each other). The approaches are
-/// split into two phases by direction (the main road and the crossing road); a junction with one direction only (a
-/// signalised crossing in a street) alternates the cars with the pedestrians. The lights are ordinary
+/// of signalised crossings, and one controller per junction (signals within 40 m of each other, or up to 75 m apart
+/// within a span of 100 m: a dual carriageway's crossing). The approaches are split into two phases by direction (the
+/// main road and the crossing road), with stages for turn arrows; a junction with one direction only (a signalised
+/// crossing in a street) gives the pedestrians a stage of their own. The controllers are vehicle-actuated, as Dutch
+/// ones are: detectors along each stage's approaches and at its pedestrians' kerbs (<see cref="JunctionDemand"/>); a
+/// junction rests in the main road's green while no one waits elsewhere, gives the other stages only on demand, and
+/// ends a green at a gap in its traffic or at a maximum by the road's class. The lights are ordinary
 /// <see cref="CarTrafficLight"/> and <see cref="PedestrianTrafficLight"/> objects run by a <see cref="TrafficLightsSystem"/>,
 /// so AI cars stop at them, the host synchronises them, logs record them and replays show them.
 /// <c>-noSignals</c> leaves them out.
@@ -25,7 +29,9 @@ public partial class OsmMapGenerator
 
     // timing (s): green of the main and the crossing direction, amber, all-red; pedestrians blink before the end
     public const float MainGreen = 24f, SideGreen = 16f, Amber = 3f, AllRed = 2f, PedestrianBlink = 5f, TurnGreen = 7f;
-    const float ClusterRadius = 40f;
+    // signals within 40 m of each other work together; up to 75 m apart, too, while the controller's signals stay within
+    // 100 m of each other (the crossing of a dual carriageway, whose signals stand before each of its carriageways)
+    const float ClusterRadius = 40f, ClusterReach = 75f, ClusterSpan = 100f;
 
     sealed class Head
     {
@@ -203,13 +209,36 @@ public partial class OsmMapGenerator
         var all = signalNodes.Concat(crossingNodes).Distinct().OrderBy(id => id).ToList();
         var parent = all.ToDictionary(id => id, id => id);
         long Find(long x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        var members = all.ToDictionary(id => id, id => new List<long> { id });
+        void Join(long x, long y)
+        {
+            long ra = Find(x), rb = Find(y);
+            if (ra == rb) return;
+            long lo = Math.Min(ra, rb), hi = Math.Max(ra, rb);
+            parent[hi] = lo;
+            members[lo].AddRange(members[hi]);
+            members.Remove(hi);
+        }
+        bool Compact(long x, long y)
+        {
+            foreach (var m in members[Find(x)])
+                foreach (var n in members[Find(y)])
+                    if (V2.Distance(_pos[m], _pos[n]) > ClusterSpan) return false;
+            return true;
+        }
         for (int a = 0; a < all.Count; a++)
             for (int b = a + 1; b < all.Count; b++)
-                if (V2.Distance(_pos[all[a]], _pos[all[b]]) < ClusterRadius)
-                {
-                    long ra = Find(all[a]), rb = Find(all[b]);
-                    if (ra != rb) parent[Math.Max(ra, rb)] = Math.Min(ra, rb);
-                }
+                if (V2.Distance(_pos[all[a]], _pos[all[b]]) < ClusterRadius) Join(all[a], all[b]);
+        // (then by distance, nearest first)
+        var pairs = new List<(float d, long a, long b)>();
+        for (int a = 0; a < all.Count; a++)
+            for (int b = a + 1; b < all.Count; b++)
+            {
+                float d = V2.Distance(_pos[all[a]], _pos[all[b]]);
+                if (d >= ClusterRadius && d < ClusterReach) pairs.Add((d, all[a], all[b]));
+            }
+        foreach (var (_, a, b) in pairs.OrderBy(x => x.d))
+            if (Find(a) != Find(b) && Compact(a, b)) Join(a, b);
 
         var lightsRoot = new GameObject("Traffic signals").transform;
         lightsRoot.SetParent(root, false);
@@ -224,9 +253,9 @@ public partial class OsmMapGenerator
 
         foreach (var cluster in all.GroupBy(Find).OrderBy(g => g.Key))
         {
-            var members = new HashSet<long>(cluster);
-            var ch = heads.Where(h => members.Contains(h.Node)).ToList();
-            var cp = peds.Where(h => members.Contains(h.Node)).ToList();
+            var inCluster = new HashSet<long>(cluster);
+            var ch = heads.Where(h => inCluster.Contains(h.Node)).ToList();
+            var cp = peds.Where(h => inCluster.Contains(h.Node)).ToList();
             if (ch.Count == 0 && cp.Count == 0) continue;
             // the main direction: the widest approach (ties: the lowest node); heads within 45° of it are phase 0
             var main = ch.Count > 0 ? ch.OrderByDescending(h => h.Width).ThenBy(h => h.Node).First().Travel
