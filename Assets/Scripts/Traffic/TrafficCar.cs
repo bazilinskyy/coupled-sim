@@ -1394,7 +1394,8 @@ public class TrafficCar : MonoBehaviour
     /// <summary>
     /// Merging on a fast road (70 km/h and over where the lanes join: a slip road onto a motorway, a lane that ends):
     /// with a vehicle in another lane whose way joins this one's within 5 s at its speed (at least 60 m), the one coming
-    /// from the slower road gives way (on the same road, the one that gets there later; the one placed later on a tie).
+    /// from the slower road gives way (on the same road, the one whose lane bends into the other's; else the one that gets
+    /// there later, the one placed later on a tie). Vehicles changing lanes are left to their own gaps (LaneClear).
     /// Giving way, it follows the other into the lane as though it were ahead already (by how far each has to go to where
     /// the lanes join); with the other behind, it goes first only with a gap of 0.6 s at the other's speed (2 s more for
     /// each m/s the other is faster), else it holds back short of where the lanes join until the other has gone by. A
@@ -1405,6 +1406,8 @@ public class TrafficCar : MonoBehaviour
     {
         what = null; whom = null;
         if (_circuit == null || _tracker == null) return Leader.None;
+        // (changing lanes, or in the lane beside its route's: the lane change's own gaps, LaneClear)
+        if (_laneDelta != 0 || _laneWant != 0 || Mathf.Abs(LateralRight) > 0.3f) return Leader.None;
         RefreshCaches();
         float start = _tracker.ProgressDistance;
         var me = transform.position; var fwd = Flat(transform.forward).normalized;
@@ -1417,6 +1420,7 @@ public class TrafficCar : MonoBehaviour
         {
             var o = c.tc;
             if (c.t == transform || o == null || o.IsRider || o._circuit == null || o._tracker == null || o._circuit == _circuit) continue;
+            if (o._laneDelta != 0 || Mathf.Abs(o.LateralRight) > 0.3f) continue;   // (one changing lanes: its own gaps)
             if (Vector3.Dot(Flat(c.fwd).normalized, fwd) < 0.5f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
             var rel = Flat(c.pos - me);
             float along0 = Vector3.Dot(rel, fwd);
@@ -1439,10 +1443,14 @@ public class TrafficCar : MonoBehaviour
             if (at < 0f || at < hl + 1f || theirs < o.VehicleLength / 2f + 1f) continue;
             var joint = _circuit.GetRoutePoint(start + at).position;
             if (RoadSpeedLimits.At(joint) < 70f) continue;
-            // who gives way: the one from the slower road; on the same road, the one there later
+            // who gives way: the one from the slower road; on the same road, the one whose lane turns into the other's (its
+            // way bends more over the 40 m before the join: a lane that ends, a slip road's), else the one there later
             float mineLimit = RoadSpeedLimits.At(me), theirLimit = RoadSpeedLimits.At(c.pos);
             float tMe = at / Mathf.Max(Speed, 1f), tThem = theirs / Mathf.Max(o.Speed, 1f);
-            bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank);
+            float bendMe = Vector3.Angle(Flat(_circuit.GetRoutePoint(start + Mathf.Max(0f, at - 40f)).direction), Flat(_circuit.GetRoutePoint(start + at).direction));
+            float bendThem = Vector3.Angle(Flat(o._circuit.GetRoutePoint(os + Mathf.Max(0f, theirs - 40f)).direction), Flat(o._circuit.GetRoutePoint(os + theirs).direction));
+            bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f
+                && (bendMe > bendThem + 2f || Mathf.Abs(bendMe - bendThem) <= 2f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank));
             if (!yield) continue;
             float x = at - theirs, half = (VehicleLength + o.VehicleLength) / 2f;
             Leader l;
