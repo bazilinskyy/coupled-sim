@@ -336,6 +336,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         _correctedLanes = lanes;
         foreach (var lane in lanes) { EaseBends(lane); Routes.Add(MakeCircuit(lane, Routes.Count)); }
         RoadSpeedLimits.Build(gen.Roads);
+        RoadLanes.Build(gen.Roads);
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
         Debug.Log($"MapTraffic: {Routes.Count} routes ({Routes.Sum(r => r.OpenLength) / 1000f:F1} km of lanes){(sumoRuns ? ", SUMO runs the traffic" : "")}");
 
@@ -2221,6 +2222,7 @@ public class MapRouteRecycler : MonoBehaviour
         if (_rb != null) { _rb.position = p; _rb.rotation = rot; _rb.linearVelocity = rot * Vector3.forward * speed; }
         transform.SetPositionAndRotation(p, rot);
         _tracker.SetProgress(progress);
+        if (_tc != null || TryGetComponent(out _tc)) _tc.BackInLane();
     }
 
     void FixedUpdate()

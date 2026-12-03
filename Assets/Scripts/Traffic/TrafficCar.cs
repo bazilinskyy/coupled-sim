@@ -339,8 +339,10 @@ public class TrafficCar : MonoBehaviour
         float dt = Time.fixedDeltaTime;
         Model.DesiredSpeed = Mathf.Min(LimitDesired(), CurveSpeed());
         if (IsRider && RideLanes) UpdateRideLane(dt);
+        else UpdateMotorwayLane(dt);
         var leader = FindLeader(out LeaderDescription);
         LeaderGap = leader.Present ? leader.Gap : float.PositiveInfinity;
+        _leaderSpeed = leader.Speed;
         if (Speed > 0.3f) _stoppedSince = 0f; else if (_stoppedSince == 0f) _stoppedSince = Time.time;
         Acceleration = Model.Acceleration(Speed, leader, dt);
         Speed = Mathf.Max(0f, Speed + Acceleration * dt);
@@ -371,7 +373,7 @@ public class TrafficCar : MonoBehaviour
                     _guardHeldByFixed = guardWhom == null && guardWhat != null && !guardWhat.StartsWith("a pedestrian");
                     if (_guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 3f) _squeezeUntil = Time.time + 4f;
                     LeaderDescription = $"{LeaderDescription} [stopping {free:F1} m short of {guardWhat}]";
-                    if (DebugTraffic && _guardLogged.Add(name + "|" + guardWhat) && _guardLogged.Count <= 40)
+                    if (DebugTraffic && _guardLogged.Add(name + "|" + guardWhat) && (_guardLogged.Count <= 40 || GetComponent<AutomatedDriving>() != null))
                         Debug.Log($"TrafficDebug: guard: {name} at {Speed * 3.6f:F0} km/h kept {free:F1} m short of {guardWhat} at ({transform.position.x:F1},{transform.position.z:F1}); its rules: {LeaderDescription}");
                 }
             }
@@ -399,7 +401,7 @@ public class TrafficCar : MonoBehaviour
         // (inching past with 3 cm to spare did not free a car 1.4 m beside its lane against a hedge in Eindhoven at rush
         // hour, and the queue behind it stood for good)
         if (!IsRider && _reverseLeft <= 0f && Time.time >= _reverseAgain && _guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 6f
-            && _circuit != null && ClearBehind() >= 1.5f && Mathf.Abs(LaneOffset()) > 0.5f)
+            && _circuit != null && ClearBehind() >= 1.5f && Mathf.Abs(LaneOffset() - LateralRight) > 0.5f)
         {
             _reverseLeft = 2.5f; _backFor = null; Reversals++;
             if (DebugTraffic) Debug.Log($"TrafficDebug: {name} backs up off something fixed at ({transform.position.x:F1},{transform.position.z:F1}), {LaneOffset():F2} m beside its lane, held for {Time.time - _guardSince:F0} s");
@@ -527,6 +529,12 @@ public class TrafficCar : MonoBehaviour
                 float side = Vector3.Dot(Flat(p - p0), Vector3.Cross(Vector3.up, f0));
                 if (Mathf.Abs(side) > 2.8f) want = side < 0f ? BlinkerState.Left : BlinkerState.Right;
             }
+        }
+        // (a lane change on a motorway: from 1.5 s before it until it is in the lane)
+        if (want == BlinkerState.None && (_laneWant != _laneDelta || Mathf.Abs(_laneDelta * _laneWidth - LateralRight) > 0.3f))
+        {
+            float to = (_laneWant != _laneDelta ? _laneWant : _laneDelta) * _laneWidth - LateralRight;
+            if (Mathf.Abs(to) > 0.3f) want = to < 0f ? BlinkerState.Left : BlinkerState.Right;
         }
         // (a few tenths of a second's hold, so a lamp does not flick off between two turns' readings)
         if (want == BlinkerState.None && _blinkers.State != BlinkerState.None && Time.time - _signalSince < 1f) return;
@@ -1050,6 +1058,7 @@ public class TrafficCar : MonoBehaviour
             if (o == null || o == this || o._circuit != _circuit || o._tracker == null) continue;
             if (Vector3.Dot(c.fwd, myFwd) < -0.3f) continue;   // (a route that comes back along the same street: oncoming, Conflict's)
             if (IsRider && o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 0.8f) continue;   // (riding beside it, or past it)
+            if (!IsRider && !o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 1.8f) continue;   // (in the lane beside it, overtaking)
             if (Flat2(c.pos - me) > (LookAhead + 10f) * (LookAhead + 10f)) continue;
             float os = o._tracker.ProgressDistance;
             float oS = os - Vector3.Dot(_circuit.GetRoutePoint(os).position - c.pos, c.fwd);
@@ -1209,7 +1218,8 @@ public class TrafficCar : MonoBehaviour
     /// beside clear, no one coming the other way near): Dutch cyclists rode in single file, each on the same line, and
     /// queued behind the slower ones.</summary>
     public bool RideLanes;
-    /// <summary>How far (m) to the right of its route's line the rider rides now (to the left of it, negative).</summary>
+    /// <summary>How far (m) to the right of its route's line the rider rides, or the car drives, now (to the left of it,
+    /// negative).</summary>
     public float LateralRight;
     float _baseLateral, _lateralTarget, _overtakeUntil, _nextOvertakeCheck; Transform _overtaking; int _middleSign = -1;
 
@@ -1221,10 +1231,11 @@ public class TrafficCar : MonoBehaviour
         _lateralTarget = LateralRight = _baseLateral;
     }
 
-    /// <summary>The rider's offset from its route's line at route distance s, in the world.</summary>
+    /// <summary>Its offset from its route's line at route distance s, in the world (a rider's place across the path, a car
+    /// in the lane beside its route's).</summary>
     Vector3 RideOffset(float s)
     {
-        if (!IsRider || Mathf.Abs(LateralRight) < 0.01f || _circuit == null) return Vector3.zero;
+        if (Mathf.Abs(LateralRight) < 0.01f || _circuit == null) return Vector3.zero;
         var d = _circuit.GetRoutePoint(s).direction; d.y = 0f;
         return d.sqrMagnitude < 1e-6f ? Vector3.zero : Vector3.Cross(Vector3.up, d.normalized) * LateralRight;
     }
@@ -1287,6 +1298,179 @@ public class TrafficCar : MonoBehaviour
     }
     /// <summary>-debugTraffic: overtakes begun by the map's cyclists.</summary>
     public static int Overtakes;
+
+    // ---- cars on a motorway or a dual carriageway: overtaking in the lane beside and keeping right
+    /// <summary>Lanes over from its route's lane (towards the overtaking side: the left where traffic keeps right) that the
+    /// car drives in now, wants to drive in after signalling, and where its lane change started.</summary>
+    int _laneDelta, _laneWant;
+    float _laneCheckAt, _laneMoveAt, _laneWidth = 3.5f, _laneSince, _dropBackTo = -1f; Transform _overtaken;
+    bool? _laneChanger;
+    /// <summary>-debugTraffic: lane changes to overtake, moves back to the driver's side, and moves back forced by the lane
+    /// beside ending or the route leaving the road.</summary>
+    public static int LaneChanges, LaneReturns, LaneReturnsForced;
+
+    /// <summary>
+    /// A car on a one-way road of two lanes and more with a limit of 70 km/h and over (a motorway, a dual carriageway)
+    /// overtakes: behind a vehicle driving steadily slower (it wants at least 7 km/h more; not one speeding up out of a
+    /// queue) closer than 3.5 s, it signals for 1.5 s and moves a lane over to the overtaking side, where that lane goes on
+    /// for 12 s at its speed (and at least 250 m) on the same road, there is a gap of at least 0.8 s ahead and of half a
+    /// second (more for a faster one coming) behind in it, and the vehicle ahead there is not as slow. It moves back to
+    /// its own lane once past the one it overtook (its length and 4 m), at least 5 s after moving out, where that has room
+    /// (HomeAheadClear; half a second behind); before the lane
+    /// beside ends or its route leaves the road (10 s at its speed, at least 120 m ahead) it moves back into a gap of 0.4 s,
+    /// dropping back behind the one beside it where there is none,
+    /// as drivers keep right on Dutch motorways and pass on the left. About 0.9 m/s across: 4 s for a lane.
+    /// </summary>
+    void UpdateMotorwayLane(float dt)
+    {
+        if (_laneChanger == null) _laneChanger = !IsRider && GetComponent<AutomatedDriving>() == null && RoadLanes.Any;
+        if (_laneChanger != true || _circuit == null || _tracker == null) return;
+        float s = _tracker.ProgressDistance;
+        int pass = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic ? 1 : -1;
+        if (Time.time >= _laneCheckAt)
+        {
+            _laneCheckAt = Time.time + 0.5f;
+            if (HomeLane(s, out var here)) _laneWidth = here.Width;
+            if (_laneDelta != 0)
+            {
+                bool ends = !LaneHolds(s, _laneDelta, Mathf.Max(120f, Speed * 10f));
+                _dropBackTo = -1f;
+                // (past the one it overtook, at least 5 s after moving out: not straight back in front of it)
+                bool past = _overtaken == null || !_overtaken.gameObject.activeInHierarchy
+                    || Vector3.Dot(Flat(_overtaken.position - transform.position), Flat(transform.forward).normalized) < -(VehicleLength + 4f);
+                float level = -1f;
+                if (ends ? LaneClear(s, 0, true, 0f, out level) : Time.time - _laneSince > 5f && past && LaneClear(s, 0, false) && HomeAheadClear(s))
+                {
+                    _laneDelta = _laneWant = 0; _overtaken = null;
+                    if (ends) LaneReturnsForced++; else LaneReturns++;
+                    if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} back to its lane{(ends ? " (the lane beside ends or its route leaves the road)" : "")} at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h");
+                }
+                // (its lane ends and no gap beside: it drops back behind the one there, not cutting in)
+                else if (ends && level >= 0f) _dropBackTo = Mathf.Max(0f, level - 2f);
+            }
+            else if (_laneWant != 0)
+            {
+                // (signalled: moves over now if there is still a gap)
+                if (Time.time >= _laneMoveAt)
+                {
+                    if (LaneHolds(s, _laneWant, Mathf.Max(200f, Speed * 10f)) && LaneClear(s, _laneWant, false))
+                    {
+                        _laneDelta = _laneWant; _laneSince = Time.time; LaneChanges++;
+                        if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} overtakes at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h, behind a vehicle at {LeaderGap:F0} m doing {_leaderSpeed * 3.6f:F0} km/h");
+                    }
+                    else _laneWant = 0;
+                }
+            }
+            else if (WantsToPass(s) && RoadSpeedLimits.At(transform.position) >= 70f && LaneHolds(s, pass, Mathf.Max(250f, Speed * 12f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f))
+            { _laneWant = pass; _laneMoveAt = Time.time + 1.5f; _overtaken = _blocker; }
+        }
+        if (_laneDelta != 0 && _dropBackTo >= 0f) Model.DesiredSpeed = Mathf.Min(Model.DesiredSpeed, _dropBackTo);
+        LateralRight = Mathf.MoveTowards(LateralRight, _laneDelta * _laneWidth, dt * 0.9f);
+    }
+
+    /// <summary>Moved to another place on its route (recycled): in its route's lane.</summary>
+    public void BackInLane() { if (IsRider) return; _laneDelta = _laneWant = 0; _dropBackTo = -1f; LateralRight = 0f; }
+
+    float _leaderSpeed;
+    /// <summary>Behind a slower vehicle (a car, a lorry: not a queue, nor a stop) closer than 3.5 s.</summary>
+    bool WantsToPass(float s)
+    {
+        if (Speed < 8f || _blocker == null || !_blocker.TryGetComponent<TrafficCar>(out var lead) || lead.IsRider) return false;
+        // (one driving steadily slower: not one speeding up out of a queue, which this one would pass and cut in front of)
+        if (lead.Acceleration > 0.3f || Speed < lead.Speed - 1f) return false;
+        return _leaderSpeed > 5f && _leaderSpeed < Model.DesiredSpeed - 2f && LeaderGap < Mathf.Max(30f, 3.5f * Speed);
+    }
+
+    /// <summary>The lane its route runs in at route distance s.</summary>
+    bool HomeLane(float s, out RoadLanes.Lane lane)
+    {
+        var rp = _circuit.GetRoutePoint(s);
+        return RoadLanes.At(rp.position, rp.direction, out lane);
+    }
+
+    /// <summary>Whether the lane <paramref name="delta"/> over from its route's runs beside it on the same road for the next
+    /// <paramref name="dist"/> m (and its route goes on that far).</summary>
+    bool LaneHolds(float s, int delta, float dist)
+    {
+        if (_endsRoute > 0 && _circuit.OpenLength - Mathf.Repeat(s, _circuit.Length) < dist + 10f) return false;
+        for (float d = 0f; d <= dist; d += 10f)
+        {
+            if (!HomeLane(s + d, out var l)) return false;
+            int k = l.Index + delta;
+            if (k < 0 || k >= l.Count) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Whether the lane <paramref name="delta"/> over from its route's has room for it: a gap ahead of at least
+    /// 0.8 s at its speed (and 2 s more for each m/s it is faster than the one there) and behind of at least half a second
+    /// at the speed of the one there (and 2.5 s for each m/s that one is faster); when it must move back, 0.4 s at the
+    /// speed of the one behind (1.5 s more for each m/s it is faster) and ahead, at least 5 m. With <paramref name="aheadFaster"/>: the one ahead there (within 150 m) must also go at least that fast.</summary>
+    bool LaneClear(float s, int delta, bool urgent, float aheadFaster = 0f) => LaneClear(s, delta, urgent, aheadFaster, out _);
+
+    /// <summary>LaneClear, and the speed of the vehicle that leaves no room (-1 when there is room).</summary>
+    bool LaneClear(float s, int delta, bool urgent, float aheadFaster, out float blockerSpeed)
+    {
+        RefreshCaches();
+        blockerSpeed = -1f;
+        var me = transform.position; var fwd = Flat(transform.forward).normalized;
+        float lat = delta * _laneWidth;
+        foreach (var c in _cars)
+        {
+            if (c.t == transform || Vector3.Dot(Flat(c.fwd).normalized, fwd) < 0.8f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
+            float along0 = Vector3.Dot(Flat(c.pos - me), fwd);
+            if (along0 < -120f || along0 > 150f) continue;
+            if (!AlongRoute(s, c.pos, along0, out float along, out float across) || Mathf.Abs(across - lat) > _laneWidth * 0.55f) continue;
+            float half = (VehicleLength + (c.tc != null ? (c.tc.IsRider ? 1.8f : c.tc.VehicleLength) : 4.5f)) / 2f;
+            float vc = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
+            if (along >= 0f)
+            {
+                float gap = along - half;
+                if (gap < (urgent ? Mathf.Max(5f, 0.4f * Speed) : Mathf.Max(8f, 0.8f * Speed + 2f * Mathf.Max(0f, Speed - vc)))) { blockerSpeed = vc; return false; }
+                if (aheadFaster > 0f && vc < aheadFaster) { blockerSpeed = vc; return false; }
+            }
+            else
+            {
+                float gap = -along - half;
+                if (gap < (urgent ? Mathf.Max(5f, 0.4f * vc + 1.5f * Mathf.Max(0f, vc - Speed)) : Mathf.Max(6f, 0.5f * vc + 2.5f * Mathf.Max(0f, vc - Speed)))) { blockerSpeed = vc; return false; }
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Whether its own lane ahead has room to move back into and drive on in: the next vehicle there 2 s ahead at
+    /// its speed, and for one slower than it wants, as far again as it would close in 10 s (not back in behind the next
+    /// slow lorry, to move out again a moment later); 1.2 s for one going about as fast as it wants (within 5 km/h).</summary>
+    bool HomeAheadClear(float s)
+    {
+        var me = transform.position; var fwd = Flat(transform.forward).normalized;
+        foreach (var c in _cars)
+        {
+            if (c.t == transform || Vector3.Dot(Flat(c.fwd).normalized, fwd) < 0.8f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
+            float along0 = Vector3.Dot(Flat(c.pos - me), fwd);
+            if (along0 < 0f || along0 > 150f) continue;
+            if (!AlongRoute(s, c.pos, along0, out float along, out float across) || Mathf.Abs(across) > _laneWidth * 0.55f || along < 0f) continue;
+            float gap = along - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f;
+            float vc = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
+            if (gap < (vc >= Model.DesiredSpeed - 1.4f ? 1.2f * Speed : 2f * Speed + 10f * (Model.DesiredSpeed - vc))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Where p is against its route: how far along it from route distance s, and how far to the right of its line.</summary>
+    bool AlongRoute(float s, Vector3 p, float along0, out float along, out float across)
+    {
+        float sc = s + along0;
+        for (int i = 0; i < 2; i++)
+        {
+            var rp0 = _circuit.GetRoutePoint(sc); var d0 = Flat(rp0.direction);
+            if (d0.sqrMagnitude < 1e-6f) { along = across = 0f; return false; }
+            sc += Vector3.Dot(Flat(p - rp0.position), d0.normalized);
+        }
+        var rp = _circuit.GetRoutePoint(sc); var d = Flat(rp.direction).normalized;
+        along = sc - s; across = Vector3.Dot(Flat(p - rp.position), Vector3.Cross(Vector3.up, d));
+        return Mathf.Abs(Vector3.Dot(Flat(p - rp.position), d)) < 3f;
+    }
     /// <summary>-debugTraffic: samples (every 0.25 s) of the moving cars, and of those more than 0.5 m and 1 m off their lane.</summary>
     public static int LaneSamples, LaneOff05, LaneOff10;
     /// <summary>Its smallest turning circle (as AICar.SteerPursuit steers it): about 4.7 m for a car, 8-9 m for a lorry or bus.</summary>
@@ -1364,7 +1548,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
