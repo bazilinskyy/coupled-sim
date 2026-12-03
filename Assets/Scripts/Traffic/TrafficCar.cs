@@ -1620,8 +1620,9 @@ public class TrafficCar : MonoBehaviour
     bool WantsToPass(float s)
     {
         if (Speed < 8f || _blocker == null || !_blocker.TryGetComponent<TrafficCar>(out var lead) || lead.IsRider) return false;
-        // (a lorry or a bus only past one at least 10 km/h slower than it wants: they keep right; and one driving steadily slower: not one speeding up out of a queue, which this one would pass and cut in front of)
+        // (one driving steadily slower: not one speeding up out of a queue, which this one would pass and cut in front of)
         if (lead.Acceleration > 0.3f || Speed < lead.Speed - 1f) return false;
+        // (a lorry or a bus only past one at least 10 km/h slower than it wants: they keep right)
         return _leaderSpeed > 5f && _leaderSpeed < Model.DesiredSpeed - (Heavy ? 2.8f : 2f) && LeaderGap < Mathf.Max(30f, 3.5f * Speed);
     }
 
