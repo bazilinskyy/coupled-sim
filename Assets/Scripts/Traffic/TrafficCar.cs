@@ -1451,14 +1451,24 @@ public class TrafficCar : MonoBehaviour
             float bendThem = Vector3.Angle(Flat(o._circuit.GetRoutePoint(os + Mathf.Max(0f, theirs - 40f)).direction), Flat(o._circuit.GetRoutePoint(os + theirs).direction));
             bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f
                 && (bendMe > bendThem + 2f || Mathf.Abs(bendMe - bendThem) <= 2f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank));
-            if (!yield) continue;
             float x = at - theirs, half = (VehicleLength + o.VehicleLength) / 2f;
             Leader l;
-            if (x > 0f) l = Leader.Vehicle(Mathf.Max(0.1f, x - half), o.Speed);   // (ahead of it: followed in)
+            if (!yield)
+            {
+                // (with right of way: one giving way that is nearer the join and can no longer stop short of it without
+                // braking over 3 m/s², is let in, followed from here: a car on a slip road held back 10 m before the
+                // join at 34 km/h, slid in 1 m ahead of the participant's at 90, and that one braked to 30)
+                float theirRoom = theirs - o.VehicleLength / 2f - 2f;
+                if (x <= 0f || o.Speed < 3f || o.Speed * o.Speed / (2f * Mathf.Max(0.5f, theirRoom)) <= 3f) continue;
+                l = Leader.Vehicle(Mathf.Max(0.1f, x - half), o.Speed);
+            }
+            else if (x > 0f) l = Leader.Vehicle(Mathf.Max(0.1f, x - half), o.Speed);   // (ahead of it: followed in)
             else
             {
                 float behind = -x - half;
                 if (o.Speed < 1f || behind >= Mathf.Max(4f, 0.6f * o.Speed + 2f * Mathf.Max(0f, o.Speed - Speed))) continue;   // (it goes first)
+                // (too near the join to stop short of it without braking over 3 m/s²: it goes on in, and the other lets it)
+                if (Speed > 3f && Speed * Speed / (2f * Mathf.Max(0.5f, at - hl - 2f)) > 3f) continue;
                 l = Leader.Stationary(Mathf.Max(0.1f, at - hl - 2f));   // (holds back short of the join)
             }
             float a = Model.Acceleration(Speed, l, Time.fixedDeltaTime);
