@@ -326,7 +326,7 @@ public class OsmMap : MonoBehaviour
         }
         if (Generator.TreeTransforms.Count > 0) root.gameObject.AddComponent<TreeSway>().Trees.AddRange(Generator.TreeTransforms);
         new GameObject("Map data © OpenStreetMap contributors (ODbL)").transform.SetParent(transform, false);
-        Debug.Log($"OsmMap: built {info} in {sw.ElapsedMilliseconds} ms: {Generator.Roads.Count} roads, {Generator.BuildingCount} buildings ({Generator.BuildingsOverRoads} over roads), {Generator.Crossings.Count / 2} crossings, {Generator.SignCount} traffic signs, {Generator.SignalJunctions} signalised junctions ({Generator.SignalHeads} signal heads with {Generator.TurnArrowHeads} turn arrows, {Generator.PedestrianSignalHeads} pedestrian lights), {Generator.LaneArrowCount} lane arrows, {Generator.CycleLaneCount} cycle lanes, {Generator.BusLaneCount} bus lanes, {Generator.PropCount} street props, {Generator.ParkedCarCount} parked cars, {Generator.ParkedBicycleCount} parked bicycles, {Generator.PatchCount} road patches, {Generator.ManholeCount} manhole covers, {Generator.PuddleCount} puddles{(Generator.Aerial != null ? ", aerial photo (" + Generator.Aerial.Credit + ")" : "")}{(Generator.RealDataCredits.Count > 0 ? "; real data: " + string.Join("; ", Generator.RealDataCredits) : "")}");
+        Debug.Log($"OsmMap: built {info} in {sw.ElapsedMilliseconds} ms: {Generator.Roads.Count} roads ({Generator.PlacementShifted} moved by OSM's placement), {Generator.BuildingCount} buildings ({Generator.BuildingsOverRoads} over roads), {Generator.Crossings.Count / 2} crossings, {Generator.SignCount} traffic signs, {Generator.SignalJunctions} signalised junctions ({Generator.SignalHeads} signal heads with {Generator.TurnArrowHeads} turn arrows, {Generator.PedestrianSignalHeads} pedestrian lights), {Generator.LaneArrowCount} lane arrows, {Generator.CycleLaneCount} cycle lanes, {Generator.BusLaneCount} bus lanes, {Generator.PropCount} street props, {Generator.ParkedCarCount} parked cars, {Generator.ParkedBicycleCount} parked bicycles, {Generator.PatchCount} road patches, {Generator.ManholeCount} manhole covers, {Generator.PuddleCount} puddles{(Generator.Aerial != null ? ", aerial photo (" + Generator.Aerial.Credit + ")" : "")}{(Generator.RealDataCredits.Count > 0 ? "; real data: " + string.Join("; ", Generator.RealDataCredits) : "")}");
         // the road network for analysis, once per map (ExperimentLogs/RoadNetwork-{map}.geojson)
         try
         {
@@ -402,7 +402,7 @@ public class OsmMap : MonoBehaviour
         for (int k = 0; k < roads.Count; k++)
         {
             var road = roads[(index + k) % roads.Count];
-            float offset = kind == SpawnKind.RoadEdge ? road.Width / 2 - 0.8f : (road.OneWay ? CoupledSim.Maps.MapRoutes.OneWayLane(road.Width, road.Lanes) : road.Width / 4);
+            float offset = kind == SpawnKind.RoadEdge ? road.Width / 2 - 0.8f : (road.OneWay ? CoupledSim.Maps.MapRoutes.OneWayLane(road.Width, road.Lanes) + side * road.Shift : road.Width / 4);
             foreach (var d in atStart ? AlongFrom(Length(road.Line), NearestAlong(road.Line, focus), 5f) : Along(Length(road.Line), 5f))
             {
                 PointAt(road.Line, d, out var centre, out var forward);
@@ -424,7 +424,7 @@ public class OsmMap : MonoBehaviour
         {
             var road = roads[index % roads.Count];
             PointAt(road.Line, Length(road.Line) / 2, out var centre, out var forward);
-            float offset = kind == SpawnKind.RoadEdge ? road.Width / 2 - 0.8f : (road.OneWay ? CoupledSim.Maps.MapRoutes.OneWayLane(road.Width, road.Lanes) : road.Width / 4);
+            float offset = kind == SpawnKind.RoadEdge ? road.Width / 2 - 0.8f : (road.OneWay ? CoupledSim.Maps.MapRoutes.OneWayLane(road.Width, road.Lanes) + side * road.Shift : road.Width / 4);
             position = centre + Vector3.Cross(Vector3.up, forward).normalized * side * offset + Vector3.up * 0.05f;
             rotation = Quaternion.LookRotation(forward, Vector3.up);
         }

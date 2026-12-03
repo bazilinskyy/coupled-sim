@@ -18,7 +18,18 @@ public partial class OsmMapGenerator
 {
     public sealed class Road
     {
+        /// <summary>The mapped line (along the traffic on a one-way road): its ends are where roads join.</summary>
         public List<Vector3> Line;
+        /// <summary>The carriageway's middle, m to the right of <see cref="Line"/> (OSM's placement on a one-way road).</summary>
+        public float Shift;
+        /// <summary>The carriageway's middle line: <see cref="Line"/> moved by <see cref="Shift"/>.</summary>
+        public List<Vector3> Middle()
+        {
+            if (Shift == 0f || Line.Count < 2) return Line;
+            var l = new List<V2>(); var r = new List<V2>();
+            Geometry2D.Strip(Line.Select(p => new V2(p.x, p.z)).ToList(), 0f, Shift, l, r);
+            return r.Select((q, i) => new Vector3(q.X, Line[i].y, q.Y)).ToList();
+        }
         public float Width;
         public string Type;
         public bool OneWay;
@@ -953,6 +964,25 @@ public partial class OsmMapGenerator
     {
         if (string.IsNullOrEmpty(s)) return fallback;
         return float.TryParse(s.Replace("m", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+    }
+
+    public int PlacementShifted;
+
+    /// <summary>
+    /// Where a one-way road's carriageway lies from its mapped line by OSM's placement (m, to the right along the way):
+    /// right_of:N, the line along the right edge of lane N (from the left), left_of:N its left edge, middle_of:N its
+    /// middle; 0 without it, on a road both ways, or on a transition. On the A270 the carriageway of three lanes, where a
+    /// slip road's lane is added, is mapped along the edge of its first lane, as the two lanes before it are: drawn
+    /// about the line, its lanes and the cars in them jumped 1.75 m to the left there.
+    /// </summary>
+    static float PlacementShift(OsmWay w)
+    {
+        var pl = w.Tag("placement");
+        if (pl == null || OneWayDir(w) <= 0 || !int.TryParse(w.Tag("lanes"), out var n) || n < 1) return 0f;
+        int c = pl.IndexOf(':');
+        if (c < 0 || !int.TryParse(pl.Substring(c + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var k) || k < 1 || k > n) return 0f;
+        float at = pl.StartsWith("left_of") ? k - 1 : pl.StartsWith("middle_of") ? k - 0.5f : pl.StartsWith("right_of") ? k : -1f;
+        return at < 0f ? 0f : (n / 2f - at) * RoadWidth(w) / n;
     }
 
     static float RoadWidth(OsmWay w)
@@ -1926,6 +1956,11 @@ public partial class OsmMapGenerator
             if (hw == null || w.Tag("area") == "yes" || Layer(w) < 0 || w.Tag("tunnel") == "yes") continue;
             var line = Line(w);
             if (line.Count < 2 || !line.Any(Inside)) continue;
+            // (drawn where OSM's placement puts the carriageway; the route network keeps the mapped line, whose ends are
+            // the junctions, and the shift)
+            var mapped = line;
+            float shift = PlacementShift(w);
+            if (shift != 0f) { var l = new List<V2>(); var r = new List<V2>(); Geometry2D.Strip(mapped, 0f, shift, l, r); line = r; PlacementShifted++; }
             float lift = Math.Max(0, Layer(w)) * 0.02f;
             var bridgeTag = w.Tag("bridge");
             bool onBridge = bridgeTag != null && bridgeTag != "no";
@@ -1973,13 +2008,13 @@ public partial class OsmMapGenerator
                 var access = w.Tag("motor_vehicle") ?? w.Tag("vehicle") ?? w.Tag("access");
                 // oneway=-1: the line runs the way the traffic goes (its parking sides swap with it)
                 int owDir = OneWayDir(w);
-                var roadLine = line.Select(p => P(p, 0.02f + lift)).ToList();
+                var roadLine = mapped.Select(p => P(p, 0.02f + lift)).ToList();
                 if (owDir < 0) roadLine.Reverse();
                 bool parkL = StreetParking(w, -1), parkR = StreetParking(w, 1);
                 BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
-                Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi,
+                Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi, Shift = shift,
                     SpeedLimitKmh = limit > 0f ? limit : RoadSpeedLimits.Default(hw), Lanes = int.TryParse(w.Tag("lanes"), out var nLanes) ? nLanes : 0,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
                     BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,

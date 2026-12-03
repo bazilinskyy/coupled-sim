@@ -32,6 +32,20 @@ public static class MapRoutes
         /// <summary>A bus lane along the left / right kerb (as seen along the line): the routes keep out of it (in São Paulo
         /// the participant's car on the autopilot drove in the lane marked BUS).</summary>
         public bool BusLeft, BusRight;
+        /// <summary>Where the carriageway's middle lies (m, to the right along the line) from the mapped line: OSM's
+        /// placement (a motorway of three lanes mapped along the edge of its first, as the two-lane piece before it).</summary>
+        public float Shift;
+    }
+
+    /// <summary>
+    /// The lanes' middles of a one-way road of two lanes and more (m to the right of its line, along it), from left to right.
+    /// </summary>
+    public static float[] LaneMiddles(float width, int lanes, float shift)
+    {
+        var m = new float[Math.Max(1, lanes)];
+        float w = width / m.Length;
+        for (int k = 0; k < m.Length; k++) m[k] = shift + (k - (m.Length - 1) / 2f) * w;
+        return m;
     }
 
     struct Edge { public int To, Road; }
@@ -345,7 +359,29 @@ public static class MapRoutes
                     off = free >= 1.9f ? Clamp(Math.Min(free / 2f + 0.2f, free - 1.0f), 0.95f, 3.5f) : 0.95f;
                 }
             }
-            var q = p + right * side * off * miter;
+            // one way: from the carriageway's middle (OSM's placement); in two lanes and more, the lane that goes on from
+            // the one it came along (straight on where a slip road joins a motorway, onto the lane added for it: all in
+            // the right-hand lane, the motorway's cars and the slip road's met where they joined, gave way to each other
+            // and stood, queueing back along the A270), else the one on the driver's side
+            float lat = side * off;
+            if (road.OneWay)
+            {
+                lat += road.Shift;
+                // (not after a turn of over 40°: from a crossing street, the lane on the driver's side)
+                if (road.Lanes >= 2 && !(road.ParkLeft || road.ParkRight || road.BusLeft || road.BusRight) && lane.Count > 0 && Vector3.Dot(din, dout) > 0.77f)
+                {
+                    // (where it came from, square to this road: from the last point, or where a road joins, from 30 m back
+                    // along the lane, as a slip road meeting the motorway's line at a node comes from well to its side)
+                    var across = Vector3.Cross(Vector3.UnitY, dout);
+                    var back = lane[lane.Count - 1];
+                    if (i > 0 && i - 1 < rs.Count && rs[i - 1] != rs[Math.Min(i, rs.Count - 1)])
+                        for (int k = lane.Count - 1; k >= 0 && Vector3.DistanceSquared(Flat(lane[k] - p), Vector3.Zero) < 30f * 30f; k--) back = lane[k];
+                    float came = Vector3.Dot(Flat(back - p), across), best = float.MaxValue;
+                    foreach (var m in LaneMiddles(road.Width, road.Lanes, road.Shift))
+                        if (Math.Abs(m - came) < best) { best = Math.Abs(m - came); lat = m; }
+                }
+            }
+            var q = p + right * lat * miter;
             if (lane.Count > 0)
             {
                 // fill long segments, so the route follows the road and not a spline between far points

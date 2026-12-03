@@ -130,6 +130,35 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void SlipRoadTrafficTakesTheAddedLane()
+        {
+            // a motorway's carriageway of two lanes, then three: the third added on the right for a slip road joining at
+            // the node between them; the three-lane piece mapped along the right edge of its first lane (placement=
+            // right_of:1: its middle 1.75 m right of its line), as the two lanes before it are
+            static MapRoutes.RoadLine Way(Vector3 a, Vector3 b, float width, int lanes, float shift = 0f)
+            {
+                var l = new List<Vector3>();
+                for (int i = 0; i <= 10; i++) l.Add(Vector3.Lerp(a, b, i / 10f));
+                return new MapRoutes.RoadLine { Line = l, Width = width, Lanes = lanes, OneWay = true, Shift = shift, SpeedKmh = 100f };
+            }
+            var roads = new[]
+            {
+                Way(new Vector3(-300, 0, 0), Vector3.Zero, 7f, 2),
+                Way(new Vector3(-300, 0, -60), Vector3.Zero, 3.5f, 1),
+                Way(Vector3.Zero, new Vector3(300, 0, 0), 10.5f, 3, 1.75f),
+            };
+            var routes = MapRoutes.Build(roads, 300f, false);
+            Assert.AreEqual(2, routes.Count, "along the motorway and from the slip road");
+            float At(List<Vector3> r, float x) { var best = r[0]; foreach (var q in r) if (Math.Abs(q.X - x) < Math.Abs(best.X - x)) best = q; return best.Z; }
+            var main = routes.Find(r => Math.Abs(r[0].Z) < 5f); var slip = routes.Find(r => r[0].Z < -40f);
+            Assert.IsNotNull(main); Assert.IsNotNull(slip);
+            Assert.AreEqual(-1.75f, At(main, -150f), 0.2f, "the right-hand lane of two");
+            Assert.AreEqual(-1.75f, At(main, 150f), 0.2f, "on in the same lane, the middle one of three");
+            Assert.AreEqual(-5.25f, At(slip, 150f), 0.2f, "the slip road's traffic in the lane added for it");
+            CollectionAssert.AreEqual(new[] { -1.75f, 1.75f, 5.25f }, MapRoutes.LaneMiddles(10.5f, 3, 1.75f));
+        }
+
+        [Test]
         public void SmoothingKeepsStraightLanesAndEnds()
         {
             var line = new List<Vector3>();
