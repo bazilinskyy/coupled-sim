@@ -383,7 +383,17 @@ public class TrafficCar : MonoBehaviour
         if (Speed > 0.3f) _stoppedSince = 0f; else if (_stoppedSince == 0f) _stoppedSince = Time.time;
         Acceleration = Model.Acceleration(Speed, leader, dt);
         // (merging: a gap in the lane it merges into, or giving way to the one merging into its lane)
-        if (!IsRider && Time.time >= _nextMerge) { _nextMerge = Time.time + 0.25f; _merge = MergeLeader(out _mergeWhat, out _mergeWith); }
+        if (!IsRider && Time.time >= _nextMerge)
+        {
+            _nextMerge = Time.time + 0.25f;
+            var m = MergeLeader(out var mergeWhat, out var mergeWith);
+            if (mergeWith != null && mergeWith != _mergeWith)
+            {
+                MergeYields++;
+                if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: merge: {name} at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h: {mergeWhat}");
+            }
+            _merge = m; _mergeWhat = mergeWhat; _mergeWith = mergeWith;
+        }
         else if (_merge.Present) _merge.Gap = Mathf.Max(0.1f, _merge.Gap - (Speed - _merge.Speed) * dt);   // (closing in between the checks)
         if (_merge.Present && _mergeWith != null)
         {
@@ -1477,11 +1487,6 @@ public class TrafficCar : MonoBehaviour
             }
             float a = Model.Acceleration(Speed, l, Time.fixedDeltaTime);
             if (a < bestA) { bestA = a; best = l; whom = c.t; what = $"merging behind {c.name} ({at:F0} m to where the lanes join, it {theirs:F0} m)"; }
-        }
-        if (whom != null && whom != _mergeWith)
-        {
-            MergeYields++;
-            if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: merge: {name} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h: {what}");
         }
         return best;
     }
