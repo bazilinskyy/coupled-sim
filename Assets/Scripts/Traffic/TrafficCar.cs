@@ -428,7 +428,7 @@ public class TrafficCar : MonoBehaviour
                     _guardHeldByFixed = guardWhom == null && guardWhat != null && !guardWhat.StartsWith("a pedestrian");
                     if (_guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 3f) _squeezeUntil = Time.time + 4f;
                     LeaderDescription = $"{LeaderDescription} [stopping {free:F1} m short of {guardWhat}]";
-                    if (DebugTraffic && _guardLogged.Add(name + "|" + guardWhat) && _guardLogged.Count <= 40)
+                    if (DebugTraffic && _guardLogged.Add(name + "|" + guardWhat) && (_guardLogged.Count <= 40 || GetComponent<AutomatedDriving>() != null))
                         Debug.Log($"TrafficDebug: guard: {name} at {Speed * 3.6f:F0} km/h kept {free:F1} m short of {guardWhat} at ({transform.position.x:F1},{transform.position.z:F1}); its rules: {LeaderDescription}");
                 }
             }
@@ -1360,7 +1360,7 @@ public class TrafficCar : MonoBehaviour
     /// <summary>Lanes over from its route's lane (towards the overtaking side: the left where traffic keeps right) that the
     /// car drives in now, wants to drive in after signalling, and where its lane change started.</summary>
     int _laneDelta, _laneWant;
-    float _laneCheckAt, _laneMoveAt, _laneWidth = 3.5f, _laneSince; Transform _overtaken;
+    float _laneCheckAt, _laneMoveAt, _laneWidth = 3.5f, _laneSince, _dropBackTo = -1f; Transform _overtaken;
     bool? _laneChanger;
     /// <summary>-debugTraffic: lane changes to overtake, moves back to the driver's side, and moves back forced by the lane
     /// beside ending or the route leaving the road.</summary>
@@ -1374,7 +1374,8 @@ public class TrafficCar : MonoBehaviour
     /// second (more for a faster one coming) behind in it, and the vehicle ahead there is not as slow. It moves back to
     /// its own lane once past the one it overtook (its length and 4 m), at least 5 s after moving out, where that has room
     /// (HomeAheadClear; half a second behind); before the lane
-    /// beside ends or its route leaves the road (6 s at its speed, at least 80 m ahead) it moves back into a gap of 3 m,
+    /// beside ends or its route leaves the road (10 s at its speed, at least 120 m ahead) it moves back into a gap of 0.4 s,
+    /// dropping back behind the one beside it where there is none,
     /// as drivers keep right on Dutch motorways and pass on the left. About 0.9 m/s across: 4 s for a lane.
     /// </summary>
     void UpdateMotorwayLane(float dt)
@@ -1389,16 +1390,20 @@ public class TrafficCar : MonoBehaviour
             if (HomeLane(s, out var here)) _laneWidth = here.Width;
             if (_laneDelta != 0)
             {
-                bool ends = !LaneHolds(s, _laneDelta, Mathf.Max(80f, Speed * 6f));
+                bool ends = !LaneHolds(s, _laneDelta, Mathf.Max(120f, Speed * 10f));
+                _dropBackTo = -1f;
                 // (past the one it overtook, at least 5 s after moving out: not straight back in front of it)
                 bool past = _overtaken == null || !_overtaken.gameObject.activeInHierarchy
                     || Vector3.Dot(Flat(_overtaken.position - transform.position), Flat(transform.forward).normalized) < -(VehicleLength + 4f);
-                if (ends ? LaneClear(s, 0, true) : Time.time - _laneSince > 5f && past && LaneClear(s, 0, false) && HomeAheadClear(s))
+                float level = -1f;
+                if (ends ? LaneClear(s, 0, true, 0f, out level) : Time.time - _laneSince > 5f && past && LaneClear(s, 0, false) && HomeAheadClear(s))
                 {
                     _laneDelta = _laneWant = 0; _overtaken = null;
                     if (ends) LaneReturnsForced++; else LaneReturns++;
                     if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} back to its lane{(ends ? " (the lane beside ends or its route leaves the road)" : "")} at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h");
                 }
+                // (its lane ends and no gap beside: it drops back behind the one there, not cutting in)
+                else if (ends && level >= 0f) _dropBackTo = Mathf.Max(0f, level - 2f);
             }
             else if (_laneWant != 0)
             {
@@ -1416,6 +1421,7 @@ public class TrafficCar : MonoBehaviour
             else if (WantsToPass(s) && RoadSpeedLimits.At(transform.position) >= 70f && LaneHolds(s, pass, Mathf.Max(250f, Speed * 12f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f))
             { _laneWant = pass; _laneMoveAt = Time.time + 1.5f; _overtaken = _blocker; }
         }
+        if (_laneDelta != 0 && _dropBackTo >= 0f) Model.DesiredSpeed = Mathf.Min(Model.DesiredSpeed, _dropBackTo);
     }
 
     float _nextMerge; Leader _merge = Leader.None; string _mergeWhat; Transform _mergeWith;
@@ -1426,7 +1432,8 @@ public class TrafficCar : MonoBehaviour
     /// <summary>
     /// Merging on a fast road (70 km/h and over where the lanes join: a slip road onto a motorway, a lane that ends):
     /// with a vehicle in another lane whose way joins this one's within 5 s at its speed (at least 60 m), the one coming
-    /// from the slower road gives way (on the same road, the one that gets there later; the one placed later on a tie).
+    /// from the slower road gives way (on the same road, the one whose lane bends into the other's; else the one that gets
+    /// there later, the one placed later on a tie). Vehicles changing lanes are left to their own gaps (LaneClear).
     /// Giving way, it follows the other into the lane as though it were ahead already (by how far each has to go to where
     /// the lanes join); with the other behind, it goes first only with a gap of 0.6 s at the other's speed (2 s more for
     /// each m/s the other is faster), else it holds back short of where the lanes join until the other has gone by. A
@@ -1437,6 +1444,8 @@ public class TrafficCar : MonoBehaviour
     {
         what = null; whom = null;
         if (_circuit == null || _tracker == null) return Leader.None;
+        // (changing lanes, or in the lane beside its route's: the lane change's own gaps, LaneClear)
+        if (_laneDelta != 0 || _laneWant != 0 || Mathf.Abs(LateralRight) > 0.3f) return Leader.None;
         RefreshCaches();
         float start = _tracker.ProgressDistance;
         var me = transform.position; var fwd = Flat(transform.forward).normalized;
@@ -1449,6 +1458,7 @@ public class TrafficCar : MonoBehaviour
         {
             var o = c.tc;
             if (c.t == transform || o == null || o.IsRider || o._circuit == null || o._tracker == null || o._circuit == _circuit) continue;
+            if (o._laneDelta != 0 || Mathf.Abs(o.LateralRight) > 0.3f) continue;   // (one changing lanes: its own gaps)
             if (Vector3.Dot(Flat(c.fwd).normalized, fwd) < 0.5f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
             var rel = Flat(c.pos - me);
             float along0 = Vector3.Dot(rel, fwd);
@@ -1471,10 +1481,14 @@ public class TrafficCar : MonoBehaviour
             if (at < 0f || at < hl + 1f || theirs < o.VehicleLength / 2f + 1f) continue;
             var joint = _circuit.GetRoutePoint(start + at).position;
             if (RoadSpeedLimits.At(joint) < 70f) continue;
-            // who gives way: the one from the slower road; on the same road, the one there later
+            // who gives way: the one from the slower road; on the same road, the one whose lane turns into the other's (its
+            // way bends more over the 40 m before the join: a lane that ends, a slip road's), else the one there later
             float mineLimit = RoadSpeedLimits.At(me), theirLimit = RoadSpeedLimits.At(c.pos);
             float tMe = at / Mathf.Max(Speed, 1f), tThem = theirs / Mathf.Max(o.Speed, 1f);
-            bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank);
+            float bendMe = Vector3.Angle(Flat(_circuit.GetRoutePoint(start + Mathf.Max(0f, at - 40f)).direction), Flat(_circuit.GetRoutePoint(start + at).direction));
+            float bendThem = Vector3.Angle(Flat(o._circuit.GetRoutePoint(os + Mathf.Max(0f, theirs - 40f)).direction), Flat(o._circuit.GetRoutePoint(os + theirs).direction));
+            bool yield = mineLimit < theirLimit - 5f || Mathf.Abs(mineLimit - theirLimit) <= 5f
+                && (bendMe > bendThem + 2f || Mathf.Abs(bendMe - bendThem) <= 2f && (tMe > tThem + 0.3f || Mathf.Abs(tMe - tThem) <= 0.3f && _rank > o._rank));
             if (!yield) continue;
             float x = at - theirs, half = (VehicleLength + o.VehicleLength) / 2f;
             Leader l;
@@ -1618,7 +1632,7 @@ public class TrafficCar : MonoBehaviour
     }
 
     /// <summary>Moved to another place on its route (recycled): in its route's lane.</summary>
-    public void BackInLane() { if (IsRider) return; _laneDelta = _laneWant = 0; _edge = _pass = 0f; _passing = null; LateralRight = 0f; }
+    public void BackInLane() { if (IsRider) return; _laneDelta = _laneWant = 0; _dropBackTo = -1f; _edge = _pass = 0f; _passing = null; LateralRight = 0f; }
 
     float _leaderSpeed;
     /// <summary>Behind a slower vehicle (a car, a lorry: not a queue, nor a stop) closer than 3.5 s.</summary>
@@ -1654,11 +1668,15 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>Whether the lane <paramref name="delta"/> over from its route's has room for it: a gap ahead of at least
     /// 0.8 s at its speed (and 2 s more for each m/s it is faster than the one there) and behind of at least half a second
-    /// at the speed of the one there (and 2.5 s for each m/s that one is faster); a gap of 3 m either way when it must
-    /// move back. With <paramref name="aheadFaster"/>: the one ahead there (within 150 m) must also go at least that fast.</summary>
-    bool LaneClear(float s, int delta, bool urgent, float aheadFaster = 0f)
+    /// at the speed of the one there (and 2.5 s for each m/s that one is faster); when it must move back, 0.4 s at the
+    /// speed of the one behind (1.5 s more for each m/s it is faster) and ahead, at least 5 m. With <paramref name="aheadFaster"/>: the one ahead there (within 150 m) must also go at least that fast.</summary>
+    bool LaneClear(float s, int delta, bool urgent, float aheadFaster = 0f) => LaneClear(s, delta, urgent, aheadFaster, out _);
+
+    /// <summary>LaneClear, and the speed of the vehicle that leaves no room (-1 when there is room).</summary>
+    bool LaneClear(float s, int delta, bool urgent, float aheadFaster, out float blockerSpeed)
     {
         RefreshCaches();
+        blockerSpeed = -1f;
         var me = transform.position; var fwd = Flat(transform.forward).normalized;
         float lat = delta * _laneWidth;
         foreach (var c in _cars)
@@ -1672,13 +1690,13 @@ public class TrafficCar : MonoBehaviour
             if (along >= 0f)
             {
                 float gap = along - half;
-                if (gap < (urgent ? 3f : Mathf.Max(8f, 0.8f * Speed + 2f * Mathf.Max(0f, Speed - vc)))) return false;
-                if (aheadFaster > 0f && vc < aheadFaster) return false;
+                if (gap < (urgent ? Mathf.Max(5f, 0.4f * Speed) : Mathf.Max(8f, 0.8f * Speed + 2f * Mathf.Max(0f, Speed - vc)))) { blockerSpeed = vc; return false; }
+                if (aheadFaster > 0f && vc < aheadFaster) { blockerSpeed = vc; return false; }
             }
             else
             {
                 float gap = -along - half;
-                if (gap < (urgent ? 3f + 1.5f * Mathf.Max(0f, vc - Speed) : Mathf.Max(6f, 0.5f * vc + 2.5f * Mathf.Max(0f, vc - Speed)))) return false;
+                if (gap < (urgent ? Mathf.Max(5f, 0.4f * vc + 1.5f * Mathf.Max(0f, vc - Speed)) : Mathf.Max(6f, 0.5f * vc + 2.5f * Mathf.Max(0f, vc - Speed)))) { blockerSpeed = vc; return false; }
             }
         }
         return true;
