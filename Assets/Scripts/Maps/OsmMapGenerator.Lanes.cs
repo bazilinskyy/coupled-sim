@@ -102,9 +102,52 @@ public partial class OsmMapGenerator
         }
     }
 
-    /// <summary>The markings of one piece of a road between junctions (<paramref name="yellow"/>: the yellow lines, where the country has them).</summary>
-    void LaneMarkings(OsmWay w, List<V2> piece, float width, float y, MeshBuilder marks, MeshBuilder redLanes, bool endsAtJunction, bool startsAtJunction, MeshBuilder yellow = null)
+    /// <summary>The national topography's ground polygons by 10 m cell (kind, ring, bounds); null: none.</summary>
+    Dictionary<(int, int), List<(string kind, List<Vector2> ring, Vector2 min, Vector2 max)>> _topoCells;
+    public int MarkingPointsMovedIn, MarkingPointsDropped;
+
+    /// <summary>The kind of the topography's ground polygon at a point ("road", "grass", "footway", ...), or null.</summary>
+    string TopoKindAt(V2 q)
     {
+        if (_topoCells == null || !_topoCells.TryGetValue((Mathf.FloorToInt(q.X / 10f), Mathf.FloorToInt(q.Y / 10f)), out var l)) return null;
+        foreach (var (kind, ring, mn, mx) in l)
+        {
+            if (q.X < mn.x || q.Y < mn.y || q.X > mx.x || q.Y > mx.y) continue;
+            bool inside = false;
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+                if ((ring[i].y > q.Y) != (ring[j].y > q.Y) && q.X < (ring[j].x - ring[i].x) * (q.Y - ring[i].y) / (ring[j].y - ring[i].y) + ring[i].x) inside = !inside;
+            if (inside) return kind;
+        }
+        return null;
+    }
+
+    /// <summary>Whether paint may lie at a point: not on the topography's grass, pavements or gravel (a carriageway, cycle
+    /// path, parking bay, or where it draws nothing).</summary>
+    bool PaintableAt(V2 q)
+    {
+        var k = TopoKindAt(q);
+        return !(k == "grass" || k == "footway" || k == "footway_asphalt" || k == "gravel");
+    }
+
+    /// <summary>A line with a point at least every <paramref name="step"/> m.</summary>
+    static List<V2> Densified(IList<V2> line, float step)
+    {
+        var o = new List<V2> { line[0] };
+        for (int i = 1; i < line.Count; i++)
+        {
+            float d = V2.Distance(line[i - 1], line[i]);
+            int n = Math.Max(1, Mathf.CeilToInt(d / step));
+            for (int k = 1; k <= n; k++) o.Add(V2.Lerp(line[i - 1], line[i], k / (float)n));
+        }
+        return o;
+    }
+
+    /// <summary>The markings of one piece of a road between junctions (<paramref name="yellow"/>: the yellow lines, where the country has them;
+    /// <paramref name="onGround"/>: on the ground, where a map with the national topography draws the carriageway at its own
+    /// outline: there the edge lines keep to it, and no paint lies on its grass or pavements).</summary>
+    void LaneMarkings(OsmWay w, List<V2> piece, float width, float y, MeshBuilder marks, MeshBuilder redLanes, bool endsAtJunction, bool startsAtJunction, MeshBuilder yellow = null, bool onGround = false)
+    {
+        bool topo = onGround && TopographyGround && _topoCells != null;
         bool lht = _map.LeftHandTraffic;
         bool yellowCentre = YellowCentreLine(_map.Country, out bool yellowEdge) && yellow != null;
         LaneCounts(w, width, out int fwd, out int bwd);
@@ -114,18 +157,60 @@ public partial class OsmMapGenerator
         bool redCountry = _map.Country == "Netherlands" || _map.Country == "Belgium";
         const float edge = 0.25f, line = 0.12f, cycleW = 1.5f;
         var l2 = new List<V2>(); var r2 = new List<V2>();
-        void Solid(float offset, float wdt = line, MeshBuilder into = null) { Geometry2D.Strip(piece, wdt, offset, l2, r2); (into ?? marks).Strip(l2, r2, y); }
+        // (on the topography: the line in runs over paintable ground, a point every 2 m)
+        void Runs(List<V2> along, float wdt, MeshBuilder into)
+        {
+            var run = new List<V2>();
+            void Flush() { if (run.Count >= 2) { Geometry2D.Strip(run, wdt, 0f, l2, r2); into.Strip(l2, r2, y); } run.Clear(); }
+            foreach (var q in Densified(along, 2f)) { if (PaintableAt(q)) run.Add(q); else { MarkingPointsDropped++; Flush(); } }
+            Flush();
+        }
+        void Solid(float offset, float wdt = line, MeshBuilder into = null)
+        {
+            if (topo) { var c = new List<V2>(); var d = new List<V2>(); Geometry2D.Strip(piece, 0f, offset, c, d); Runs(d, wdt, into ?? marks); return; }
+            Geometry2D.Strip(piece, wdt, offset, l2, r2); (into ?? marks).Strip(l2, r2, y);
+        }
         void Dashed(float offset, float dash = 3f, float gap = 6f, MeshBuilder into = null)
         {
             var c = new List<V2>(); var d = new List<V2>();
             Geometry2D.Strip(piece, 0f, offset, c, d);
-            Dashes(c, into ?? marks, line, dash, gap, y);
+            Dashes(d, into ?? marks, line, dash, gap, y, topo ? PaintableAt : (Func<V2, bool>)null);
+        }
+        // an edge line: on the topography at the carriageway's own edge where OpenStreetMap's width reaches past it onto
+        // the verge (up to 2.5 m in, smoothed along), else left out (the A270's slip roads: an edge line across the grass)
+        void Edge(float offset, MeshBuilder into)
+        {
+            if (!topo) { Solid(offset, line, into); return; }
+            var dense = Densified(piece, 2f);
+            var c = new List<V2>(); var d = new List<V2>();
+            Geometry2D.Strip(dense, 0f, 1f, c, d);
+            float sign = Math.Sign(offset);
+            var offs = new float?[dense.Count];
+            for (int i = 0; i < dense.Count; i++)
+            {
+                var n = d[i] - dense[i];
+                for (float o = offset; Math.Abs(offset - o) <= 2.5f && o * sign > 0.5f; o -= sign * 0.2f)
+                    if (PaintableAt(dense[i] + n * o)) { offs[i] = o == offset ? o : o - sign * 0.1f; break; }
+            }
+            var run = new List<V2>();
+            void Flush() { if (run.Count >= 2) { Geometry2D.Strip(run, line, 0f, l2, r2); (into ?? marks).Strip(l2, r2, y); } run.Clear(); }
+            for (int i = 0; i < dense.Count; i++)
+            {
+                if (offs[i] == null) { MarkingPointsDropped++; Flush(); continue; }
+                // (the inner of its neighbours' offsets: a narrowing reads as a taper, not a step)
+                float o = offs[i].Value;
+                for (int k = Math.Max(0, i - 2); k <= Math.Min(dense.Count - 1, i + 2); k++)
+                    if (offs[k] is float ok && ok * sign < o * sign) o = (o + ok) / 2f;
+                if (o != offset) MarkingPointsMovedIn++;
+                run.Add(dense[i] + (d[i] - dense[i]) * o);
+            }
+            Flush();
         }
         // the road's edges, inside its cycle lanes (in the Americas the left edge of a one-way road is yellow: the
         // edge on the left of its traffic, at the negative side when it runs along the way)
         float rightEdge = width / 2 - edge, leftEdge = -width / 2 + edge;
-        Solid(leftEdge, line, yellowEdge && yellowCentre && oneWay > 0 ? yellow : null);
-        Solid(rightEdge, line, yellowEdge && yellowCentre && oneWay < 0 ? yellow : null);
+        Edge(leftEdge, yellowEdge && yellowCentre && oneWay > 0 ? yellow : null);
+        Edge(rightEdge, yellowEdge && yellowCentre && oneWay < 0 ? yellow : null);
         if (cycR || cycL)
         {
             foreach (var (on, sign) in new[] { (cycR, 1f), (cycL, -1f) })
