@@ -1817,6 +1817,20 @@ public partial class OsmMapGenerator
                         l.Add((ring, mn, mx));
                     }
             }
+            // (the same polygons with their kinds, by 10 m cell: the road markings keep to the drawn carriageway)
+            _topoCells = new Dictionary<(int, int), List<(string kind, List<Vector2> ring, Vector2 min, Vector2 max)>>();
+            foreach (var (tagged, ring) in surfaces)
+            {
+                if (tagged.IndexOf('@') >= 0 || ring.Count < 3) continue;
+                Vector2 mn = ring[0], mx = ring[0];
+                foreach (var q in ring) { mn = Vector2.Min(mn, q); mx = Vector2.Max(mx, q); }
+                for (int cx = Mathf.FloorToInt(mn.x / 10f); cx <= Mathf.FloorToInt(mx.x / 10f); cx++)
+                    for (int cz = Mathf.FloorToInt(mn.y / 10f); cz <= Mathf.FloorToInt(mx.y / 10f); cz++)
+                    {
+                        if (!_topoCells.TryGetValue((cx, cz), out var l)) _topoCells[(cx, cz)] = l = new List<(string, List<Vector2>, Vector2, Vector2)>();
+                        l.Add((tagged, ring, mn, mx));
+                    }
+            }
             bool GroundSurfaceAt(Vector2 q)
             {
                 if (!groundCells.TryGetValue((Mathf.FloorToInt(q.x / 20f), Mathf.FloorToInt(q.y / 20f)), out var l)) return false;
@@ -2071,7 +2085,7 @@ public partial class OsmMapGenerator
                     var piece = Geometry2D.SubLine(line, from, to);
                     if (piece.Count < 2) continue;
                     if (width >= 5.5f && hw != "service" && hw != "living_street")
-                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks);
+                        LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks, bi == 0 && !onBridge);
                     var sw = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
                     // street lamps every 25 m at the kerb (also where the pavements are mapped as ways of their own, as in
                     // New York and Sydney: those streets were dark at night)
@@ -2153,6 +2167,7 @@ public partial class OsmMapGenerator
                 for (int k = cyclesBefore; k < CyclePaths.Count; k++) BridgeLines[CyclePaths[k]] = bi;
             }
         }
+        if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
         foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).Union(decksAll.Keys).OrderBy(k => k).ToList())
@@ -5084,13 +5099,15 @@ public partial class OsmMapGenerator
         if (Puddles != null) Puddles.SetActive(false);
     }
 
-    static void Dashes(List<V2> line, MeshBuilder mb, float width, float dash, float gap, float y)
+    /// <summary>Dashes along a line (<paramref name="keep"/>: only those whose ends and middle it accepts).</summary>
+    static void Dashes(List<V2> line, MeshBuilder mb, float width, float dash, float gap, float y, Func<V2, bool> keep = null)
     {
         float len = Geometry2D.Length(line);
         for (float d = 0; d < len - dash; d += dash + gap)
         {
             var (a, dir) = Geometry2D.PointAt(line, d);
             var (b, _) = Geometry2D.PointAt(line, d + dash);
+            if (keep != null && !(keep(a) && keep(b) && keep((a + b) / 2f))) continue;
             var n = new V2(dir.Y, -dir.X) * (width / 2);
             mb.Quad(P(a - n, y), P(b - n, y), P(b + n, y), P(a + n, y), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
         }
