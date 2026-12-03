@@ -561,6 +561,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // (on fast roads: the limit times the driver's own factor, 0.85-1.12)
             traffic.SpeedLimitFactor = Mathf.Clamp(v * 3.6f / DesiredSpeedKmh, 0.85f, 1.12f);
             traffic.Speed = Mathf.Max(2f, v * 0.6f);
+            traffic.VaryDriver(new System.Random(Seed * 6151 + count));   // (its own draws: the traffic's places stay as they were)
             car.gameObject.AddComponent<MapRouteRecycler>();
             Cars.Add(traffic);
             count++;

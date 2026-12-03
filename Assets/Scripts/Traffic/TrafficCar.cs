@@ -29,6 +29,34 @@ public class TrafficCar : MonoBehaviour
     [Tooltip("Stop at red (and yellow, if it can stop comfortably) traffic lights.")]
     public bool ObeyTrafficLights = true;
     public float VehicleLength = 4.5f;
+    /// <summary>The fastest it drives (m/s) whatever the limit: a lorry or a bus 80-88 km/h (VaryDriver).</summary>
+    public float MaxSpeed = float.PositiveInfinity;
+    /// <summary>A lorry or a bus: over 7.5 m long.</summary>
+    public bool Heavy => VehicleLength > 7.5f;
+
+    /// <summary>
+    /// The driver's own ways (the map's traffic, after FitToBody): a car keeps 0.9-2.4 s behind the one ahead (most about
+    /// 1.3 s), speeds up at 0.9-1.5 m/s² and brakes comfortably at 1.8-2.6 m/s²; a lorry or a bus keeps 1.6-2.2 s, speeds
+    /// up at 0.5-0.75 m/s², brakes at 1.6 m/s² and drives no faster than 80-88 km/h (their limit in most of Europe and
+    /// their speed limiters), in the right lane: on the A270 every vehicle kept the same 1.5 s and a lorry went at the
+    /// cars' 100 km/h.
+    /// </summary>
+    public void VaryDriver(System.Random rng)
+    {
+        if (!(Model is IntelligentDriverModel idm)) return;
+        float U() => (float)rng.NextDouble();
+        if (Heavy)
+        {
+            idm.TimeHeadway = 1.6f + 0.6f * U(); idm.MaxAcceleration = 0.5f + 0.25f * U(); idm.ComfortableDeceleration = 1.6f;
+            MaxSpeed = (80f + 8f * U()) / 3.6f;
+        }
+        else
+        {
+            float n = Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(1e-6f, U()))) * Mathf.Cos(2f * Mathf.PI * U());
+            idm.TimeHeadway = Mathf.Clamp(1.3f * Mathf.Exp(0.25f * n), 0.9f, 2.4f);
+            idm.MaxAcceleration = 0.9f + 0.6f * U(); idm.ComfortableDeceleration = 1.8f + 0.8f * U();
+        }
+    }
     public float VehicleWidth = 1.8f;
 
     /// <summary>The vehicle's length and width from its body (the box collider on its root that VehicleBuilder fits to
@@ -558,7 +586,7 @@ public class TrafficCar : MonoBehaviour
     /// lower limit), every half second.</summary>
     float LimitDesired()
     {
-        if (SpeedLimitFactor <= 0f || !RoadSpeedLimits.Any || _circuit == null) return DesiredSpeed;
+        if (SpeedLimitFactor <= 0f || !RoadSpeedLimits.Any || _circuit == null) return Mathf.Min(DesiredSpeed, MaxSpeed);
         if (Time.time < _nextLimit && _limitDesired > 0f) return _limitDesired;
         _nextLimit = Time.time + 0.5f;
         float Want(float kmh) => kmh <= 0f ? DesiredSpeed : kmh > 55f ? kmh / 3.6f * SpeedLimitFactor : Mathf.Min(DesiredSpeed, kmh / 3.6f);
@@ -569,7 +597,7 @@ public class TrafficCar : MonoBehaviour
             float ahead = Want(RoadSpeedLimits.At(_circuit.GetRoutePoint(start + d).position));
             v = Mathf.Min(v, Mathf.Sqrt(ahead * ahead + 2f * 1.5f * d));
         }
-        return _limitDesired = v;
+        return _limitDesired = Mathf.Min(v, MaxSpeed);
     }
 
     /// <summary>
@@ -1452,7 +1480,8 @@ public class TrafficCar : MonoBehaviour
     bool WantsToPass(float s)
     {
         if (Speed < 8f || _blocker == null || !_blocker.TryGetComponent<TrafficCar>(out var lead) || lead.IsRider) return false;
-        return _leaderSpeed > 5f && _leaderSpeed < Model.DesiredSpeed - 2f && LeaderGap < Mathf.Max(30f, 3.5f * Speed);
+        // (a lorry or a bus only past one at least 10 km/h slower than it wants: they keep right)
+        return _leaderSpeed > 5f && _leaderSpeed < Model.DesiredSpeed - (Heavy ? 2.8f : 2f) && LeaderGap < Mathf.Max(30f, 3.5f * Speed);
     }
 
     /// <summary>The lane its route runs in at route distance s.</summary>
