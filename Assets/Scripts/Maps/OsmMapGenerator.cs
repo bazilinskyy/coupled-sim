@@ -1291,6 +1291,37 @@ public partial class OsmMapGenerator
     }
 
     Dictionary<long, int> _pathNodeUse;
+    /// <summary>The bridges' ways (their layer, line, node ids and a deck's half width), for the parapets between
+    /// carriageways side by side on one bridge.</summary>
+    List<(OsmWay way, int layer, List<V2> line, HashSet<long> nodes, float half)> _bridgeWays;
+    public int ParapetsLeftOut;
+
+    /// <summary>Whether another bridge way on the same layer, not joined to <paramref name="w"/>, runs within 1.5 m of
+    /// its deck's edge beside point <paramref name="q"/> (a carriageway beside it on the same bridge: no parapet between them).</summary>
+    bool DeckBeside(OsmWay w, int layer, V2 q)
+    {
+        if (_bridgeWays == null)
+        {
+            _bridgeWays = new List<(OsmWay, int, List<V2>, HashSet<long>, float)>();
+            foreach (var x in _data.Ways)
+                if (x.Tag("highway") != null && x.Tag("area") != "yes" && (x.Tag("bridge") ?? "no") != "no")
+                {
+                    var l = Line(x);
+                    if (l.Count >= 2) _bridgeWays.Add((x, Layer(x), l, new HashSet<long>(x.NodeIds), RoadWidth(x) / 2f + 0.4f));
+                }
+        }
+        foreach (var (x, xl, line, nodes, half) in _bridgeWays)
+        {
+            if (x == w || xl != layer || w.NodeIds.Any(nodes.Contains)) continue;
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                var a = line[i]; var ab = line[i + 1] - a; float len2 = ab.LengthSquared();
+                float t = len2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / len2) : 0f;
+                if (V2.Distance(q, a + ab * t) < half + 1.5f) return true;
+            }
+        }
+        return false;
+    }
     MeshBuilder _piers;   // the columns under elevated bridges, on the ground (BridgePiers)
     readonly List<V2> _pierSpots = new List<V2>();
     Dictionary<(int, int), List<(V2 a, V2 b, float half)>> _underCells;
@@ -1423,6 +1454,9 @@ public partial class OsmMapGenerator
             // the parapets: outer face (the fascia going on up), inner face and coping
             foreach (var (o0, o1, n0, n1) in new[] { (l0, l1, innerL[i], innerL[i + 1]), (r0, r1, innerR[i], innerR[i + 1]) })
             {
+                // (not between carriageways side by side on one bridge: walls ran between the Smits van Oyenlaan's lanes
+                // over the A270, and fanned out at its ends)
+                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
                 Both(P(o0, top), P(o0, parapet), P(o1, parapet), P(o1, top), u0, u1, 0f, parapet / uv);
                 Both(P(n0, top), P(n0, parapet), P(n1, parapet), P(n1, top), u0, u1, 0f, parapet / uv);
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);
@@ -2237,6 +2271,7 @@ public partial class OsmMapGenerator
                 for (int k = cyclesBefore; k < CyclePaths.Count; k++) BridgeLines[CyclePaths[k]] = bi;
             }
         }
+        if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
