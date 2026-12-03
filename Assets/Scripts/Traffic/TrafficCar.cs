@@ -1941,8 +1941,8 @@ public class TrafficCar : MonoBehaviour
             if (s < -1f) continue;
             if (Mathf.Abs(Vector3.Cross(rf, d).y) > reach) continue;
             float along = (k + 1) * 2f + offset;
-            // (its line passes this car's front now: alongside, not crossing ahead of it)
-            if (along - VehicleLength / 2f < 0.5f) return float.MaxValue;
+            // (its line under this car's front now: riding alongside it; where the path crosses it further on, if it does)
+            if (along - VehicleLength / 2f < 0.5f) continue;
             // committed: it could not stop before that point braking at 4 m/s²
             if (Speed > 0.5f && along - VehicleLength / 2f < 1f + Speed * Speed / 8f) return float.MaxValue;
             float theirs = Mathf.Max(0f, s) / vr, mine = along / Mathf.Max(Speed, 0.5f);
