@@ -1147,7 +1147,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             var r = kv.Key;
             if (r == null) continue;
             var tp = r.transform.position;   // (a shade by where the tree stands: the same each run)
-            var shade = AutumnShades[((Mathf.FloorToInt(tp.x * 0.73f) * 73856093) ^ (Mathf.FloorToInt(tp.z * 0.73f) * 19349663) & 0x7fffffff) % AutumnShades.Length];
+            var shade = AutumnShades[(((Mathf.FloorToInt(tp.x * 0.73f) * 73856093) ^ (Mathf.FloorToInt(tp.z * 0.73f) * 19349663)) & 0x7fffffff) % AutumnShades.Length];
             for (int i = 0; i < kv.Value.Length; i++)
             {
                 var m = kv.Value[i];
