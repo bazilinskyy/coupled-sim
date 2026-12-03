@@ -105,7 +105,7 @@ public class OsmMap : MonoBehaviour
         var env = EnvironmentController.Instance;
         // puddles while it rains (and a while after: they stay while the roads are wet)
         if (Generator != null && Generator.Puddles != null) Generator.Puddles.SetActive(env != null && env.Rain > 0.2f);
-        CarHeadlights.Update(env != null ? env.SunElevation : 45f);
+        CarHeadlights.Update(env != null ? env.SunElevation : 45f, env != null && env.PoorLight);
         // with a surroundings photo: cameras see it to the horizon (it is one flat, cheap mesh)
         if (Generator != null && Generator.Aerial != null && Generator.Aerial.FarTexture != null)
             foreach (var cam in Camera.allCameras)
