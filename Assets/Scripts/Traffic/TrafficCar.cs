@@ -713,7 +713,7 @@ public class TrafficCar : MonoBehaviour
             if (along < 0f || along > 40f || Mathf.Abs(Vector3.Dot(d, right)) > 6f) continue;
             float need = hw + c.tc.VehicleWidth / 2f + 0.3f;
             // (less what both can move over towards their verges: UpdateTwoWay)
-            need = Mathf.Max(hw + c.tc.VehicleWidth / 2f - 0.1f, need - RoomToVerge(start) - c.tc.RoomToVerge(c.tc._tracker.ProgressDistance));
+            need = Mathf.Max(0.5f, need - RoomToVerge(start) - c.tc.RoomToVerge(c.tc._tracker.ProgressDistance));
             // (its way towards this car, every 2 m; this car's way towards it, the parts nearer than need)
             _theirWay.Clear();
             float cStart = c.tc._tracker.ProgressDistance;
