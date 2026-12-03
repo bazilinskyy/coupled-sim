@@ -52,6 +52,8 @@ public partial class OsmMapGenerator
         public float SpeedLimitKmh;
         /// <summary>Lanes (OpenStreetMap's lanes; 0: not given).</summary>
         public int Lanes;
+        /// <summary>A one-way road's turn:lanes, lane by lane from the left (null: not mapped).</summary>
+        public string[] TurnLanes;
     }
     /// <summary>Cycle paths and pavements on such bridges.</summary>
     public readonly Dictionary<List<Vector3>, int> BridgeLines = new Dictionary<List<Vector3>, int>();
@@ -2078,6 +2080,7 @@ public partial class OsmMapGenerator
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
                 Roads.Add(new Road { Line = roadLine, Width = width, Type = hw, OneWay = owDir != 0, Bridge = bi > 0, BridgeLayer = bi, Shift = owDir < 0 ? -shift : shift,   // (oneway=-1: the line reversed)
                     SpeedLimitKmh = limit > 0f ? limit : RoadSpeedLimits.Default(hw), Lanes = int.TryParse(w.Tag("lanes"), out var nLanes) ? nLanes : 0,
+                    TurnLanes = owDir != 0 ? (w.Tag("turn:lanes") ?? w.Tag(owDir > 0 ? "turn:lanes:forward" : "turn:lanes:backward"))?.Split('|') : null,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
                     BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,
                     NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley")) || Barred(w) });

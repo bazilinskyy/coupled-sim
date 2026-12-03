@@ -35,6 +35,32 @@ public static class MapRoutes
         /// <summary>Where the carriageway's middle lies (m, to the right along the line) from the mapped line: OSM's
         /// placement (a motorway of three lanes mapped along the edge of its first, as the two-lane piece before it).</summary>
         public float Shift;
+        /// <summary>A one-way road's turn:lanes, lane by lane from the left (as left, through;right, slight_left; null: not
+        /// mapped): a route takes a lane for where it turns at the road's end.</summary>
+        public string[] TurnLanes;
+    }
+
+    /// <summary>The turn a route takes from a road: -1 left, 1 right (by over 35°), else 0 (straight on, or a slight
+    /// turn: a fork).</summary>
+    public static int TurnOf(Vector3 din, Vector3 dout)
+    {
+        float cross = din.Z * dout.X - din.X * dout.Z;   // (positive: to the right, as seen from above with y up and z north)
+        float angle = Angle(Flat(din), Flat(dout));
+        return angle <= 35f ? 0 : cross > 0f ? 1 : -1;
+    }
+
+    /// <summary>Whether a lane of turn:lanes (its value, as left;through) is for that turn (TurnOf): straight on through,
+    /// none, an empty value or a slight turn; a turn by its side (left, sharp_left, slight_left for a left turn).</summary>
+    public static bool LaneFor(string lane, int turn)
+    {
+        foreach (var raw in (lane ?? "").Split(';'))
+        {
+            var t = raw.Trim();
+            if (turn == 0 && (t == "" || t == "none" || t == "through" || t.StartsWith("slight_"))) return true;
+            if (turn < 0 && t.EndsWith("left") && !t.StartsWith("merge")) return true;
+            if (turn > 0 && t.EndsWith("right") && !t.StartsWith("merge")) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -307,10 +333,32 @@ public static class MapRoutes
         return line.Count < 2 || Vector3.Dot(Flat(line[Math.Min(best + 1, line.Count - 1)] - line[best]), d) >= 0f;
     }
 
+    /// <summary>Which lanes of a one-way road (from the left) are for that turn at its end, by its turn:lanes; null where
+    /// that is not mapped, does not match its lanes, or no lane is for that turn.</summary>
+    static bool[] TurnLanesFor(RoadLine road, int turn)
+    {
+        if (road.TurnLanes == null || road.TurnLanes.Length != road.Lanes) return null;
+        var ok = new bool[road.Lanes]; bool any = false;
+        for (int k = 0; k < road.Lanes; k++) any |= ok[k] = LaneFor(road.TurnLanes[k], turn);
+        return any ? ok : null;
+    }
+
     static List<Vector3> Offset(List<int> nodes, List<int> rs, List<Vector3> pos, IList<RoadLine> roads, bool lht)
     {
         var lane = new List<Vector3>();
         float side = lht ? -1f : 1f;
+        // (the turn it takes where it leaves the road of each segment: by the directions over 15 m before and after that
+        // node, so a short last piece does not decide it)
+        var turnAt = new int[Math.Max(0, rs.Count)];
+        for (int j = rs.Count - 1; j >= 0; j--)
+        {
+            if (j + 1 < rs.Count && rs[j + 1] == rs[j]) { turnAt[j] = turnAt[j + 1]; continue; }
+            if (j + 2 >= nodes.Count) { turnAt[j] = 0; continue; }
+            var at = pos[nodes[j + 1]];
+            int k0 = j; while (k0 > 0 && Vector3.Distance(Flat(pos[nodes[k0]]), Flat(at)) < 15f) k0--;
+            int k1 = j + 2; while (k1 + 1 < nodes.Count && Vector3.Distance(Flat(pos[nodes[k1]]), Flat(at)) < 15f) k1++;
+            turnAt[j] = TurnOf(Flat(at - pos[nodes[k0]]), Flat(pos[nodes[k1]] - at));
+        }
         for (int i = 0; i < nodes.Count; i++)
         {
             var p = pos[nodes[i]];
@@ -377,8 +425,19 @@ public static class MapRoutes
                     if (i > 0 && i - 1 < rs.Count && rs[i - 1] != rs[Math.Min(i, rs.Count - 1)])
                         for (int k = lane.Count - 1; k >= 0 && Vector3.DistanceSquared(Flat(lane[k] - p), Vector3.Zero) < 30f * 30f; k--) back = lane[k];
                     float came = Vector3.Dot(Flat(back - p), across), best = float.MaxValue;
-                    foreach (var m in LaneMiddles(road.Width, road.Lanes, road.Shift))
-                        if (Math.Abs(m - came) < best) { best = Math.Abs(m - came); lat = m; }
+                    var middles = LaneMiddles(road.Width, road.Lanes, road.Shift);
+                    var allowed = TurnLanesFor(road, turnAt.Length > 0 ? turnAt[Math.Min(i, turnAt.Length - 1)] : 0);
+                    for (int k = 0; k < middles.Length; k++)
+                        if ((allowed == null || allowed[k]) && Math.Abs(middles[k] - came) < best) { best = Math.Abs(middles[k] - came); lat = middles[k]; }
+                }
+                // (after a turn into it: the lane for where it turns next nearest to the driver's side)
+                else if (road.Lanes >= 2 && !(road.ParkLeft || road.ParkRight || road.BusLeft || road.BusRight)
+                    && TurnLanesFor(road, turnAt.Length > 0 ? turnAt[Math.Min(i, turnAt.Length - 1)] : 0) is bool[] allowed)
+                {
+                    var middles = LaneMiddles(road.Width, road.Lanes, road.Shift);
+                    float want = lat, best = float.MaxValue;
+                    for (int k = 0; k < middles.Length; k++)
+                        if (allowed[k] && Math.Abs(middles[k] - want) < best) { best = Math.Abs(middles[k] - want); lat = middles[k]; }
                 }
             }
             var q = p + right * lat * miter;
