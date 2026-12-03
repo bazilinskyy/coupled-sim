@@ -1303,7 +1303,7 @@ public class TrafficCar : MonoBehaviour
     /// <summary>Lanes over from its route's lane (towards the overtaking side: the left where traffic keeps right) that the
     /// car drives in now, wants to drive in after signalling, and where its lane change started.</summary>
     int _laneDelta, _laneWant;
-    float _laneCheckAt, _laneMoveAt, _laneWidth = 3.5f;
+    float _laneCheckAt, _laneMoveAt, _laneWidth = 3.5f, _laneSince; Transform _overtaken;
     bool? _laneChanger;
     /// <summary>-debugTraffic: lane changes to overtake, moves back to the driver's side, and moves back forced by the lane
     /// beside ending or the route leaving the road.</summary>
@@ -1311,11 +1311,12 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>
     /// A car on a one-way road of two lanes and more with a limit of 70 km/h and over (a motorway, a dual carriageway)
-    /// overtakes: behind a slower vehicle (it wants at least 7 km/h more than it drives) and closer than 3.5 s, it signals
-    /// for 1.5 s and moves a lane over to the overtaking side, where that lane goes on for 12 s at its speed (and at least
-    /// 250 m) on the same road, there is a gap of at least 0.8 s ahead and of half a second (more for a faster one coming)
-    /// behind in it, and the vehicle ahead there is not as slow. It moves back to its own lane as soon as that has room:
-    /// 2 s to the next vehicle ahead in it (1.2 s if that one is not slower than it wants), 0.6 s behind; before the lane
+    /// overtakes: behind a vehicle driving steadily slower (it wants at least 7 km/h more; not one speeding up out of a
+    /// queue) closer than 3.5 s, it signals for 1.5 s and moves a lane over to the overtaking side, where that lane goes on
+    /// for 12 s at its speed (and at least 250 m) on the same road, there is a gap of at least 0.8 s ahead and of half a
+    /// second (more for a faster one coming) behind in it, and the vehicle ahead there is not as slow. It moves back to
+    /// its own lane once past the one it overtook (its length and 4 m), at least 5 s after moving out, where that has room
+    /// (HomeAheadClear; half a second behind); before the lane
     /// beside ends or its route leaves the road (6 s at its speed, at least 80 m ahead) it moves back into a gap of 3 m,
     /// as drivers keep right on Dutch motorways and pass on the left. About 0.9 m/s across: 4 s for a lane.
     /// </summary>
@@ -1332,9 +1333,12 @@ public class TrafficCar : MonoBehaviour
             if (_laneDelta != 0)
             {
                 bool ends = !LaneHolds(s, _laneDelta, Mathf.Max(80f, Speed * 6f));
-                if (ends ? LaneClear(s, 0, true) : LaneClear(s, 0, false) && HomeAheadClear(s))
+                // (past the one it overtook, at least 5 s after moving out: not straight back in front of it)
+                bool past = _overtaken == null || !_overtaken.gameObject.activeInHierarchy
+                    || Vector3.Dot(Flat(_overtaken.position - transform.position), Flat(transform.forward).normalized) < -(VehicleLength + 4f);
+                if (ends ? LaneClear(s, 0, true) : Time.time - _laneSince > 5f && past && LaneClear(s, 0, false) && HomeAheadClear(s))
                 {
-                    _laneDelta = _laneWant = 0;
+                    _laneDelta = _laneWant = 0; _overtaken = null;
                     if (ends) LaneReturnsForced++; else LaneReturns++;
                     if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} back to its lane{(ends ? " (the lane beside ends or its route leaves the road)" : "")} at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h");
                 }
@@ -1346,14 +1350,14 @@ public class TrafficCar : MonoBehaviour
                 {
                     if (LaneHolds(s, _laneWant, Mathf.Max(200f, Speed * 10f)) && LaneClear(s, _laneWant, false))
                     {
-                        _laneDelta = _laneWant; LaneChanges++;
+                        _laneDelta = _laneWant; _laneSince = Time.time; LaneChanges++;
                         if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} overtakes at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h, behind a vehicle at {LeaderGap:F0} m doing {_leaderSpeed * 3.6f:F0} km/h");
                     }
                     else _laneWant = 0;
                 }
             }
             else if (WantsToPass(s) && RoadSpeedLimits.At(transform.position) >= 70f && LaneHolds(s, pass, Mathf.Max(250f, Speed * 12f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f))
-            { _laneWant = pass; _laneMoveAt = Time.time + 1.5f; }
+            { _laneWant = pass; _laneMoveAt = Time.time + 1.5f; _overtaken = _blocker; }
         }
         LateralRight = Mathf.MoveTowards(LateralRight, _laneDelta * _laneWidth, dt * 0.9f);
     }
@@ -1366,6 +1370,8 @@ public class TrafficCar : MonoBehaviour
     bool WantsToPass(float s)
     {
         if (Speed < 8f || _blocker == null || !_blocker.TryGetComponent<TrafficCar>(out var lead) || lead.IsRider) return false;
+        // (one driving steadily slower: not one speeding up out of a queue, which this one would pass and cut in front of)
+        if (lead.Acceleration > 0.3f || Speed < lead.Speed - 1f) return false;
         return _leaderSpeed > 5f && _leaderSpeed < Model.DesiredSpeed - 2f && LeaderGap < Mathf.Max(30f, 3.5f * Speed);
     }
 
@@ -1422,8 +1428,9 @@ public class TrafficCar : MonoBehaviour
         return true;
     }
 
-    /// <summary>Whether its own lane ahead has room to move back into: the next vehicle there 2 s ahead at its speed, or
-    /// 1.2 s when that one goes about as fast as it wants (within 5 km/h).</summary>
+    /// <summary>Whether its own lane ahead has room to move back into and drive on in: the next vehicle there 2 s ahead at
+    /// its speed, and for one slower than it wants, as far again as it would close in 10 s (not back in behind the next
+    /// slow lorry, to move out again a moment later); 1.2 s for one going about as fast as it wants (within 5 km/h).</summary>
     bool HomeAheadClear(float s)
     {
         var me = transform.position; var fwd = Flat(transform.forward).normalized;
@@ -1435,7 +1442,7 @@ public class TrafficCar : MonoBehaviour
             if (!AlongRoute(s, c.pos, along0, out float along, out float across) || Mathf.Abs(across) > _laneWidth * 0.55f || along < 0f) continue;
             float gap = along - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f;
             float vc = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
-            if (gap < (vc >= Model.DesiredSpeed - 1.4f ? 1.2f : 2f) * Speed) return false;
+            if (gap < (vc >= Model.DesiredSpeed - 1.4f ? 1.2f * Speed : 2f * Speed + 10f * (Model.DesiredSpeed - vc))) return false;
         }
         return true;
     }
