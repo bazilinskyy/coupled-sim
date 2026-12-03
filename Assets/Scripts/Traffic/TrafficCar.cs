@@ -599,7 +599,10 @@ public class TrafficCar : MonoBehaviour
         if (SpeedLimitFactor <= 0f || !RoadSpeedLimits.Any || _circuit == null) return Mathf.Min(DesiredSpeed, MaxSpeed);
         if (Time.time < _nextLimit && _limitDesired > 0f) return _limitDesired;
         _nextLimit = Time.time + 0.5f;
-        float Want(float kmh) => kmh <= 0f ? DesiredSpeed : kmh > 55f ? kmh / 3.6f * SpeedLimitFactor : Mathf.Min(DesiredSpeed, kmh / 3.6f);
+        // (in town the driver's factor counts half again: in a 30 zone most drive 27-36 km/h, not all exactly 30; the
+        // participant's car on the autopilot, factor 1, keeps to the limit)
+        float town = Mathf.Clamp(1f + (SpeedLimitFactor - 1f) * 1.5f, 0.85f, 1.2f);
+        float Want(float kmh) => kmh <= 0f ? DesiredSpeed : kmh > 55f ? kmh / 3.6f * SpeedLimitFactor : Mathf.Min(DesiredSpeed, kmh / 3.6f * town);
         float start = _tracker.ProgressDistance;
         float v = Want(RoadSpeedLimits.At(_circuit.GetRoutePoint(start).position));
         for (float d = 25f; d <= 150f; d += 25f)
