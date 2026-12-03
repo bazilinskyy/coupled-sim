@@ -178,7 +178,7 @@ namespace CoupledSim.Tests
             var routes = MapRoutes.Build(roads, 300f, false);
             Assert.AreEqual(1, routes.Count);
             var r = routes[0]; var best = r[0];
-            foreach (var q in r) if (Math.Abs(q.X + 100f) + Math.Abs(q.Z - z) * 0.01f < Math.Abs(best.X + 100f) + Math.Abs(best.Z - z) * 0.01f) best = q;
+            foreach (var q in r) if (Math.Abs(q.Z) < 5f && Math.Abs(q.X + 100f) < Math.Abs(best.X + 100f)) best = q;   // (100 m before the junction)
             Assert.AreEqual(z, best.Z, 0.2f, turnsLeft ? "in the left-turn lane" : "in the lane straight on");
             Assert.IsTrue(MapRoutes.LaneFor("slight_left;left", -1));
             Assert.IsTrue(MapRoutes.LaneFor("", 0));
