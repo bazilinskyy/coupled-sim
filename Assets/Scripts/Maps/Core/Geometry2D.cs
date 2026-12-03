@@ -168,17 +168,33 @@ namespace CoupledSim.Maps
         }
         /// <summary>Where a road goes on narrower (arm b counter-clockwise from arm a by 160-200°, their edges on that side
         /// <paramref name="ha"/> and <paramref name="hb"/> from the line), the step between their square ends filled
-        /// with a taper along the narrower one, 4 m per metre of step and at least 3 m long (a lane moving over from the
-        /// wider road's middle keeps its wheels on the road); null where they differ by less than 0.2 m.</summary>
-        public static List<Vector2> WidthTaper(Vector2 node, Vector2 da, float ha, Vector2 db, float hb)
+        /// with a taper along the narrower one, <paramref name="perMetre"/> m per metre of step (4 m in town; drivers
+        /// on a motorway merge over a long taper), at least 3 m and at most <paramref name="maxLength"/> m long (a lane
+        /// moving over from the wider road's middle keeps its wheels on the road); null where they differ by less than
+        /// 0.2 m. The polygon's points: the corner at the wider road's edge, then along the narrower road's edge every
+        /// 4 m or less to the taper's end, and back along the taper's outer edge at the same steps (pairs of points
+        /// square across it, so a long taper on a slope is lifted at every step, not as one triangle).</summary>
+        public static List<Vector2> WidthTaper(Vector2 node, Vector2 da, float ha, Vector2 db, float hb, float perMetre = 4f, float maxLength = 80f)
         {
             double ang = Math.Atan2(db.Y, db.X) - Math.Atan2(da.Y, da.X);
             if (ang <= 0) ang += 2 * Math.PI;
             if (ang < 160.0 * Math.PI / 180.0 || ang > 200.0 * Math.PI / 180.0 || Math.Abs(ha - hb) < 0.2f) return null;
             Vector2 na = new Vector2(-da.Y, da.X), nb = new Vector2(db.Y, -db.X);
             Vector2 pa = node + na * ha, pb = node + nb * hb;
-            float len = Math.Max(3f, 4f * Math.Abs(ha - hb));
-            return ha > hb ? new List<Vector2> { pa, pb, pb + db * len } : new List<Vector2> { pb, pa, pa + da * len };
+            float len = Math.Min(maxLength, Math.Max(3f, perMetre * Math.Abs(ha - hb)));
+            // (along the narrower arm: its edge, and the outer edge from the wider road's corner to the taper's end)
+            Vector2 wide = ha > hb ? pa : pb, start = ha > hb ? pb : pa, dir = ha > hb ? db : da;
+            int n = Math.Max(1, (int)Math.Ceiling(len / 4f));
+            var inner = new List<Vector2>(); var outer = new List<Vector2>();
+            for (int i = 0; i <= n; i++)
+            {
+                float t = len * i / n;
+                inner.Add(start + dir * t);
+                outer.Add(Vector2.Lerp(wide, start + dir * len, (float)i / n));
+            }
+            var poly = new List<Vector2>(inner);
+            for (int i = n - 1; i >= 0; i--) poly.Add(outer[i]);
+            return poly;
         }
     }
 }
