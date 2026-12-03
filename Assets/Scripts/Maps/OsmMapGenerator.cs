@@ -2015,7 +2015,13 @@ public partial class OsmMapGenerator
             // the junctions, and the shift)
             var mapped = line;
             float shift = PlacementShift(w);
-            if (shift == 0f && Layer(w) == 0 && !(w.Tag("bridge") is string bt && bt != "no")) shift = TopoShift(w, mapped, RoadWidth(w));
+            // (and, on the national topography, onto its carriageway: from where the placement puts it)
+            if (Layer(w) == 0 && !(w.Tag("bridge") is string bt && bt != "no"))
+            {
+                var placed = mapped;
+                if (shift != 0f) { var l0 = new List<V2>(); placed = new List<V2>(); Geometry2D.Strip(mapped, 0f, shift, l0, placed); }
+                shift += TopoShift(w, placed, RoadWidth(w));
+            }
             if (shift != 0f) { var l = new List<V2>(); var r = new List<V2>(); Geometry2D.Strip(mapped, 0f, shift, l, r); line = r; PlacementShifted++; }
             float lift = Math.Max(0, Layer(w)) * 0.02f;
             var bridgeTag = w.Tag("bridge");
