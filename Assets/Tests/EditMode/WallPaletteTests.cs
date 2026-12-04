@@ -37,7 +37,7 @@ namespace CoupledSim.Tests
             Assert.AreEqual(new Color(1f, 1f, 1f), (Color?)Call("ParseColour", "#FFF"));
             Assert.IsNotNull(Call("ParseColour", "Beige"));
             Assert.IsNull(Call("ParseColour", "sort of greenish"));
-            Assert.IsNull(Call("ParseColour", null));
+            Assert.IsNull(Call("ParseColour", new object[] { null }));
         }
     }
 }
