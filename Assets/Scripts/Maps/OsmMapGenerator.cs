@@ -1560,6 +1560,12 @@ public partial class OsmMapGenerator
             ("yellow brick", _photoWalls ? new Color(0.72f, 0.58f, 0.42f) : new Color(0.7f, 0.58f, 0.38f), new Color(0.15f, 0.25f, 0.2f), true),
             ("plaster", new Color(0.86f, 0.84f, 0.79f), new Color(0.2f, 0.22f, 0.25f), false),
             ("concrete", new Color(0.6f, 0.6f, 0.58f), new Color(0.25f, 0.27f, 0.3f), false),
+            // the plasters of other regions (WallPalette): ochre, whitewash, terracotta, pale blue-grey, pale yellow
+            ("ochre plaster", new Color(0.84f, 0.66f, 0.45f), new Color(0.3f, 0.22f, 0.15f), false),
+            ("white plaster", new Color(0.95f, 0.94f, 0.91f), new Color(0.25f, 0.3f, 0.35f), false),
+            ("terracotta plaster", new Color(0.8f, 0.52f, 0.4f), new Color(0.92f, 0.9f, 0.85f), false),
+            ("blue plaster", new Color(0.7f, 0.77f, 0.82f), new Color(0.93f, 0.93f, 0.9f), false),
+            ("yellow plaster", new Color(0.9f, 0.82f, 0.58f), new Color(0.93f, 0.93f, 0.9f), false),
         };
         int styles = Styles;
         var facades = new Material[wallKinds.Length * styles];
@@ -1580,7 +1586,7 @@ public partial class OsmMapGenerator
                 m.SetTexture("_ParallaxMap", hgt); m.SetFloat("_Parallax", 0.03f); m.EnableKeyword("_PARALLAXMAP");
                 m.SetTexture("_OcclusionMap", occ); m.SetFloat("_OcclusionStrength", 1f); m.EnableKeyword("_OCCLUSIONMAP");
                 // the photo of the wall up close, not on windows, frames and sills; 12 m of wall per façade texture
-                if (_photoWalls && style != WindowStyle.Glass) WallPhoto(m, k / styles, FacadeMask(style), new Vector2(12f, 12f));
+                if (_photoWalls && style != WindowStyle.Glass) WallPhoto(m, PhotoKind(k / styles), FacadeMask(style), new Vector2(12f, 12f));
             }
             m.SetTexture("_EmissionMap", FacadeLights($"facade_lights_{name.Replace(' ', '_')}_{style}", style));
             m.SetColor("_EmissionColor", Color.black);
@@ -1608,7 +1614,7 @@ public partial class OsmMapGenerator
                 m.SetTexture("_BumpMap", nrm); m.SetFloat("_BumpScale", 1f); m.EnableKeyword("_NORMALMAP");
                 m.SetTexture("_ParallaxMap", hgt); m.SetFloat("_Parallax", 0.02f); m.EnableKeyword("_PARALLAXMAP");
                 m.SetTexture("_OcclusionMap", occ); m.SetFloat("_OcclusionStrength", 1f); m.EnableKeyword("_OCCLUSIONMAP");
-                if (_photoWalls) WallPhoto(m, k / groundStyles, GroundMask(gs), new Vector2(3f * GroundBays, GroundFloorHeight));
+                if (_photoWalls) WallPhoto(m, PhotoKind(k / groundStyles), GroundMask(gs), new Vector2(3f * GroundBays, GroundFloorHeight));
             }
             m.SetTexture("_EmissionMap", GroundLights("ground_lights_" + gs, gs));
             m.SetColor("_EmissionColor", Color.black);
@@ -1621,9 +1627,8 @@ public partial class OsmMapGenerator
         // New Zealand and South Africa; plaster and concrete elsewhere (São Paulo and Tokyo had Dutch red-brick townhouses,
         // one building in three)
         string country = _map.Country ?? "";
-        bool brickCountry = country == "Netherlands" || country == "Belgium" || country == "United Kingdom";
-        bool someBrick = country == "United States" || country == "Canada" || country == "Australia" || country == "New Zealand" || country == "South Africa";
-        int[] palette = brickCountry ? new[] { 0, 0, 1, 1, 2, 3 } : someBrick ? new[] { 3, 4, 0, 3, 4, 1 } : new[] { 3, 3, 4, 3, 4, 3 };
+        int[] palette = WallPalette(country);
+        _wallColours = wallKinds.Select(k => k.wall).ToArray();
         // (and sash windows only where they are built: in Japan, Latin America, South-East Asia and Africa pairs and ribbons)
         _sashWindows = !(country == "Japan" || country == "Brazil" || country == "Peru" || country == "Uruguay" || country == "Vietnam"
             || country == "Laos" || country == "Egypt" || country == "Kenya");
@@ -2435,7 +2440,7 @@ public partial class OsmMapGenerator
             if (Geometry2D.SignedArea(poly) < 0) poly.Reverse();
             var style = StyleFor(0, height, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
             if (!_sashWindows && (style == WindowStyle.Classic || style == WindowStyle.Tall)) style = w.Id % 2 == 0 ? WindowStyle.Pair : WindowStyle.Ribbon;
-            int kindO = palette[(int)(Math.Abs(w.Id) % palette.Length)];
+            int kindO = MappedWallKind(w) ?? palette[(int)(Math.Abs(w.Id) % palette.Length)];
             var mb = buildingMbs[kindO * Styles + (int)style];
             var gsBase = GroundStyleFor(style, w.Tag("building"));
             // (a pitched roof: the walls up to its eaves)
