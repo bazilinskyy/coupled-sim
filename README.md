@@ -293,7 +293,7 @@ Only the window that has focus receives keyboard input.
 | `-hud <name>`, `-centreScreen <name>` | [in-car displays](#in-car-displays-head-up-display-centre-screen-instrument-cluster-and-timed-messages) |
 | `-cluster <name>\|none`, `-inCarMessages <name>` | [instrument cluster and timed messages](#in-car-displays-head-up-display-centre-screen-instrument-cluster-and-timed-messages) |
 | `-carSpec smart\|hatchback\|suv\|estate\|van\|bus\|truck` | [vehicle physics of another vehicle type](#vehicles) |
-| `-driverCar <name>`, `-passengerCar <name>` | [the vehicle of the drivers or passengers](#vehicles), e.g. `ToyotaCorolla`, `LandRoverDefender`, `DafXF95`, `ArticulatedBus` |
+| `-driverCar <name>`, `-passengerCar <name>` | [the vehicle of the drivers or passengers](#vehicles), e.g. `ToyotaCorolla`, `LandRoverDefender`, `DafXF95`, `ArticulatedBus`, `CityBus` |
 | `-blinker left\|right` | start with a turn signal on (previews) |
 | `-hapticsUdp <host:port>[,...]` | [haptic cues](#haptic-cues) to external devices |
 | `-vehicleSounds 1`, `-electricCars 0`, `-ambienceDb <dB>`, `-cabinMusic <file>`, `-cabinMusicDb <dB>`, `-audioReferenceDb <dB>`, `-audioCalibration` | [sound](#sound) |
@@ -700,7 +700,7 @@ They are scaled to the real sizes of their types (e.g. a sedan 4.75 m, a compact
 The 15 stylised vehicles of the [Kenney Car Kit](https://kenney.nl/assets/car-kit) (CC0), which these replace, can still be built (`-vehicleFilter Kenney`) but are no longer in traffic.
 
 #### Detailed vehicles with interiors
-Five detailed models from Sketchfab (CC BY 4.0, [credits](Assets/ThirdParty/Vehicles/CREDITS.md)) are scaled to the real vehicles, drive with the physics of their type and take part in traffic:
+Five detailed models from Sketchfab (CC BY 4.0, [credits](Assets/ThirdParty/Vehicles/CREDITS.md)), and a rigid bus cut from one of them, are scaled to the real vehicles, drive with the physics of their type and take part in traffic:
 
 | Prefab | Vehicle | Size (length × width with mirrors × height; wheelbase) | Type | Driven by participants |
 |---|---|---|---|---|
@@ -708,9 +708,10 @@ Five detailed models from Sketchfab (CC BY 4.0, [credits](Assets/ThirdParty/Vehi
 | `DrivableLandRoverDefender` | Land Rover Defender 110, right-hand drive | 4.64 × 2.31 × 2.35 m (roof rack); 2.85 m | `Suv` | yes |
 | `DrivableDafXF95` | DAF XF 95 tractor unit, 6×2 with a tandem rear axle | 7.45 × 3.07 × 3.53 m; 4.47 m | `Truck` | yes |
 | `DrivableArticulatedBus` | 18 m articulated city bus with full interior | 18.0 × 2.99 × 3.39 m; 5.13 m (front section) | `CityBus` | yes (no passenger figure) |
+| `DrivableCityBus` | rigid city bus, cut from the articulated one: its front section up to the joint and the last 2.6 m of its rear section (as a VDL Citea LLE or a Citaro K) | 11.6 × 2.99 × 3.39 m; 5.13 m | `CityBus` | yes (no passenger figure) |
 | `DrivableBoxTruck` | box truck | 7.4 × 3.0 × 3.33 m; 4.11 m | `Truck` | traffic only |
 
-The articulated bus's rear section is a trailer (`ArticulatedTrailer`): its axle follows the joint, so it cuts corners like a real articulated bus (`DetailedVehicleTests` checks the angle between the sections on a steady circle against the geometry of a trailer). It is moved from the front section's motion on every PC, so it needs no network data. In the map's own traffic the bus's pivot is moved to its front section's middle (its body lies 3.7 m ahead of the model's pivot), as the traffic's checks and the collision audit take a vehicle's body to be centred on its pivot. The extra axles of the truck's tandem and the bus's rear section turn with the driven wheels.
+The articulated bus's rear section is a trailer (`ArticulatedTrailer`): its axle follows the joint, so it cuts corners like a real articulated bus (`DetailedVehicleTests` checks the angle between the sections on a steady circle against the geometry of a trailer). It is moved from the front section's motion on every PC, so it needs no network data. In the map's own traffic the bus's pivot is moved to its front section's middle (its body lies 3.7 m ahead of the model's pivot), as the traffic's checks and the collision audit take a vehicle's body to be centred on its pivot. The extra axles of the truck's tandem and the bus's rear section turn with the driven wheels. The rigid bus is built from the same model with `CutFromFront` and `CutLength` (`VehicleModelRig.Shorten`: the piece between goes, the rest closes up about the middle); in traffic, buses are shared between the two models.
 
 ![The detailed vehicles waiting at a junction in Montreal (top), the Corolla's and the DAF's driver views with the live instrument cluster in Eindhoven (bottom left, middle) and the articulated bus in Eindhoven, from above (bottom right)](ReadmeFiles/detailed_vehicles.jpg)
 
