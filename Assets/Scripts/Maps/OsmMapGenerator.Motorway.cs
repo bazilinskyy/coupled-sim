@@ -18,6 +18,7 @@ public partial class OsmMapGenerator
 {
     public int MarkerPostCount, MatrixPortalCount;
     readonly List<V2> _gantrySpots = new List<V2>();
+    V2? _postExample, _portalExample;   // the ones nearest the map's middle, for the log
 
     void MotorwayFurniture(Transform parent, MeshBuilder steel)
     {
@@ -62,6 +63,7 @@ public partial class OsmMapGenerator
                         posts.Box(new Vector3(p.X, -0.1f, p.Y), new Vector3(0.12f, 0.88f, 0.1f), yaw);
                         bands.Box(new Vector3(p.X, 0.78f, p.Y), new Vector3(0.125f, 0.22f, 0.105f), yaw);
                     }
+                    if (_postExample == null || p.LengthSquared() < _postExample.Value.LengthSquared()) _postExample = p;
                     MarkerPostCount++;
                 }
                 while (portals && lanes >= 2 && nextPortal <= run + seg)
@@ -83,6 +85,7 @@ public partial class OsmMapGenerator
                         signs.Box(new Vector3(s.X, top - 1.25f, s.Y), new Vector3(1.2f, 1.25f, 0.35f), yaw);
                     }
                     _gantrySpots.Add(c);
+                    if (_portalExample == null || c.LengthSquared() < _portalExample.Value.LengthSquared()) _portalExample = c;
                     MatrixPortalCount++;
                 }
                 run += seg;
@@ -97,6 +100,7 @@ public partial class OsmMapGenerator
         }
         if (MatrixPortalCount > 0) Emit(parent, "Matrix signs", signs, Mat("Matrix sign", new Color(0.07f, 0.075f, 0.08f), 0.5f), true);
         if (MarkerPostCount + MatrixPortalCount > 0)
-            Debug.Log($"OsmMap: {MarkerPostCount} {(hectometre ? "hectometre" : "delineator")} posts and {MatrixPortalCount} matrix sign portals along motorways");
+            Debug.Log($"OsmMap: {MarkerPostCount} {(hectometre ? "hectometre" : "delineator")} posts{Example(_postExample)} and {MatrixPortalCount} matrix sign portals{Example(_portalExample)} along motorways");
+        string Example(V2? q) => q.HasValue ? $" (e.g. at {q.Value.X:F0}, {q.Value.Y:F0})" : "";
     }
 }
