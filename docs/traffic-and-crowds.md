@@ -28,14 +28,26 @@ streets:
 | Montreal | 1.03 | 0.55 | 0.6 | locality Montreal (203 h) |
 | Sydney | 1.36 | 0.54 | 0.5 | locality Sydney (681 h) |
 
-The time of day sets a preset:
+With `traffic=auto` (the default) and a time of day (`time=HH:MM`), the traffic follows a weekday hour by hour, eased
+between the hours (`MapTraffic.HourlyFactors`), against the daytime average:
 
-| Preset | When (`traffic=auto`) | Vehicles | Cyclists | Pedestrians | Buses |
-|---|---|---|---|---|---|
-| `rush` | 07:00-09:30 and 16:00-18:30 | 1.6x, and 1.2x the cap | 2.5x, and 1.5x the cap | 1.4x | 1.8x |
-| `normal` | the rest of the day | 1x | 1x | 1x | 1x |
-| `night` | 22:00-06:00 | 0.4x | 0.3x | the city's night share in CROWD | 0.5x |
-| `quiet` | only when asked for | 0.5x | 0.5x | 0.5x | 0.5x |
+| Hour | 03 | 06 | 07 | 08 | 10 | 12 | 15 | 17 | 19 | 21 | 23 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Vehicles | 0.1 | 0.75 | 1.45 | 1.6 | 1 | 1.05 | 1.2 | 1.6 | 0.95 | 0.6 | 0.35 |
+| Cyclists | 0.02 | 0.35 | 1.8 | 2.5 | 0.9 | 1.1 | 1.4 | 2.3 | 0.8 | 0.45 | 0.15 |
+| Pedestrians | 0.06 | 0.35 | 0.8 | 1.2 | 1.1 | 1.5 | 1.4 | 1.5 | 1.05 | 0.65 | 0.3 |
+| Buses | 0 | 0.8 | 1.8 | 1.8 | 1 | 1 | 1.2 | 1.8 | 0.8 | 0.6 | 0.4 |
+
+At night the pedestrians also follow the city's night share in CROWD. When the streets are busy (vehicles above 1.3x,
+cyclists above 1.5x), more of them are placed: up to 1.2x the vehicles' cap and 1.5x the cyclists'. Without a time of day
+the traffic is `normal`. A preset can be asked for instead (`traffic=`):
+
+| Preset | Vehicles | Cyclists | Pedestrians | Buses |
+|---|---|---|---|---|
+| `rush` | 1.6x, and 1.2x the cap | 2.5x, and 1.5x the cap | 1.4x | 1.8x |
+| `normal` | 1x | 1x | 1x | 1x |
+| `night` | 0.4x | 0.3x | the city's night share in CROWD | 0.5x |
+| `quiet` | 0.5x | 0.5x | 0.5x | 0.5x |
 
 At most 150 vehicles, 100 cyclists and 100 pedestrians are placed, the nearest to the participants first, none in a
 participant's way. With a participant on the autopilot (`-autopilot`, driving, riding or walking), "nearest" also counts
