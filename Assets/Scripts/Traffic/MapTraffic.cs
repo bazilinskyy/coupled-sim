@@ -448,7 +448,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (turnRadius.TryGetValue(prefab, out var r)) return r;
             float len = prefab.TryGetComponent<BoxCollider>(out var box) && !box.isTrigger ? box.size.z * Mathf.Abs(prefab.transform.localScale.z) : 4.5f;
             if (len < 2.5f || len > 25f) len = 4.5f;
-            return turnRadius[prefab] = Mathf.Clamp(0.6f * len + 2f, 2.5f, 9f);   // (as AICar steers)
+            return turnRadius[prefab] = TrafficCar.TurnRadiusFor(len, prefab.GetComponent<ArticulatedTrailer>() != null);   // (as AICar steers)
         }
         var tightest = new Dictionary<WaypointCircuit, float>();
         float Tightest(WaypointCircuit route)

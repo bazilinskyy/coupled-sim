@@ -57,6 +57,17 @@ namespace CoupledSim.Tests
             }
         }
 
+        // the smallest circles traffic steers round: a car's as before, a rigid bus's as a vehicle of 8.4 m, an articulated one by its front section
+        [TestCase(4.6f, false, 4.76f)]
+        [TestCase(7.45f, false, 6.47f)]
+        [TestCase(11.6f, false, 7.04f)]
+        [TestCase(10.6f, true, 8.36f)]
+        public void TurningCircles(float length, bool articulated, float radius)
+        {
+            var m = TypeNamed("TrafficCar").GetMethod("TurnRadiusFor", BindingFlags.Public | BindingFlags.Static);
+            Assert.AreEqual(radius, (float)m.Invoke(null, new object[] { length, articulated }), 0.01f);
+        }
+
         [Test]
         public void TheCityBusIsRigidAndShorter()
         {
