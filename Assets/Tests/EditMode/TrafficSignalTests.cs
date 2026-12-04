@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
@@ -119,6 +120,91 @@ namespace CoupledSim.Tests
             Assert.That(southbound.transform.position.z, Is.InRange(8.2f, 9f), "the head over the stop line, 2.5 m before the crossing's node");
             var northbound = _root.GetComponentsInChildren(TypeNamed("CarTrafficLight")).Single(h => h.transform.right.z < -0.9f);
             Assert.That(northbound.transform.position.z, Is.InRange(-6f, -5f), "no crossing on the south arm: the stop line where it was");
+        }
+
+        [Test]
+        public void ActuatedJunctionRestsInTheMainGreenAndServesWhoWaits()
+        {
+            Build(CrossroadsXml("<tag k=\"highway\" v=\"traffic_signals\"/>"));
+            var mgr = _root.GetComponentInChildren(TypeNamed("TrafficLightsManager"));
+            var mt = mgr.GetType();
+            var waitingField = mt.GetField("Waiting"); var comingField = mt.GetField("Coming");
+            Assert.IsNotNull(waitingField.GetValue(mgr), "the map's junctions have detectors");
+            // the stages: A, the secondary road (north-south), and B, the residential one (east-west)
+            var waiting = new bool[2]; var coming = new bool[2];
+            waitingField.SetValue(mgr, new Func<int, bool>(s => waiting[s]));
+            comingField.SetValue(mgr, new Func<int, bool>(s => coming[s]));
+            var step = mt.GetMethod("StepActuated");
+            int Stage() => (int)mt.GetProperty("Stage").GetValue(mgr);
+            int Target() => (int)mt.GetProperty("Target").GetValue(mgr);
+            var list = new List<int>();
+            float now = 0f;
+            void Run(float seconds) { for (float t = 0f; t < seconds; t += 0.1f) { now += 0.1f; step.Invoke(mgr, new object[] { 0.1f, now, list }); } }
+            string StateOf(string section)
+            {
+                var sec = _root.GetComponentsInChildren(TypeNamed("CarSection")).Single(x => x.name == section);
+                var heads = (Array)sec.GetType().GetField("carStreetLights").GetValue(sec);
+                return string.Join(",", heads.Cast<object>().Select(h => h.GetType().GetField("State").GetValue(h).ToString()).Distinct());
+            }
+
+            Run(120f);
+            Assert.AreEqual(0, Stage(), "no one waits: the main road keeps its green");
+            Assert.AreEqual(-1, Target());
+            Assert.AreEqual(0, list.Count);
+
+            // a car waits on the side road, and the main road's traffic has gone: the main road's green ends
+            waiting[1] = true;
+            Run(11f);
+            Assert.AreEqual(1, Stage(), "the side road has green after amber and all-red");
+            Assert.AreEqual("GREEN", StateOf("Phase B"));
+            Assert.AreEqual("RED", StateOf("Phase A"));
+
+            // it has gone, and no one waits: back to the main road after the side road's minimum green
+            waiting[1] = false;
+            Run(20f);
+            Assert.AreEqual(0, Stage());
+            Assert.AreEqual("GREEN", StateOf("Phase A"));
+
+            // traffic keeps coming on the main road while a car waits on the side road: it gets green at the maximum (40 s
+            // on a secondary road), not before
+            waiting[1] = true; coming[0] = true;
+            Run(25f);
+            Assert.AreEqual(0, Stage(), "the main road's traffic keeps coming");
+            Run(25f);
+            Assert.AreEqual(1, Stage(), "the side road's car gets green at the main road's maximum");
+        }
+
+        [Test]
+        public void JunctionDetectorsSeeTheCarsWaitingOnTheirApproach()
+        {
+            Build(CrossroadsXml("<tag k=\"highway\" v=\"traffic_signals\"/>"));
+            var mgr = _root.GetComponentInChildren(TypeNamed("TrafficLightsManager"));
+            var demand = ((Delegate)mgr.GetType().GetField("Waiting").GetValue(mgr)).Target;
+            var dt = demand.GetType();
+            bool Waits(int stage) { dt.GetMethod("Forget").Invoke(null, null); dt.GetMethod("Reset").Invoke(demand, null); return (bool)dt.GetMethod("Waiting").Invoke(demand, new object[] { stage }); }
+            Assert.IsFalse(Waits(0)); Assert.IsFalse(Waits(1));
+
+            var car = new GameObject("Waiting car");
+            car.transform.SetParent(_root.transform, false);
+            var avatar = car.AddComponent(TypeNamed("PlayerAvatar"));
+            var typeField = avatar.GetType().GetField("Type");
+            typeField.SetValue(avatar, Enum.Parse(typeField.FieldType, "Driver"));
+            // southbound on the secondary road, 30 m north of the junction, in its lane (west of the centre line)
+            car.transform.SetPositionAndRotation(new Vector3(-1.75f, 0.5f, 30f), Quaternion.LookRotation(Vector3.back));
+            Assert.IsTrue(Waits(0), "a car on the main road's approach");
+            Assert.IsFalse(Waits(1));
+            // the same place, driving away from the junction (northbound, the other lane's way): no one waits
+            car.transform.SetPositionAndRotation(new Vector3(1.75f, 0.5f, 30f), Quaternion.LookRotation(Vector3.forward));
+            Assert.IsFalse(Waits(0), "a car leaving the junction");
+            // westbound on the residential road, 30 m east of the junction (its lane north of the centre line)
+            car.transform.SetPositionAndRotation(new Vector3(30f, 0.5f, 1.5f), Quaternion.LookRotation(Vector3.left));
+            Assert.IsTrue(Waits(1), "a car on the side road's approach");
+            Assert.IsFalse(Waits(0));
+            // past the stop line, in the junction: not waiting any more
+            car.transform.SetPositionAndRotation(new Vector3(0.5f, 0.5f, 1.5f), Quaternion.LookRotation(Vector3.left));
+            Assert.IsFalse(Waits(1), "a car in the junction");
+            UnityEngine.Object.DestroyImmediate(car);
+            dt.GetMethod("Forget").Invoke(null, null);
         }
 
         int PedestrianLightsIn(string section)
