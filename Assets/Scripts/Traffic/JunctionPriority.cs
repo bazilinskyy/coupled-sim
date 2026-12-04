@@ -12,14 +12,17 @@ using UnityEngine;
 /// secondary and up);</item>
 /// <item>on roads of the same class, traffic from the right goes first (from the left in left-hand traffic), as the
 /// Vienna Convention's rule and the US one for junctions without signs say;</item>
-/// <item>with signs on both (an all-way stop), the first there goes first, as before.</item>
+/// <item>with signs on both (an all-way stop), the first there goes first, as before;</item>
+/// <item>outside built-up areas (a road of 60 km/h or more, or a roundabout reached from one), cyclists give way to the
+/// cars they cross, at roundabouts and side roads, as Dutch roads mark it (CROW), and cars turning off do not wait for
+/// the cyclists riding straight on beside them; in built-up areas the cyclists go first, as before.</item>
 /// </list>
 /// The roads come from the map generator's (their class, whether they are a roundabout), the signs from the TrafficSign
 /// objects on the map, both indexed by 20 m cell.
 /// </summary>
 public static class JunctionPriority
 {
-    struct Seg { public Vector3 A, B; public float Half; public int Rank; public bool Roundabout, OneWay; }
+    struct Seg { public Vector3 A, B; public float Half, Kmh; public int Rank; public bool Roundabout, OneWay; }
     struct SignAt { public Vector3 P, Facing; }
 
     static readonly Dictionary<(int, int), List<Seg>> _roads = new Dictionary<(int, int), List<Seg>>();
@@ -53,7 +56,7 @@ public static class JunctionPriority
             int rank = Rank(r.Type);
             for (int i = 0; i + 1 < line.Count; i++)
             {
-                var s = new Seg { A = line[i], B = line[i + 1], Half = r.Width / 2f, Rank = rank, Roundabout = r.Roundabout, OneWay = r.OneWay };
+                var s = new Seg { A = line[i], B = line[i + 1], Half = r.Width / 2f, Kmh = r.SpeedLimitKmh, Rank = rank, Roundabout = r.Roundabout, OneWay = r.OneWay };
                 var mn = Vector3.Min(s.A, s.B) - Vector3.one * (s.Half + 2f); var mx = Vector3.Max(s.A, s.B) + Vector3.one * (s.Half + 2f);
                 for (int x = Mathf.FloorToInt(mn.x / Cell); x <= Mathf.FloorToInt(mx.x / Cell); x++)
                     for (int z = Mathf.FloorToInt(mn.z / Cell); z <= Mathf.FloorToInt(mx.z / Cell); z++)
@@ -78,9 +81,12 @@ public static class JunctionPriority
 
     /// <summary>The road a vehicle at <paramref name="p"/> heading <paramref name="fwd"/> is on: its class and whether it
     /// is a roundabout; false when no road runs there its way.</summary>
-    public static bool RoadAt(Vector3 p, Vector3 fwd, out int rank, out bool roundabout)
+    public static bool RoadAt(Vector3 p, Vector3 fwd, out int rank, out bool roundabout) => RoadAt(p, fwd, out rank, out roundabout, out _);
+
+    /// <summary>... and its speed limit (km/h; 0 when not known).</summary>
+    public static bool RoadAt(Vector3 p, Vector3 fwd, out int rank, out bool roundabout, out float kmh)
     {
-        rank = 1; roundabout = false;
+        rank = 1; roundabout = false; kmh = 0f;
         if (!_roads.TryGetValue(Key(p), out var l)) return false;
         fwd.y = 0f; fwd.Normalize();
         float best = float.MaxValue;
@@ -93,7 +99,7 @@ public static class JunctionPriority
             float t = Mathf.Clamp01(Vector3.Dot(ap, ab) / len2);
             var q = s.A + ab * t; q.y = p.y;
             float d = Vector2.Distance(new Vector2(p.x, p.z), new Vector2(q.x, q.z)) - s.Half;
-            if (d < 1.5f && d < best) { best = d; rank = s.Rank; roundabout = s.Roundabout; }
+            if (d < 1.5f && d < best) { best = d; rank = s.Rank; roundabout = s.Roundabout; kmh = s.Kmh; }
         }
         return best < float.MaxValue;
     }
