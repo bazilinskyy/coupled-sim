@@ -30,7 +30,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public int MaxPedestrians = 100;
     [Tooltip("Share of the vehicles that are buses (on routes they can drive; trial parameter busShare).")]
     [Range(0f, 0.5f)] public float BusShare = 0.04f;
-    [Tooltip("auto (by the time of day: rush hour 07:00-09:30 and 16:00-18:30, night 22:00-06:00), normal, quiet, rush, night (trial parameter traffic).")]
+    [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
     public string TrafficPreset = "auto";
     [Tooltip("Scale cars and pedestrians by the city's figures in CROWD (trial parameter crowd=0 to switch off).")]
     public bool UseCrowd = true;
@@ -190,9 +190,30 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         return "normal";
     }
 
+    // a weekday in a city, hour by hour against the daytime average (1): cars from urban traffic counts (the morning peak
+    // at 08:00, the evening one at 17:00, a fifth of the day's at night); cyclists with sharper peaks (school and work:
+    // 08:00 and 17:00, few at night); pedestrians through the day to the evening, most at lunchtime and after work; buses
+    // by their timetables (none between 01:00 and 05:00, more often at the peaks)
+    static readonly float[] CarsByHour = { 0.25f, 0.15f, 0.1f, 0.1f, 0.15f, 0.35f, 0.75f, 1.45f, 1.6f, 1.2f, 1f, 1f, 1.05f, 1.05f, 1.05f, 1.2f, 1.5f, 1.6f, 1.3f, 0.95f, 0.75f, 0.6f, 0.5f, 0.35f };
+    static readonly float[] CyclistsByHour = { 0.06f, 0.03f, 0.02f, 0.02f, 0.03f, 0.1f, 0.35f, 1.8f, 2.5f, 1.2f, 0.9f, 0.9f, 1.1f, 1f, 1f, 1.4f, 2f, 2.3f, 1.4f, 0.8f, 0.6f, 0.45f, 0.3f, 0.15f };
+    static readonly float[] PedestriansByHour = { 0.2f, 0.12f, 0.08f, 0.06f, 0.08f, 0.15f, 0.35f, 0.8f, 1.2f, 1f, 1.1f, 1.3f, 1.5f, 1.5f, 1.4f, 1.4f, 1.5f, 1.5f, 1.3f, 1.05f, 0.85f, 0.65f, 0.45f, 0.3f };
+    static readonly float[] BusesByHour = { 0.3f, 0f, 0f, 0f, 0f, 0.3f, 0.8f, 1.8f, 1.8f, 1.2f, 1f, 1f, 1f, 1f, 1f, 1.2f, 1.8f, 1.8f, 1.2f, 0.8f, 0.6f, 0.6f, 0.5f, 0.4f };
+
+    /// <summary>Cars, cyclists, pedestrians and buses at <paramref name="hour"/> (0-24, fractions eased between the
+    /// hours' figures, each figure the middle of its hour) against the daytime average.</summary>
+    public static (float cars, float cyclists, float pedestrians, float buses) HourlyFactors(float hour)
+    {
+        float h = ((hour % 24f) + 24f) % 24f - 0.5f;
+        int i0 = ((int)Mathf.Floor(h) + 24) % 24, i1 = (i0 + 1) % 24;
+        float t = Mathf.SmoothStep(0f, 1f, h - Mathf.Floor(h));
+        float L(float[] a) => Mathf.Lerp(a[i0], a[i1], t);
+        return (L(CarsByHour), L(CyclistsByHour), L(PedestriansByHour), L(BusesByHour));
+    }
+
     /// <summary>
     /// The densities for this map: the base figures (per km in an average city by day) times the city's factors
-    /// (TrafficDensity: CROWD's cars and pedestrians, the country's cycling) and the preset's (rush hour: cars 1.6x,
+    /// (TrafficDensity: CROWD's cars and pedestrians, the country's cycling) and the hour's (auto, with a time of day:
+    /// <see cref="HourlyFactors"/>) or the preset's (rush hour: cars 1.6x,
     /// cyclists 2.5x and more of them near the participants, pedestrians 1.4x, buses 1.8x; quiet 0.5x; night: cars
     /// 0.4x, cyclists 0.3x, pedestrians by CROWD's night footage). A figure set by a parameter is kept as it is.
     /// </summary>
@@ -204,12 +225,25 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             : new TrafficDensity.Factors { Cars = 1f, Pedestrians = 1f, Cyclists = 1f, PedestriansAtNight = 0.6f, From = "CROWD off" };
         string preset = PresetNow();
         float cars = 1f, cyc = 1f, peds = 1f, bus = 1f;
-        switch (preset)
+        if (TrafficPreset == "auto" && HourOfDay >= 0f)
         {
-            case "rush": cars = 1.6f; cyc = 2.5f; peds = 1.4f; bus = 1.8f; MaxCyclists = Mathf.RoundToInt(MaxCyclists * 1.5f); MaxCars = Mathf.RoundToInt(MaxCars * 1.2f); break;
-            case "quiet": cars = cyc = peds = bus = 0.5f; break;
-            case "night": cars = 0.4f; cyc = 0.3f; peds = f.PedestriansAtNight; bus = 0.5f; break;
+            // by the hour: a weekday's curves, eased between the hours (HourlyFactors)
+            (cars, cyc, peds, bus) = HourlyFactors(HourOfDay);
+            // (CROWD's night footage for the pedestrians at night: its share against the default 0.6 of the day's)
+            float night = Mathf.Clamp01(Mathf.Max(HourOfDay - 21f, 6f - HourOfDay) / 2f);
+            peds *= Mathf.Lerp(1f, f.PedestriansAtNight / 0.6f, night);
+            preset = $"{(int)HourOfDay:00}:{(int)((HourOfDay % 1f) * 60f):00} on a weekday's curves";
+            // (more of them placed near the participants when the streets are busy: at the peaks)
+            if (cyc > 1.5f) MaxCyclists = Mathf.RoundToInt(MaxCyclists * Mathf.Min(1.5f, cyc / 1.6f));
+            if (cars > 1.3f) MaxCars = Mathf.RoundToInt(MaxCars * Mathf.Min(1.2f, cars / 1.3f));
         }
+        else
+            switch (preset)
+            {
+                case "rush": cars = 1.6f; cyc = 2.5f; peds = 1.4f; bus = 1.8f; MaxCyclists = Mathf.RoundToInt(MaxCyclists * 1.5f); MaxCars = Mathf.RoundToInt(MaxCars * 1.2f); break;
+                case "quiet": cars = cyc = peds = bus = 0.5f; break;
+                case "night": cars = 0.4f; cyc = 0.3f; peds = f.PedestriansAtNight; bus = 0.5f; break;
+            }
         // (a busier city than the average one: more of them placed too, up to 1.5 times the caps, so the density holds
         // further from the participants; in New York 150 vehicles filled only the streets within 270 m)
         if (!_setMax)
