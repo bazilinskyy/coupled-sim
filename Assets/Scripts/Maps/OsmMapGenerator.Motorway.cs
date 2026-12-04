@@ -20,6 +20,14 @@ public partial class OsmMapGenerator
     readonly List<V2> _gantrySpots = new List<V2>();
     V2? _postExample, _portalExample;   // the ones nearest the map's middle, for the log
 
+    /// <summary>A post's spot moved out (along <paramref name="outward"/>, 6 m at most) until it is off the drawn road and
+    /// 0.5 m beyond it: the topography's paved shoulders are wider than OpenStreetMap's width, and the posts stood on them.</summary>
+    V2 OffPaving(V2 p, V2 outward)
+    {
+        for (int k = 0; k < 12 && OnDrawnRoad(p); k++) p += outward * 0.5f;
+        return OnDrawnRoad(p) ? p : p + outward * 0.5f;
+    }
+
     void MotorwayFurniture(Transform parent, MeshBuilder steel)
     {
         bool lht = _map.LeftHandTraffic;
@@ -51,6 +59,7 @@ public partial class OsmMapGenerator
                     nextPost += spacing;
                     var p = c + verge * (half + 1.8f);
                     if (!Inside(p) || InCarriageway(p, 0.6f, 0f, out _)) continue;
+                    p = OffPaving(p, verge);
                     if (hectometre)
                     {
                         // a green plate (0.45 x 0.32 m) facing the traffic on a 0.9 m post
@@ -74,10 +83,12 @@ public partial class OsmMapGenerator
                     var postL = c - right * (span / 2f); var postR = c + right * (span / 2f);
                     if (!Inside(c) || _gantrySpots.Any(g => V2.DistanceSquared(g, c) < 120f * 120f)) continue;
                     if (InCarriageway(postL, 0.5f, 0f, out _) || InCarriageway(postR, 0.5f, 0f, out _)) continue;
-                    // two posts 1.5 m outside the edges and a beam 6.5 m up (as an exit's gantry), the matrix signs under it
+                    postL = OffPaving(postL, -right); postR = OffPaving(postR, right);
+                    span = V2.Distance(postL, postR); var beam = (postL + postR) / 2f;
+                    // two posts 1.5 m outside the edges (beyond the drawn paving) and a beam 6.5 m up, the matrix signs under it over the lanes
                     const float top = 6.5f;
                     foreach (var p in new[] { postL, postR }) steel.BoxMetres(new Vector3(p.X, -0.2f, p.Y), new Vector3(0.35f, top + 0.8f, 0.35f), yaw);
-                    steel.BoxMetres(new Vector3(c.X, top, c.Y), new Vector3(span, 0.5f, 0.4f), yaw);
+                    steel.BoxMetres(new Vector3(beam.X, top, beam.Y), new Vector3(span + 0.35f, 0.5f, 0.4f), yaw);
                     float laneW = r.Width / lanes;
                     for (int k = 0; k < lanes; k++)
                     {
