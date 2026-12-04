@@ -560,6 +560,13 @@ public class TrafficCar : MonoBehaviour
         if (_blinkers == null || _circuit == null || _tracker == null) return;
         var want = BlinkerState.None;
         float start = _tracker.ProgressDistance;
+        // a bus: towards the kerb pulling up at its stop, away from it in its last 3 s there
+        if (_stopAt >= 0f)
+        {
+            bool lht = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic;
+            if (_dwellUntil > 0f && Time.time >= _dwellUntil - 3f) want = lht ? BlinkerState.Right : BlinkerState.Left;
+            else if (_dwellUntil > 0f || _stopAt - start < 50f) want = lht ? BlinkerState.Left : BlinkerState.Right;
+        }
         float reach = Mathf.Max(30f, Speed * 3f);
         if (_endsRoute > 0) reach = Mathf.Min(reach, _circuit.OpenLength - Mathf.Repeat(start, _circuit.Length) - 20f);
         Vector3 Dir(float d) { var v = _circuit.GetRoutePoint(start + d).direction; v.y = 0f; return v.sqrMagnitude > 1e-6f ? v.normalized : Flat(transform.forward).normalized; }
@@ -1105,6 +1112,14 @@ public class TrafficCar : MonoBehaviour
         }
 
         if (routeEnd < LookAhead) anyCarClose = true;   // (not the shortcut below: the route ends ahead)
+        // a bus: its next stop on the kerb side along its route; it pulls up with its front a little past the pole and
+        // waits there, then drives on (not a stop it could only reach braking harder than 2.5 m/s²: it drives past)
+        float busStop = BusStopAhead(start);
+        float toStop = busStop + offset + 1.5f - VehicleLength / 2f;
+        if (busStop < float.MaxValue && _dwellUntil < 0f && toStop < Speed * Speed / 5f - 0.5f) { _servedTo = _stopAt + 5f; _stopAt = -1f; busStop = float.MaxValue; }
+        if (busStop < float.MaxValue && _dwellUntil < 0f && toStop < 2f && Speed < 0.3f)
+            _dwellUntil = Time.time + 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+        if (busStop < LookAhead) anyCarClose = true;
         if (!anyCarClose && _nearCars.Count == 0 && _nearAnimals.Count == 0 && _nearPeds.Count == 0 && _nearLights.Count == 0)
             return Leader.None;
 
@@ -1180,6 +1195,19 @@ public class TrafficCar : MonoBehaviour
             prevSeg = segFrom;
             float along = d + offset;
             if (along < 1f) continue;
+            if (busStop < float.MaxValue && along >= busStop + offset)
+            {
+                // (held short of it by something fixed, standing 4 s with the stop ahead: it waits there, as close as it gets;
+                // at Eindhoven's station a building's passage held a bus 12 m short of its stop for good)
+                if (_dwellUntil < 0f && Speed < 0.3f)
+                {
+                    if (_stopHeldSince < 0f) _stopHeldSince = Time.time;
+                    else if (Time.time - _stopHeldSince > 4f) _dwellUntil = Time.time + 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+                }
+                else _stopHeldSince = -1f;
+                what = _dwellUntil > 0f ? $"at its bus stop for {_dwellUntil - Time.time:F0} s more" : $"bus stop at {busStop + offset:F0} m";
+                return Leader.Stationary(Mathf.Max(0.1f, toStop + 2f));
+            }
             if (d >= routeEnd - 4f)
             {
                 what = $"end of the route at {routeEnd:F0} m";
@@ -1846,7 +1874,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2084,6 +2112,59 @@ public class TrafficCar : MonoBehaviour
             }
         }
         return best;
+    }
+
+    // ---- buses at their stops
+    int _isBus;
+    float _stopAt = -1f, _scanTo, _servedTo = -1f, _dwellUntil = -1f, _lastStart, _stopHeldSince = -1f;
+    static readonly List<Vector3> _stopsNear = new List<Vector3>();
+    /// <summary>-debugTraffic: stops buses pulled up at and waited at.</summary>
+    public static int BusStopsServed;
+
+    bool IsBus
+    {
+        get
+        {
+            if (_isBus == 0) _isBus = TryGetComponent<PlayerAvatar>(out var pa) && pa.PrefabName != null && pa.PrefabName.ToLowerInvariant().Contains("bus") ? 1 : -1;
+            return _isBus > 0;
+        }
+    }
+
+    /// <summary>A bus's next stop (<see cref="BusStops"/>): a pole within 7 m of its lane on the kerb side (the right, or
+    /// the left in left-hand traffic), its distance along the route from <paramref name="start"/>; float.MaxValue when
+    /// none is within reach, the vehicle is not a bus, or it has waited at that stop.</summary>
+    float BusStopAhead(float start)
+    {
+        if (!BusStops.Any || IsRider || !IsBus || _circuit == null) return float.MaxValue;
+        if (start < _lastStart - 20f) { _stopAt = -1f; _scanTo = 0f; _servedTo = -1f; _dwellUntil = -1f; }   // (started again elsewhere)
+        _lastStart = start;
+        if (_stopAt >= 0f && _dwellUntil > 0f && Time.time >= _dwellUntil) { _servedTo = _stopAt + 5f; _stopAt = -1f; _dwellUntil = -1f; BusStopsServed++; }
+        if (_stopAt >= 0f && start > _stopAt + 3f) { _servedTo = _stopAt + 5f; _stopAt = -1f; _dwellUntil = -1f; }   // (past it)
+        if (_stopAt < 0f)
+        {
+            float from = Mathf.Max(_scanTo, start + 2f), to = start + LookAhead + 10f;
+            bool lht = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic;
+            for (float d = from; d <= to && _stopAt < 0f; d += 2f)
+            {
+                if (d <= _servedTo) continue;
+                var rp = _circuit.GetRoutePoint(d);
+                var dir = Flat(rp.direction);
+                if (dir.sqrMagnitude < 1e-6f) continue;
+                dir.Normalize();
+                var kerb = new Vector3(dir.z, 0f, -dir.x) * (lht ? -1f : 1f);
+                _stopsNear.Clear();
+                BusStops.Near(rp.position, LaneHalfWidth + 7f, _stopsNear);
+                foreach (var s in _stopsNear)
+                {
+                    var rel = s - rp.position;
+                    if (Mathf.Abs(rel.y) > 3f) continue;
+                    float a = Vector3.Dot(Flat(rel), dir), lat = Vector3.Dot(Flat(rel), kerb);
+                    if (Mathf.Abs(a) <= 1f && lat > LaneHalfWidth * 0.5f && lat < LaneHalfWidth + 7f) { _stopAt = d + a; break; }
+                }
+            }
+            _scanTo = _stopAt >= 0f ? _stopAt + 2f : Mathf.Max(_scanTo, to);
+        }
+        return _stopAt < 0f ? float.MaxValue : _stopAt - start;
     }
 
     /// <summary>-debugTraffic: stops of turning cars giving way to riders.</summary>
