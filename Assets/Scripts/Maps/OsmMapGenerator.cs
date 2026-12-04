@@ -1400,7 +1400,7 @@ public partial class OsmMapGenerator
     /// was a sheet of asphalt floating over the motorway. The parapet stops 4 m short of the road or path joining the
     /// bridge at a node (beyond half its width), and runs on to the ends of the bridge.
     /// </summary>
-    void BridgeBody(MeshBuilder mb, OsmWay w, List<V2> line, float deckWidth, int layer)
+    void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer)
     {
         if (Terrain == null || line.Count < 2) return;
         if (_pathNodeUse == null)
@@ -1443,8 +1443,13 @@ public partial class OsmMapGenerator
         {
             float u0 = at[i] / uv, u1 = at[i + 1] / uv, d0 = -depth[i], d1 = -depth[i + 1];
             V2 l0 = outerL[i], l1 = outerL[i + 1], r0 = outerR[i], r1 = outerR[i + 1];
-            // the slab's top just under the road and pavements (the edge strips beyond them are seen), its underside, fascias
-            mb.Quad(P(l0, top), P(l1, top), P(r1, top), P(r0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(2f * edge / uv, u1), new Vector2(2f * edge / uv, u0));
+            // the slab's top just under the road and pavements: asphalt between the parapets (seen where no road covers it,
+            // between carriageways splitting or joining on the bridge: a wedge of grey concrete at the A270 overpasses'
+            // ends), concrete under them; its underside, fascias
+            V2 il0 = innerL[i], il1 = innerL[i + 1], ir0 = innerR[i], ir1 = innerR[i + 1];
+            mb.Quad(P(l0, top), P(l1, top), P(il1, top), P(il0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
+            mb.Quad(P(ir0, top), P(ir1, top), P(r1, top), P(r0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
+            paved.Quad(P(il0, top), P(il1, top), P(ir1, top), P(ir0, top), new Vector2(il0.X, il0.Y) / 4f, new Vector2(il1.X, il1.Y) / 4f, new Vector2(ir1.X, ir1.Y) / 4f, new Vector2(ir0.X, ir0.Y) / 4f);
             mb.Quad(new Vector3(l0.X, d0, l0.Y), new Vector3(r0.X, d0, r0.Y), new Vector3(r1.X, d1, r1.Y), new Vector3(l1.X, d1, l1.Y),
                 new Vector2(0, u0), new Vector2(2f * edge / uv, u0), new Vector2(2f * edge / uv, u1), new Vector2(0, u1));
             Both(new Vector3(l0.X, d0, l0.Y), P(l0, top), P(l1, top), new Vector3(l1.X, d1, l1.Y), u0, u1, 0f, 0.25f);
@@ -1989,6 +1994,7 @@ public partial class OsmMapGenerator
         var marksAll = new Dictionary<int, MeshBuilder>();
         var yellowMarksAll = new Dictionary<int, MeshBuilder>();   // centre lines in the Americas and the Nordic countries
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
+        var deckTopsAll = new Dictionary<int, MeshBuilder>();   // their slabs' paved tops
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
         var lamps = new List<(Vector3 p, float yaw)>();
         var left = new List<V2>(); var right = new List<V2>();
@@ -2116,7 +2122,8 @@ public partial class OsmMapGenerator
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
-            if (bi > 0) BridgeBody(Get(decksAll), w, line, deckWidth, bi);
+            // (a footbridge's or cycle bridge's slab stays concrete all over)
+            if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : Get(decksAll), w, line, deckWidth, bi);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             if (CarRoads.Contains(hw))
             {
@@ -2307,7 +2314,7 @@ public partial class OsmMapGenerator
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
             if (yellowMarksAll.TryGetValue(bi, out var ym) && ym.V.Count > 0) E("Road markings yellow", yellowMarksAll, yellowMarking, false);
-            if (bi > 0) E("Bridge decks", decksAll, bridgeConcrete, true);
+            if (bi > 0) { E("Bridge decks", decksAll, bridgeConcrete, true); E("Bridge decks asphalt", deckTopsAll, asphalt, true); }
         }
         EmitRoadDetails(world);
         if (_piers != null) Emit(world, "Bridge piers", _piers, bridgeConcrete, true);
