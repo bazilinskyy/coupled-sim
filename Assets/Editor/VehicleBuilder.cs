@@ -37,6 +37,7 @@ public static class VehicleBuilder
         public string[] Remove = new string[0];   // nodes to leave out (helpers, ground planes)
         public bool Combine;                 // merge the body into one mesh per material (models of many small parts)
         public float ArticulationFromFront;  // articulated vehicles: the joint's distance from the front (m); the rear section follows as a trailer
+        public float BodyWidth;              // the body collider's width when the mirrors stand out above the cars (m; else the drawn width)
         public float CutFromFront, CutLength;   // a shorter vehicle from a long model: the piece CutLength long that starts CutFromFront behind the front goes, the rest closes up (m, at Length's scale)
         public string ClusterNode;           // the model's instrument panel: the cluster display is put there
         public Vector3 HeadFromSteeringWheel = new Vector3(0f, 0.386f, -0.489f);   // driver's eyes from the steering wheel's centre (as in the hatchback)
@@ -85,7 +86,7 @@ public static class VehicleBuilder
         // joint's bellows (its two axles) and the last 2.6 m of the rear section (its back door, lamps and engine bay); the
         // bellows (9.0-10.6 m behind the front), the rear section's windows and its axle (14.6 m) go
         new Def { Name = "CityBus", Model = Detailed + "CityBus/scene.gltf", Preset = RealisticVehicleDynamics.CarPreset.CityBus, Length = 18.0f,
-                  CutFromFront = 9.0f, CutLength = 6.4f,
+                  CutFromFront = 9.0f, CutLength = 6.4f, BodyWidth = 2.55f,   // (the body 2.55 m, the legal width; its mirrors, 2 m up, pass over parked cars and posts)
                   Wheels = null, WheelRadius = 0.48f, Combine = true, Interior = true, Passenger = false, HeadFromFront = 1.15f, HeadHeight = 1.76f, HeadSide = 0.67f,
                   Remove = new[] { "Object_69", "Object_70", "Object_71", "Object_72", "Object_73" },
                   Credit = "\"A long City Bus (FULL INTERIOR)\" by Mixmamo.studio, shortened to 11.6 m" },
@@ -360,7 +361,7 @@ public static class VehicleBuilder
             {
                 float back = Mathf.Max(body.min.z, jointZ);
                 box.center = new Vector3(body.center.x, (bottom + body.max.y) / 2f, (back + body.max.z) / 2f);
-                box.size = new Vector3(body.size.x, body.max.y - bottom, body.max.z - back);
+                box.size = new Vector3(d.BodyWidth > 0f ? Mathf.Min(d.BodyWidth, body.size.x) : body.size.x, body.max.y - bottom, body.max.z - back);
             }
 
             // driver's and passenger's eyes, and what is placed relative to them

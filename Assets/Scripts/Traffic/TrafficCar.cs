@@ -73,7 +73,9 @@ public class TrafficCar : MonoBehaviour
         // (a root box that is not the body, as the 1 m cube many models carry: the size of what one sees, its meshes,
         // so an SUV or a van is not taken for a 4.5 by 1.8 m car and brushed past)
         var seen = SeenSize(out var centre);
-        if (seen.x > 0f && (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f || seen.y > length + 0.1f || seen.x > width + 0.1f))
+        // (a bus's or lorry's mirrors stand out 0.2-0.3 m a side above the cars: its box is the body)
+        float mirrors = length >= 6f ? 0.5f : 0.1f;
+        if (seen.x > 0f && (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f || seen.y > length + 0.1f || seen.x > width + mirrors))
         { length = Mathf.Max(length < 2.5f || length > 25f ? 0f : length, seen.y); width = Mathf.Max(width < 1.2f || width > 3.2f ? 0f : width, seen.x); }
         if (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f) return;   // (not a car's body)
         VehicleLength = length; VehicleWidth = width;
