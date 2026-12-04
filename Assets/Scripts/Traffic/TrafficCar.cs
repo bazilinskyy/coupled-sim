@@ -1155,6 +1155,14 @@ public class TrafficCar : MonoBehaviour
             if (along < 1f) continue;
             if (busStop < float.MaxValue && along >= busStop + offset)
             {
+                // (held short of it by something fixed, standing 4 s with the stop ahead: it waits there, as close as it gets;
+                // at Eindhoven's station a building's passage held a bus 12 m short of its stop for good)
+                if (_dwellUntil < 0f && Speed < 0.3f)
+                {
+                    if (_stopHeldSince < 0f) _stopHeldSince = Time.time;
+                    else if (Time.time - _stopHeldSince > 4f) _dwellUntil = Time.time + 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+                }
+                else _stopHeldSince = -1f;
                 what = _dwellUntil > 0f ? $"at its bus stop for {_dwellUntil - Time.time:F0} s more" : $"bus stop at {busStop + offset:F0} m";
                 return Leader.Stationary(Mathf.Max(0.1f, toStop + 2f));
             }
@@ -1923,7 +1931,7 @@ public class TrafficCar : MonoBehaviour
 
     // ---- buses at their stops
     int _isBus;
-    float _stopAt = -1f, _scanTo, _servedTo = -1f, _dwellUntil = -1f, _lastStart;
+    float _stopAt = -1f, _scanTo, _servedTo = -1f, _dwellUntil = -1f, _lastStart, _stopHeldSince = -1f;
     static readonly List<Vector3> _stopsNear = new List<Vector3>();
     /// <summary>-debugTraffic: stops buses pulled up at and waited at.</summary>
     public static int BusStopsServed;
