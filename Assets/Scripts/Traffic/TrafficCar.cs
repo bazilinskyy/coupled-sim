@@ -1874,7 +1874,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, buses waited at stops {BusStopsServed}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2039,7 +2039,11 @@ public class TrafficCar : MonoBehaviour
         _ahead.Clear();
         for (float d = 2f; d <= 30f; d += 2f) _ahead.Add(_circuit.GetRoutePoint(start + d).position);
         var across = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic ? CarTrafficLight.TurnArrow.Right : CarTrafficLight.TurnArrow.Left;
-        bool turnsAcross = TurnAfter(start) == across;
+        var turn = TurnAfter(start);
+        bool turnsAcross = turn == across;
+        // (a car turning gives way to the riders going straight on, the Dutch rule and every country's: on a cycle lane or
+        // path beside it, or crossing the road it turns into; not a rider to another)
+        bool yieldsToRiders = turn != CarTrafficLight.TurnArrow.None && !IsRider;
         float clearLane = (VehicleLength + 4f) / Mathf.Max(Speed, 3f) + 1.5f;
         float myHalfWidth = HalfWidth(transform);
         foreach (var cc in _cars)
@@ -2049,6 +2053,19 @@ public class TrafficCar : MonoBehaviour
             // (the same route, heading this way: followed, FindLeader; coming back towards this car: oncoming traffic)
             if (cc.tc != null && cc.tc._circuit == _circuit && Vector3.Dot(cc.fwd, transform.forward) >= -0.3f) continue;
             float facing = Vector3.Dot(cc.fwd, transform.forward);
+            bool rider = yieldsToRiders && RiderOf(cc.tc, c);
+            if (rider && facing > 0.3f)
+            {
+                // (on the side this car turns to, beside its lane: one ahead in its lane is followed, FindLeader)
+                float side = Vector3.Dot(Flat(cc.pos - me), transform.right) * (turn == CarTrafficLight.TurnArrow.Right ? 1f : -1f);
+                if (side < myHalfWidth + 0.2f) continue;
+                // a rider beside or behind this car, heading the same way, straight on across the road this car turns
+                // into (to the kerb side: the right, or the left in left-hand traffic): where its line crosses this car's
+                // path, it goes first while it would be there before this car had crossed it with a gap to spare
+                float at = RiderCrossing(cc, offset, myHalfWidth);
+                if (at < best) { best = at; _conflictWith = c; what = $"yielding to {c.name} riding straight on at {at:F0} m"; }
+                continue;
+            }
             if (facing > 0.3f) continue;
             // oncoming traffic counts only when it is in this lane (a head-on); crossing traffic from 0.6 m beside it
             float reach = facing < -0.7f ? LaneHalfWidth * LaneHalfWidth : (LaneHalfWidth + 0.6f) * (LaneHalfWidth + 0.6f);
@@ -2059,7 +2076,7 @@ public class TrafficCar : MonoBehaviour
             float further = tc != null ? tc.LeaderGap + 1f : float.PositiveInfinity;
             // turning across an oncoming vehicle's lane: further ahead, in steps of at most 1.5 m of its way (so its
             // positions do not skip the narrow strip where this car's path crosses its lane)
-            bool gap = turnsAcross && facing < -0.7f && vc >= 1f;
+            bool gap = (turnsAcross && facing < -0.7f || rider) && vc >= 1f;
             float horizon = gap ? 6f : 3f, dt = gap ? Mathf.Clamp(1.5f / vc, 0.1f, 0.5f) : 0.5f;
             // (a vehicle standing beside the path, oncoming or across, or crossing it, is in the way where its body comes
             // within half this one's width and 0.3 m of the path, whatever its heading: by its middle alone, a cyclist rode
@@ -2088,8 +2105,8 @@ public class TrafficCar : MonoBehaviour
                     // (a tie: the earlier spawned car goes first; a participant's vehicle before any traffic car)
                     int rank = tc != null ? tc._rank : int.MinValue;
                     bool theyFirst = slowBoth ? rank < _rank : tt < mine - 0.4f || Mathf.Abs(tt - mine) <= 0.4f && rank < _rank;
-                    if (gap) theyFirst = tt < mine + clearLane;
-                    if (theyFirst) { best = along; _conflictWith = c; what = $"yielding to {c.name} at {along:F0} m{(gap ? " (turning across)" : "")}"; }
+                    if (gap) theyFirst = rider ? tt < RiderGap(along) : tt < mine + clearLane;
+                    if (theyFirst) { best = along; _conflictWith = c; what = $"yielding to {c.name} at {along:F0} m{(rider && gap ? " (a rider, turning)" : gap ? " (turning across)" : "")}"; if (rider && gap) CountRiderYield(); }
                     break;
                 }
             }
@@ -2148,6 +2165,64 @@ public class TrafficCar : MonoBehaviour
             _scanTo = _stopAt >= 0f ? _stopAt + 2f : Mathf.Max(_scanTo, to);
         }
         return _stopAt < 0f ? float.MaxValue : _stopAt - start;
+    }
+
+    /// <summary>-debugTraffic: stops of turning cars giving way to riders.</summary>
+    public static int RiderYields;
+    float _riderYieldAt = -10f, _riderWaitSince = -1f;
+
+    /// <summary>
+    /// The gap (s) a turning car needs before a rider reaches the point <paramref name="along"/> m ahead where their
+    /// paths cross: the time to get there (at its speed, or speeding up at 1.5 m/s² from a crawl) and to have its body
+    /// past it (its length and a metre), at least 3 m/s by then. After 15 s of giving way to riders it goes on in front
+    /// of one that is no nearer than the time to get there and a second (as drivers do in a stream of cyclists: the rider
+    /// slows; a car waited 115 s for a stream of them).
+    /// </summary>
+    float RiderGap(float along)
+    {
+        float reach = Speed > 2f ? along / Speed : Mathf.Sqrt(2f * Mathf.Max(0f, along) / 1.5f);
+        float clear = (VehicleLength + 1f) / Mathf.Max(Speed, 3f);
+        bool impatient = _riderWaitSince >= 0f && Time.time - _riderYieldAt <= 2f && Time.time - _riderWaitSince > 15f;
+        return impatient ? reach + 1f : reach + clear;
+    }
+
+    /// <summary>-debugTraffic: counts a car's giving way to riders once a stop (not again within 2 s of the last).</summary>
+    void CountRiderYield()
+    {
+        if (Time.time - _riderYieldAt > 2f) { RiderYields++; _riderWaitSince = Time.time; }
+        _riderYieldAt = Time.time;
+    }
+
+    /// <summary>
+    /// The distance along this car's path to where a rider heading the same way, straight on, crosses it (its line within
+    /// the halves of both and 0.5 m), when the rider is to go first there: moving, it reaches that point within 6 s and
+    /// before this car has got past it (<see cref="RiderGap"/>); and this car can still stop before it.
+    /// float.MaxValue otherwise.
+    /// </summary>
+    float RiderCrossing(CachedCar cc, float offset, float myHalfWidth)
+    {
+        float vr = cc.tc != null ? cc.tc.Speed : SpeedOf(cc.t);
+        if (vr < 1.5f) return float.MaxValue;
+        var rf = Flat(cc.fwd).normalized;
+        float reach = myHalfWidth + 0.4f + 0.5f;
+        for (int k = 0; k < _ahead.Count; k++)
+        {
+            var d = Flat(_ahead[k] - cc.pos);
+            float s = Vector3.Dot(d, rf);
+            if (s < -1f) continue;
+            if (Mathf.Abs(Vector3.Cross(rf, d).y) > reach) continue;
+            float along = (k + 1) * 2f + offset;
+            // (its line under this car's front now: riding alongside it; where the path crosses it further on, if it does)
+            if (along - VehicleLength / 2f < 0.5f) continue;
+            // committed: it could not stop before that point braking at 4 m/s²
+            if (Speed > 0.5f && along - VehicleLength / 2f < 1f + Speed * Speed / 8f) return float.MaxValue;
+            float theirs = Mathf.Max(0f, s) / vr;
+            if (theirs > 6f) return float.MaxValue;
+            if (theirs >= RiderGap(along)) return float.MaxValue;
+            CountRiderYield();
+            return along;
+        }
+        return float.MaxValue;
     }
 
     readonly Dictionary<Transform, (Vector3 pos, float time, float speed)> _speedCache = new Dictionary<Transform, (Vector3, float, float)>();
