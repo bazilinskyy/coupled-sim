@@ -1922,8 +1922,23 @@ public class TrafficCar : MonoBehaviour
                 foreach (var cc in _cars)
                     if (cc.tc != null && cc.t != me.t && cc.tc._stoppedSince > 0f && Time.time - cc.tc._stoppedSince > 5f && Flat2(cc.pos - me.pos) < 60f * 60f)
                         Debug.Log($"TrafficDebug: near the participant, stopped {Time.time - cc.tc._stoppedSince:F0} s: {cc.name} at ({cc.pos.x:F1},{cc.pos.z:F1}): {cc.tc.LeaderDescription}");
+            // (-debugStopsAt x,z: the same within 30 m of that point, to follow a jam away from the participant)
+            if (_stopsFocus == null)
+            {
+                _stopsFocus = new Vector3(float.NaN, 0f, 0f);
+                int ia = System.Array.IndexOf(CommandLine.Args, "-debugStopsAt");
+                if (ia >= 0 && ia + 1 < CommandLine.Args.Length && CommandLine.Args[ia + 1].Split(',') is var xz && xz.Length == 2
+                    && float.TryParse(xz[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
+                    && float.TryParse(xz[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz))
+                    _stopsFocus = new Vector3(fx, 0f, fz);
+            }
+            if (!float.IsNaN(_stopsFocus.Value.x))
+                foreach (var cc in _cars)
+                    if (cc.tc != null && cc.tc._stoppedSince > 0f && Time.time - cc.tc._stoppedSince > 5f && Flat2(cc.pos - _stopsFocus.Value) < 30f * 30f)
+                        Debug.Log($"TrafficDebug: at the focus, stopped {Time.time - cc.tc._stoppedSince:F0} s: {cc.name} at ({cc.pos.x:F1},{cc.pos.z:F1}) heading {Mathf.Atan2(cc.fwd.x, cc.fwd.z) * Mathf.Rad2Deg:F0}: {cc.tc.LeaderDescription}");
         }
     }
+    static Vector3? _stopsFocus;
     float _maxOff; Vector3 _maxOffAt;
     /// <summary>-debugTraffic: how far the vehicle is beside its route's line (m, to the right positive), from the nearest
     /// point of the route within 15 m of its progress point.</summary>
