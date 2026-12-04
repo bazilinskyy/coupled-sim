@@ -81,13 +81,14 @@ public static class VehicleBuilder
                   Wheels = null, WheelRadius = 0.48f, Combine = true, ArticulationFromFront = 10.6f, Interior = true, Passenger = false, HeadFromFront = 1.15f, HeadHeight = 1.76f, HeadSide = 0.67f,
                   Remove = new[] { "Object_69", "Object_70", "Object_71", "Object_72", "Object_73" },   // the model's own seated driver (our driver figure takes the seat)
                   Credit = "\"A long City Bus (FULL INTERIOR)\" by Mixmamo.studio" },
-        // a rigid 12 m city bus from the same model: the front section to just ahead of the joint (its two axles) and the
-        // last 2.1 m of the rear section (the back with its lamps); the joint, the rear section's windows and its axle go
+        // a rigid city bus of 11.6 m (as a VDL Citea LLE or a Citaro K) from the same model: the front section up to the
+        // joint's bellows (its two axles) and the last 2.6 m of the rear section (its back door, lamps and engine bay); the
+        // bellows (9.0-10.6 m behind the front), the rear section's windows and its axle (14.6 m) go
         new Def { Name = "CityBus", Model = Detailed + "CityBus/scene.gltf", Preset = RealisticVehicleDynamics.CarPreset.CityBus, Length = 18.0f,
-                  CutFromFront = 9.95f, CutLength = 5.95f,
+                  CutFromFront = 9.0f, CutLength = 6.4f,
                   Wheels = null, WheelRadius = 0.48f, Combine = true, Interior = true, Passenger = false, HeadFromFront = 1.15f, HeadHeight = 1.76f, HeadSide = 0.67f,
                   Remove = new[] { "Object_69", "Object_70", "Object_71", "Object_72", "Object_73" },
-                  Credit = "\"A long City Bus (FULL INTERIOR)\" by Mixmamo.studio, shortened to 12 m" },
+                  Credit = "\"A long City Bus (FULL INTERIOR)\" by Mixmamo.studio, shortened to 11.6 m" },
         new Def { Name = "DafXF95", Model = Detailed + "DafXF95/daf_xf_95.glb", Preset = RealisticVehicleDynamics.CarPreset.Truck, Length = 7.45f,
                   Wheels = null, WheelRadius = 0.53f, Combine = true, Interior = true, HeadFromFront = 1.25f, HeadHeight = 2.45f, HeadSide = 0.82f,
                   Credit = "\"DAF XF 95\" by Kabourek Roman" },
