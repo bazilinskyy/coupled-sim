@@ -338,8 +338,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         RoadSpeedLimits.Build(gen.Roads);
         RoadLanes.Build(gen.Roads);
         BusStops.Build(gen.BusStopPoints);
+        JunctionPriority.Build(gen.Roads, FindObjectsByType<TrafficSign>());
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
-        Debug.Log($"MapTraffic: {Routes.Count} routes ({Routes.Sum(r => r.OpenLength) / 1000f:F1} km of lanes){(sumoRuns ? ", SUMO runs the traffic" : "")}, {BusStops.Count} bus stops");
+        Debug.Log($"MapTraffic: {Routes.Count} routes ({Routes.Sum(r => r.OpenLength) / 1000f:F1} km of lanes){(sumoRuns ? ", SUMO runs the traffic" : "")}, {BusStops.Count} bus stops, {JunctionPriority.GiveWaySigns} give-way and stop signs for the junctions' rules");
 
         if (AutopilotKmh > 0f) Autopilot();
         if ((!sumoRuns || _forced) && CarsPerKm > 0f) yield return SpawnCars();

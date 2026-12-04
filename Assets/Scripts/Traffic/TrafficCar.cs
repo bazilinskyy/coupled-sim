@@ -1874,7 +1874,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields}, buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2046,6 +2046,7 @@ public class TrafficCar : MonoBehaviour
         bool yieldsToRiders = turn != CarTrafficLight.TurnArrow.None && !IsRider;
         float clearLane = (VehicleLength + 4f) / Mathf.Max(Speed, 3f) + 1.5f;
         float myHalfWidth = HalfWidth(transform);
+        UpdatePriority();
         foreach (var cc in _cars)
         {
             var c = cc.t;
@@ -2076,7 +2077,10 @@ public class TrafficCar : MonoBehaviour
             float further = tc != null ? tc.LeaderGap + 1f : float.PositiveInfinity;
             // turning across an oncoming vehicle's lane: further ahead, in steps of at most 1.5 m of its way (so its
             // positions do not skip the narrow strip where this car's path crosses its lane)
-            bool gap = (turnsAcross && facing < -0.7f || rider) && vc >= 1f;
+            // the rules of the road at a junction without lights (JunctionPriority): one giving way waits for a gap as one
+            // turning across does; one with priority stops only for one that could no longer stop before its path
+            int prio = facing >= -0.7f && !rider ? PriorityOver(tc, c.position, fwd) : 0;
+            bool gap = (turnsAcross && facing < -0.7f || rider || prio < 0) && vc >= 1f;
             float horizon = gap ? 6f : 3f, dt = gap ? Mathf.Clamp(1.5f / vc, 0.1f, 0.5f) : 0.5f;
             // (a vehicle standing beside the path, oncoming or across, or crossing it, is in the way where its body comes
             // within half this one's width and 0.3 m of the path, whatever its heading: by its middle alone, a cyclist rode
@@ -2106,12 +2110,61 @@ public class TrafficCar : MonoBehaviour
                     int rank = tc != null ? tc._rank : int.MinValue;
                     bool theyFirst = slowBoth ? rank < _rank : tt < mine - 0.4f || Mathf.Abs(tt - mine) <= 0.4f && rank < _rank;
                     if (gap) theyFirst = rider ? tt < RiderGap(along) : tt < mine + clearLane;
-                    if (theyFirst) { best = along; _conflictWith = c; what = $"yielding to {c.name} at {along:F0} m{(rider && gap ? " (a rider, turning)" : gap ? " (turning across)" : "")}"; if (rider && gap) CountRiderYield(); }
+                    else if (prio > 0) theyFirst = vc < 1f ? tt == 0f : tt < vc / 8f + 1f / vc;
+                    if (theyFirst) { best = along; _conflictWith = c; what = $"yielding to {c.name} at {along:F0} m{(rider && gap ? " (a rider, turning)" : prio < 0 && gap ? " (" + _prioWhy + ")" : gap ? " (turning across)" : "")}"; if (rider && gap) CountRiderYield(); else if (prio < 0 && gap) CountPriorityYield(); }
                     break;
                 }
             }
         }
         return best;
+    }
+
+    // ---- the rules of the road at junctions without lights (JunctionPriority)
+    float _prioAt = -10f, _priorityYieldAt = -10f;
+    int _prioRank = 1;
+    bool _prioRoundabout, _prioSign;
+    Vector3 _signAt;
+    string _prioWhy;
+    /// <summary>-debugTraffic: stops giving way by the junction's rules (signs, roundabouts, a major road, from the right).</summary>
+    public static int PriorityYields;
+
+    /// <summary>This vehicle's road (its class, a roundabout) and whether it has passed a give-way or stop sign for the
+    /// junction ahead (until 30 m past the sign), every half second.</summary>
+    void UpdatePriority()
+    {
+        if (Time.time - _prioAt < 0.5f || !JunctionPriority.Any) return;
+        _prioAt = Time.time;
+        var p = transform.position; var f = transform.forward;
+        if (JunctionPriority.RoadAt(p, f, out var rank, out var roundabout)) { _prioRank = rank; _prioRoundabout = roundabout; }
+        float sign = JunctionPriority.SignAhead(p, f, 35f);
+        if (sign >= 0f) { _prioSign = true; _signAt = p + Flat(f).normalized * sign; }
+        else if (_prioSign && Flat2(p - _signAt) > 30f * 30f) _prioSign = false;
+    }
+
+    /// <summary>Who goes first at a junction without lights, this vehicle or <paramref name="o"/> crossing its path: 1 this
+    /// one, -1 the other (and <see cref="_prioWhy"/> why), 0 neither by the rules (riders, an all-way stop, a vehicle
+    /// that is not crossing from a side): the first there goes first.</summary>
+    int PriorityOver(TrafficCar o, Vector3 oPos, Vector3 oFwd)
+    {
+        if (o == null || IsRider || o.IsRider || !JunctionPriority.Any) return 0;
+        o.UpdatePriority();
+        if (_prioSign != o._prioSign) { _prioWhy = "a give-way sign"; return _prioSign ? -1 : 1; }
+        if (_prioSign) return 0;
+        if (_prioRoundabout != o._prioRoundabout) { _prioWhy = "entering a roundabout"; return _prioRoundabout ? 1 : -1; }
+        if (_prioRank != o._prioRank) { _prioWhy = "a major road"; return _prioRank > o._prioRank ? 1 : -1; }
+        // the same class: from the right first (from the left in left-hand traffic)
+        float side = Vector3.Dot(Flat(oPos - transform.position), transform.right), heading = Vector3.Dot(Flat(oFwd), transform.right);
+        bool fromRight = side > 0f && heading < -0.3f, fromLeft = side < 0f && heading > 0.3f;
+        if (OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic) (fromRight, fromLeft) = (fromLeft, fromRight);
+        _prioWhy = "from the right";
+        return fromRight ? -1 : fromLeft ? 1 : 0;
+    }
+
+    /// <summary>-debugTraffic: counts giving way by the rules once a stop (not again within 2 s of the last).</summary>
+    void CountPriorityYield()
+    {
+        if (Time.time - _priorityYieldAt > 2f) PriorityYields++;
+        _priorityYieldAt = Time.time;
     }
 
     // ---- buses at their stops
