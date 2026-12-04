@@ -73,7 +73,9 @@ public class TrafficCar : MonoBehaviour
         // (a root box that is not the body, as the 1 m cube many models carry: the size of what one sees, its meshes,
         // so an SUV or a van is not taken for a 4.5 by 1.8 m car and brushed past)
         var seen = SeenSize(out var centre);
-        if (seen.x > 0f && (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f || seen.y > length + 0.1f || seen.x > width + 0.1f))
+        // (a bus's or lorry's mirrors stand out 0.2-0.3 m a side above the cars: its box is the body)
+        float mirrors = length >= 6f ? 0.5f : 0.1f;
+        if (seen.x > 0f && (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f || seen.y > length + 0.1f || seen.x > width + mirrors))
         { length = Mathf.Max(length < 2.5f || length > 25f ? 0f : length, seen.y); width = Mathf.Max(width < 1.2f || width > 3.2f ? 0f : width, seen.x); }
         if (length < 2.5f || length > 25f || width < 1.2f || width > 3.2f) return;   // (not a car's body)
         VehicleLength = length; VehicleWidth = width;
@@ -1799,8 +1801,17 @@ public class TrafficCar : MonoBehaviour
     }
     /// <summary>-debugTraffic: samples (every 0.25 s) of the moving cars, and of those more than 0.5 m and 1 m off their lane.</summary>
     public static int LaneSamples, LaneOff05, LaneOff10;
-    /// <summary>Its smallest turning circle (as AICar.SteerPursuit steers it): about 4.7 m for a car, 8-9 m for a lorry or bus.</summary>
-    float MinTurnRadius => Mathf.Clamp(0.6f * VehicleLength + 2f, 2.5f, 9f);
+    /// <summary>Its smallest turning circle (as AICar.SteerPursuit steers it): about 4.7 m for a car, 6.5 m for a lorry,
+    /// 7 m for a rigid bus and 8.4 m for an articulated one (<see cref="TurnRadiusFor"/>).</summary>
+    public float MinTurnRadius => TurnRadiusFor(VehicleLength, Articulated);
+    int _articulated;
+    bool Articulated { get { if (_articulated == 0) _articulated = GetComponent<ArticulatedTrailer>() != null ? 1 : -1; return _articulated > 0; } }
+
+    /// <summary>The smallest circle the middle of a vehicle <paramref name="length"/> long is steered round: 0.6 times its
+    /// length and 2 m (a car 4.7 m, a bicycle 3 m), at most 9 m. A rigid vehicle counts as 8.4 m long at most (7 m): a 12 m
+    /// bus, its wheelbase some 6 m, turns its middle round about 6 m; an articulated bus counts its front section, its rear
+    /// section pushing it on a tighter circle.</summary>
+    public static float TurnRadiusFor(float length, bool articulated) => Mathf.Clamp(0.6f * (articulated ? length : Mathf.Min(length, 8.4f)) + 2f, 2.5f, 9f);
     float _rideBlockUntil;
     static bool RiderOf(TrafficCar tc, Transform t) => tc != null ? tc.LaneHalfWidth < 1f : t != null && t.GetComponent<TwoWheelerController>() != null;
     /// <summary>The gap a car keeps behind a cyclist (or a moped rider): the model's own gap less 3 m and 0.8 s at its speed, so

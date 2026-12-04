@@ -107,6 +107,33 @@ public static class VehicleModelRig
         return list;
     }
 
+    /// <summary>A shorter vehicle from a long model: the piece <paramref name="length"/> long that starts
+    /// <paramref name="fromFront"/> behind the front goes (its triangles dropped; those that reach into it from either side
+    /// end at the cut), and the two parts close up about the middle, so the body stays centred.</summary>
+    static void Shorten(Transform root, List<Source> sources, float fromFront, float length)
+    {
+        float front = float.NegativeInfinity;
+        foreach (var s in sources) foreach (var tris in s.Tris) foreach (var i in tris) front = Mathf.Max(front, s.W[i].z);
+        float zA = front - fromFront, zB = zA - length, half = length / 2f;
+        bool In(float z) => z < zA && z > zB;
+        float Z(float z) => z >= zA ? z - half : z > zB ? zA - half : z + half;
+        int dropped = 0;
+        foreach (var s in sources)
+        {
+            for (int k = 0; k < s.Tris.Length; k++)
+            {
+                var t = s.Tris[k]; var keep = new List<int>(t.Length);
+                for (int j = 0; j + 2 < t.Length; j += 3)
+                    if (In(s.W[t[j]].z) && In(s.W[t[j + 1]].z) && In(s.W[t[j + 2]].z)) dropped++;
+                    else { keep.Add(t[j]); keep.Add(t[j + 1]); keep.Add(t[j + 2]); }
+                s.Tris[k] = keep.ToArray();
+            }
+            var inv = (root.worldToLocalMatrix * s.R.transform.localToWorldMatrix).inverse;
+            for (int i = 0; i < s.W.Length; i++) { var w = s.W[i]; w.z = Z(w.z); s.W[i] = w; s.V[i] = inv.MultiplyPoint3x4(w); }
+        }
+        Debug.Log($"VehicleModelRig: shortened by {length:F2} m from {fromFront:F2} m behind the front ({dropped} triangles dropped)");
+    }
+
     /// <summary>Bounds (root space) of the vertices used by triangles: models often carry stray unused vertices.</summary>
     public static Bounds DrawnBounds(Transform root, GameObject model)
     {
@@ -306,6 +333,7 @@ public static class VehicleModelRig
         var res = new Result();
         var steering = d.SteeringWheel != null ? model.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == d.SteeringWheel) : null;
         var sources = Sources(root, model, steering);
+        if (d.CutLength > 0f) Shorten(root, sources, d.CutFromFront, d.CutLength);
         bool first = true;
         foreach (var s in sources) foreach (var tris in s.Tris) foreach (var i in tris) { if (first) { res.Bounds = new Bounds(s.W[i], Vector3.zero); first = false; } else res.Bounds.Encapsulate(s.W[i]); }
         var b = res.Bounds;

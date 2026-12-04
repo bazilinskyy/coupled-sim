@@ -192,14 +192,14 @@ public class AICar : MonoBehaviour, IVehicle
     /// pure pursuit of the target point on the route. The path's curvature towards the target, 2x/L² (x: the target's
     /// sideways offset, L its distance), turns the vehicle at its own speed times that curvature, so it turns no faster
     /// than it moves (no turning on the spot, no orbiting a point it cannot reach), within its smallest turning circle
-    /// (by length: about 3 m for a bicycle, 4.7 m for a car, 8-9 m for trucks and buses), and the steering takes
+    /// (TrafficCar.TurnRadiusFor: about 3 m for a bicycle, 4.7 m for a car, 6.5-7 m for lorries and rigid buses, 8.4 m
+    /// for an articulated bus), and the steering takes
     /// about 0.1 s to follow (no jitter, no swerving).
     /// </summary>
     void SteerPursuit()
     {
         if (_trafficCar == null) _trafficCar = GetComponent<TrafficCar>();
-        float length = _trafficCar != null ? _trafficCar.VehicleLength : 4.5f;
-        float minRadius = Mathf.Clamp(0.6f * length + 2f, 2.5f, 9f);   // (car 4.7 m, bicycle 3 m, trucks and buses 8-9 m)
+        float minRadius = _trafficCar != null ? _trafficCar.MinTurnRadius : TrafficCar.TurnRadiusFor(4.5f, false);   // (car 4.7 m, bicycle 3 m, trucks and buses 6.5-8.4 m)
         // the point to pursue: on the route, 2.5 m plus 0.22 times the speed (m/s) ahead of the progress point (the
         // tracker's own target, 5 m and more ahead, cut tight corners by a metre or two: on a canal-side street, over the
         // quay's edge; 3 m plus a quarter of the speed, with the steering 0.2 s behind, still let a car swing 0.9 m out of
