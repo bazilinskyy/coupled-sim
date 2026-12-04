@@ -56,6 +56,7 @@ namespace CoupledSim.Tests
             RoadType.GetField("Line").SetValue(main, new System.Collections.Generic.List<Vector3> { new Vector3(-50f, 0f, 0f), new Vector3(50f, 0f, 0f) });
             RoadType.GetField("Width").SetValue(main, 7f);
             RoadType.GetField("Type").SetValue(main, "secondary");
+            RoadType.GetField("SpeedLimitKmh").SetValue(main, 80f);
             roads.Add(main);
             var side = Activator.CreateInstance(RoadType);
             RoadType.GetField("Line").SetValue(side, new System.Collections.Generic.List<Vector3> { new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, 60f) });
@@ -64,11 +65,14 @@ namespace CoupledSim.Tests
             RoadType.GetField("Roundabout").SetValue(side, false);
             roads.Add(side);
             Call("Build", roads, Array.CreateInstance(SignType, 0));
-            var args = new object[] { new Vector3(20f, 0f, 1f), Vector3.left, 0, false };
-            Assert.IsTrue((bool)JP.GetMethod("RoadAt").Invoke(null, args));
+            // (the overload with the speed limit: outside a built-up area from 60 km/h)
+            var roadAt = Array.Find(JP.GetMethods(BindingFlags.Public | BindingFlags.Static), m => m.Name == "RoadAt" && m.GetParameters().Length == 5);
+            var args = new object[] { new Vector3(20f, 0f, 1f), Vector3.left, 0, false, 0f };
+            Assert.IsTrue((bool)roadAt.Invoke(null, args));
             Assert.AreEqual(3, (int)args[2], "on the secondary road");
-            args = new object[] { new Vector3(0.5f, 0f, 30f), Vector3.back, 0, false };
-            Assert.IsTrue((bool)JP.GetMethod("RoadAt").Invoke(null, args));
+            Assert.AreEqual(80f, (float)args[4], "its speed limit");
+            args = new object[] { new Vector3(0.5f, 0f, 30f), Vector3.back, 0, false, 0f };
+            Assert.IsTrue((bool)roadAt.Invoke(null, args));
             Assert.AreEqual(1, (int)args[2], "on the residential street");
         }
     }
