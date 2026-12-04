@@ -21,6 +21,7 @@ namespace CoupledSim.Tests
         [TestCase("DafXF95", 4.48f, 0.53f)]             // XF95 6x2: 3.80 m + half the 1.35 m tandem, 315/80 R22.5
         [TestCase("BoxTruck", 4.1f, 0.40f)]
         [TestCase("ArticulatedBus", 5.1f, 0.48f)]       // front section of an 18 m articulated bus
+        [TestCase("CityBus", 5.1f, 0.48f)]              // the 12 m bus cut from it keeps the front section's axles
         public void WheelsSitWhereTheModelHasThem(string name, float wheelbase, float radius)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Cars/Vehicles/Drivable{name}.prefab");
@@ -47,13 +48,25 @@ namespace CoupledSim.Tests
         [Test]
         public void InteriorsHaveADriverSeatInside()
         {
-            foreach (var name in new[] { "ToyotaCorolla", "LandRoverDefender", "DafXF95", "ArticulatedBus" })
+            foreach (var name in new[] { "ToyotaCorolla", "LandRoverDefender", "DafXF95", "ArticulatedBus", "CityBus" })
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Cars/Vehicles/Drivable{name}.prefab");
                 var eye = prefab.transform.InverseTransformPoint(prefab.transform.Find("DriverLogic/CameraPositionSet").position);
                 var box = prefab.GetComponent<BoxCollider>();
                 Assert.IsTrue(new Bounds(box.center, box.size + Vector3.one * 0.1f).Contains(eye), $"{name}: driver's eyes {eye} outside the body");
             }
+        }
+
+        [Test]
+        public void TheCityBusIsARigidTwelveMetres()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Cars/Vehicles/DrivableCityBus.prefab");
+            Assert.IsNotNull(prefab);
+            var box = prefab.GetComponent<BoxCollider>();
+            Assert.AreEqual(12.0f, box.size.z * prefab.transform.localScale.z, 0.3f, "length");
+            Assert.AreEqual(0f, box.center.z, 0.6f, "the body centred on the vehicle");
+            Assert.IsNull(prefab.GetComponent(TypeNamed("ArticulatedTrailer")), "no rear section");
+            Assert.IsNull(prefab.transform.Find("Rear section"));
         }
 
         [Test]
