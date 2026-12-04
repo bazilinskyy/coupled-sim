@@ -145,6 +145,7 @@ public partial class OsmMapGenerator
                 var thruC = g - exitSide * (laneW / 2f);
                 Panel(thruC, Math.Max(3.2f, Math.Min(2f, lanes - 1) * laneW * 0.9f), through);
             }
+            _gantrySpots.Add(g);
             GantryCount++;
         }
         if (GantryCount == 0) return;

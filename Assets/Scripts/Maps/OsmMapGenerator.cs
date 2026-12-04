@@ -4554,7 +4554,8 @@ public partial class OsmMapGenerator
         Emit(props, "Hedges", hedges, green, true);
         Emit(props, "Walls", walls, brickWall, true);
         Gantries(props, noisePosts, metal);
-        if (NoiseBarrierCount + GantryCount > 0)
+        MotorwayFurniture(props, noisePosts);
+        if (NoiseBarrierCount + GantryCount + MatrixPortalCount > 0)
         {
             Emit(props, "Noise barriers", noiseBarriers, noisePanel, true);
             Emit(props, "Noise barrier posts and gantries", noisePosts, metal, true);
