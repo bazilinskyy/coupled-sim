@@ -1179,7 +1179,7 @@ public class TrafficCar : MonoBehaviour
         if (sameCar != null && sameAlong <= conflict && sameAlong < step + offset)
         {
             what = $"car {sameCar.name} at {sameAlong:F0} m (same route)";
-            _blocker = sameCar.transform; return Leader.Vehicle(Mathf.Max(0.1f, BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform)), sameCar.Speed);
+            _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
         }
         var prevP = _circuit.GetRoutePoint(start).position;
         var prevSeg = _circuit.GetRoutePoint(start - step).position;
@@ -1228,7 +1228,7 @@ public class TrafficCar : MonoBehaviour
             if (along >= sameAlong && sameCar != null)
             {
                 what = $"car {sameCar.name} at {sameAlong:F0} m (same route)";
-                _blocker = sameCar.transform; return Leader.Vehicle(Mathf.Max(0.1f, BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform)), sameCar.Speed);
+                _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
             }
 
             if (along <= 42f)
@@ -1240,7 +1240,7 @@ public class TrafficCar : MonoBehaviour
                     if (BodyDist(p, c) >= myReach + wide && BodyDist((segFrom + p) / 2f, c) >= myReach + wide) continue;
                     if (along - step < 0.5f && Vector3.Dot(Flat(c.pos - me), myFwd) < 0f) continue;   // (behind it)
                     what = $"{c.name} standing in the way at {along:F0} m";
-                    _blocker = c.t; return Leader.Stationary(Mathf.Max(0.1f, BehindRider(along - step / 2f - VehicleLength / 2f, c.tc, c.t)));
+                    _blocker = c.t; return Queue(BehindRider(along - step / 2f - VehicleLength / 2f, c.tc, c.t), 0f, start, offset, ref what);
                 }
 
             for (int i = 0; i < _nearCars.Count; i++)
@@ -1266,7 +1266,7 @@ public class TrafficCar : MonoBehaviour
                     float leaderSpeed = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
                     what = $"car {c.name} at {at:F0} m";
                     // (centre to centre: half of each one's length; a participant's car without TrafficCar taken as 4.5 m)
-                    _blocker = c.t; return Leader.Vehicle(Mathf.Max(0.1f, BehindRider(at - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f, c.tc, c.t)), leaderSpeed);
+                    _blocker = c.t; return Queue(BehindRider(at - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f, c.tc, c.t), leaderSpeed, start, offset, ref what);
                 }
             }
             if (YieldToPedestrians)
@@ -1814,6 +1814,27 @@ public class TrafficCar : MonoBehaviour
     public static float TurnRadiusFor(float length, bool articulated) => Mathf.Clamp(0.6f * (articulated ? length : Mathf.Min(length, 8.4f)) + 2f, 2.5f, 9f);
     float _rideBlockUntil;
     static bool RiderOf(TrafficCar tc, Transform t) => tc != null ? tc.LaneHalfWidth < 1f : t != null && t.GetComponent<TwoWheelerController>() != null;
+    /// <summary>
+    /// Following a vehicle ahead (gap: from this one's front to its back): as <see cref="Leader.Vehicle"/>, but behind a
+    /// queue that stands or crawls (under 2 m/s) a vehicle does not move up onto a lane or cycle route that crosses its
+    /// way, where it would stand across it: it waits before it until there is room beyond (as drivers keep a junction
+    /// clear, and cyclists the road they cross). Central Eindhoven: a queue of cyclists backed up across a car lane, and
+    /// the car waited in front of them for two minutes.
+    /// </summary>
+    Leader Queue(float gap, float leaderSpeed, float start, float offset, ref string what)
+    {
+        if (leaderSpeed < 2f && gap > 0.5f)
+        {
+            float back = KeepLanesClear(start, offset, gap);
+            if (back > 0f)
+            {
+                what += $" (clear of the lane it crosses, {back:F0} m back)";
+                return Leader.Stationary(Mathf.Max(0.1f, gap - back));
+            }
+        }
+        return Leader.Vehicle(Mathf.Max(0.1f, gap), leaderSpeed);
+    }
+
     /// <summary>The gap a car keeps behind a cyclist (or a moped rider): the model's own gap less 3 m and 0.8 s at its speed, so
     /// it stays 5 m and about 2 s back and slows early, as drivers do behind a rider (a rider behind a rider: its own gap).</summary>
     float BehindRider(float gap, TrafficCar otc, Transform ot) => !IsRider && RiderOf(otc, ot) ? gap - 3f - 0.8f * Speed : gap;
@@ -1933,8 +1954,23 @@ public class TrafficCar : MonoBehaviour
                 foreach (var cc in _cars)
                     if (cc.tc != null && cc.t != me.t && cc.tc._stoppedSince > 0f && Time.time - cc.tc._stoppedSince > 5f && Flat2(cc.pos - me.pos) < 60f * 60f)
                         Debug.Log($"TrafficDebug: near the participant, stopped {Time.time - cc.tc._stoppedSince:F0} s: {cc.name} at ({cc.pos.x:F1},{cc.pos.z:F1}): {cc.tc.LeaderDescription}");
+            // (-debugStopsAt x,z: the same within 30 m of that point, to follow a jam away from the participant)
+            if (_stopsFocus == null)
+            {
+                _stopsFocus = new Vector3(float.NaN, 0f, 0f);
+                int ia = System.Array.IndexOf(CommandLine.Args, "-debugStopsAt");
+                if (ia >= 0 && ia + 1 < CommandLine.Args.Length && CommandLine.Args[ia + 1].Split(',') is var xz && xz.Length == 2
+                    && float.TryParse(xz[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
+                    && float.TryParse(xz[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz))
+                    _stopsFocus = new Vector3(fx, 0f, fz);
+            }
+            if (!float.IsNaN(_stopsFocus.Value.x))
+                foreach (var cc in _cars)
+                    if (cc.tc != null && cc.tc._stoppedSince > 0f && Time.time - cc.tc._stoppedSince > 5f && Flat2(cc.pos - _stopsFocus.Value) < 30f * 30f)
+                        Debug.Log($"TrafficDebug: at the focus, stopped {Time.time - cc.tc._stoppedSince:F0} s: {cc.name} at ({cc.pos.x:F1},{cc.pos.z:F1}) heading {Mathf.Atan2(cc.fwd.x, cc.fwd.z) * Mathf.Rad2Deg:F0}: {cc.tc.LeaderDescription}");
         }
     }
+    static Vector3? _stopsFocus;
     float _maxOff; Vector3 _maxOffAt;
     /// <summary>-debugTraffic: how far the vehicle is beside its route's line (m, to the right positive), from the nearest
     /// point of the route within 15 m of its progress point.</summary>

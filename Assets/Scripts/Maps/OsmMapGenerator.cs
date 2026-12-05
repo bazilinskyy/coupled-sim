@@ -2593,12 +2593,15 @@ public partial class OsmMapGenerator
         var realLamps = MapExtras.Load(DataName, "lamps", _proj, out var lampCredit);
         // a pole that the road's width (estimated from OpenStreetMap) puts in the carriageway stands at its edge, as
         // trees do (traffic cars held by poles stopped and the cars behind them ran into them)
-        int lampsMoved = 0;
+        int lampsMoved = 0, lampsOffCyclePaths = 0;
         V2 PoleOffCarriageway(V2 q)
         {
-            if (!InCarriageway(q, 0.3f, 0.6f, out var edge)) return q;
-            lampsMoved++;
-            return edge;
+            if (InCarriageway(q, 0.3f, 0.6f, out var edge)) { lampsMoved++; q = edge; }
+            // and off a cycle path, beside it (two register lamps in a cycle path in central Eindhoven held up the riders,
+            // and their queue back across the street held up the cars for over a minute)
+            var off = OffCyclePaths(q, roadWays);
+            if (V2.DistanceSquared(off, q) > 1e-4f) lampsOffCyclePaths++;
+            return off;
         }
         if (realLamps != null && _assets != null && _assets.StreetLamp != null)
         {
@@ -2630,6 +2633,7 @@ public partial class OsmMapGenerator
                 CullWhenSmall(go, 0.008f);
             }
         if (lampsMoved > 0) Debug.Log($"OsmMap: {lampsMoved} street lamps moved out of the carriageway to its edge");
+        if (lampsOffCyclePaths > 0) Debug.Log($"OsmMap: {lampsOffCyclePaths} street lamps moved off cycle paths to their side");
         Debug.Log($"OsmMap: {lamps.Count} street lamps along the streets (every 25 m), {lamps.Count(l => new Vector2(l.p.x, l.p.z).magnitude < 150f)} within 150 m of the centre, {realLamps?.Count ?? -1} from a register");
         if (_assets != null && _assets.Trees != null && _assets.Trees.Length > 0)
         {
