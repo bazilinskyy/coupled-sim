@@ -159,7 +159,7 @@ PICTURES = {
     "animals": lambda: grid(3, 600, 338, [view("animals-ghent", 0), view("animals-ghent2", 0), view("animals-ghent2", 1)]),
     "building_walls": lambda: grid(1, 1200, 450, [view("facade-london", 4), view("rwd-groundfloor", 0)]),
     "city_maps": lambda: grid(2, 640, 360, [view("cm-Eindhoven", 0), view("cm-Tokyo", 1), view("cm-NewYork", 1), view("cm-Sydney", 0)]),
-    "city_maps_3dbag": lambda: grid(2, 800, 450, [view("bag-delft", 0), own("shelter-delft"), view("bag-ein-stop", 1), own("bag-ein-stop")]),
+    "city_maps_3dbag": lambda: grid(2, 800, 450, [view("bag-delft", 0), own("shelter-delft"), view("bag-ein-stop", 1), view("bag-ein-stop", 0, crop=(0.3, 0.0, 1.0, 0.7))]),
     "city_night": lambda: grid(2, 800, 450, [view("night-ny", 2), view("night-sydney", 0)]),
     "citygml_newyork_montreal": lambda: grid(2, 800, 450, [view("citygml-ny", 1), view("citygml-mtl", 1)]),
     "cyclist": lambda: grid(2, 600, 450, [view("bike-ghent", 0, crop=(0.0, 0.0, 0.75, 1.0)), view("bike-ghent", 3, crop=(0.25, 0.0, 1.0, 1.0))]),
