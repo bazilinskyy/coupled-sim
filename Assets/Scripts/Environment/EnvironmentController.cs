@@ -491,6 +491,52 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         UpdateLiveReflections();
     }
 
+    // ---- the town's lit windows at night
+    // The town's buildings (MainScene) share one texture atlas, Buildings_DS_Atlas, with no light of its own: at night every
+    // window stayed dark while the street lamps were on. Three light maps for it (Resources/TownWindowLights_0..2, made by
+    // Tools/town_window_lights.py: two in five of its windows lit, each map different) go one to each building part, at
+    // random by its place, faded in at dusk as the city maps' windows are (fully lit 4° below the horizon).
+    List<(Renderer r, int index, int variant)> _townWindows;
+    Texture2D[] _townWindowMaps;
+    MaterialPropertyBlock _townMpb;
+    float _townWindowLevel = -1f;
+
+    void UpdateTownWindows(float elevation)
+    {
+        if (_townWindows == null)
+        {
+            _townWindows = new List<(Renderer, int, int)>();
+            if (OsmMap.Current != null) return;
+            _townWindowMaps = new[] { Resources.Load<Texture2D>("TownWindowLights_0"), Resources.Load<Texture2D>("TownWindowLights_1"), Resources.Load<Texture2D>("TownWindowLights_2") };
+            if (_townWindowMaps.Any(t => t == null)) return;
+            foreach (var r in FindObjectsByType<MeshRenderer>())
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] != null && mats[i].name.StartsWith("Buildings_DS_Atlas"))
+                    {
+                        var p = r.transform.position;
+                        int v = (int)((uint)(Mathf.RoundToInt(p.x) * 73856093 ^ Mathf.RoundToInt(p.z) * 19349663 ^ i * 83492791) % 3u);
+                        _townWindows.Add((r, i, v));
+                    }
+            }
+            _townMpb = new MaterialPropertyBlock();
+        }
+        if (_townWindows.Count == 0) return;
+        float level = Mathf.Clamp01((2f - elevation) / 6f);
+        if (Mathf.Abs(level - _townWindowLevel) < 0.01f) return;
+        _townWindowLevel = level;
+        var c = Color.white * (1.4f * level);
+        foreach (var (r, i, v) in _townWindows)
+        {
+            if (r == null) continue;
+            r.GetPropertyBlock(_townMpb, i);
+            _townMpb.SetTexture("_EmissionMap", _townWindowMaps[v]);
+            _townMpb.SetColor("_EmissionColor", c);
+            r.SetPropertyBlock(_townMpb, i);
+        }
+    }
+
     float _nextLampUpdate;
     readonly List<(float d, Light l)> _lampOrder = new List<(float, Light)>();
 
@@ -802,6 +848,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
 
         StreetLightsOn = elevation < 4f || (clouds > 0.8f && elevation < 12f);
         UpdateStreetLights(true);
+        UpdateTownWindows(elevation);
 
         Rain = rain;
         SetRain(rain);

@@ -462,7 +462,8 @@ The town (`MainScene`, with a night version `MainScene-night`) is a model of a U
 - a half-clover interchange for the motorway;
 - 10 intersections with traffic lights that can be turned on and off before the experiment or programmatically at runtime;
 - 34 zebra crossings;
-- static objects (buildings, parked cars, trees).
+- static objects (buildings, parked cars, trees);
+- at night, two in five windows lit, warm white mostly (light maps for the buildings' texture atlas made by `Tools/town_window_lights.py`, one of three per building part).
 
 `DriverTestScene` is a small scene for trying out the driven car.
 
