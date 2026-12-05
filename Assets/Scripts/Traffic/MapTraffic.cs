@@ -526,10 +526,22 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
             return room[route] = 0.9f + 0.4f - 0.15f;
         }
-        int keptOff = 0, keptNarrow = 0;
+        int keptOff = 0, keptNarrow = 0, moved = 0, busesPlaced = 0;
+        // (a truck or bus that cannot drive the route it was drawn for is owed to the next route it can drive, so their
+        // share holds: swapped for a car, central Eindhoven, whose routes nearly all turn tighter than a city bus can, had
+        // hardly any buses at the default share, though bus lines run along its main roads)
+        var owed = new List<AICar>();
+        bool Fits(AICar q, WaypointCircuit route) => (TurnRadius(q) <= 5f || TurnRadius(q) <= Tightest(route) + 0.5f) && (HalfWidthOf(q) <= 1.1f || HalfWidthOf(q) <= RoomBesideLane(route));
         AICar PickFor(WaypointCircuit route)
         {
-            var car = Pick();
+            for (int k = 0; k < owed.Count; k++)
+                if (Fits(owed[k], route)) { var o = owed[k]; owed.RemoveAt(k); moved++; return o; }
+            var drawn = Pick();
+            if (TurnRadius(drawn) > 5f && !Fits(drawn, route) && owed.Count < 20) owed.Add(drawn);
+            return PickCar(route, drawn);
+        }
+        AICar PickCar(WaypointCircuit route, AICar car)
+        {
             if (HalfWidthOf(car) > 1.1f && HalfWidthOf(car) > RoomBesideLane(route))
             {
                 keptNarrow++;
@@ -584,6 +596,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             spawn.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(dir.normalized, Vector3.up));
             var p = spawnParams;
             p.SpawnPoint = spawn; p.Track = route; p.Car = PickFor(route);
+            if (IsBus(p.Car)) busesPlaced++;
             p.color = Colors[rng.Next(Colors.Length)]; p.SpawnDriver = true;
             var car = Spawn(p, false);
             car.GetComponent<WaypointProgressTracker>().SetProgress(d);
@@ -604,7 +617,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (count % 10 == 0) yield return null;
         }
         Destroy(spawn.gameObject);
-        if (keptOff > 0) Debug.Log($"MapTraffic: {keptOff} trucks or buses swapped for vehicles that turn tighter (their routes bend tighter than they can)");
+        if (keptOff > 0 || busesPlaced > 0) Debug.Log($"MapTraffic: {keptOff} trucks or buses swapped for vehicles that turn tighter (their routes bend tighter than they can), {moved} of them placed on other routes instead{(owed.Count > 0 ? $", {owed.Count} on none" : "")}; {busesPlaced} buses in all");
         if (keptNarrow > 0) Debug.Log($"MapTraffic: {keptNarrow} wide vehicles swapped for narrower ones (their routes pass parked cars, posts or walls too near for their width)");
         Debug.Log($"MapTraffic: {count} cars{(places.Count > MaxCars && placed.Count > 0 ? $" (of {places.Count} places at {CarsPerKm} per km: those within {Mathf.Sqrt(placed.Max(Near)):F0} m of the participants{(_wayAhead.Count > 0 ? " and of the autopilot's way ahead" : "")})" : "")}");
         yield return SpawnCyclists();
