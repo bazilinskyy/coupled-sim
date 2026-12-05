@@ -2352,28 +2352,42 @@ public class MapRouteRecycler : MonoBehaviour
     }
 
     /// <summary>Moves it to its route's start, where its body stands clear and no other vehicle is near (and, when
-    /// <paramref name="unseen"/>, no participant within 40 m).</summary>
+    /// <paramref name="unseen"/>, no participant within 40 m): the first such place in the route's first 40 m, else further
+    /// on, up to 160 m, where no participant is within 80 m (a queue at the route's start, every place in its first 40 m
+    /// within 12 m of a car, kept a car standing at its route's end for 90 s in Eindhoven).</summary>
     bool Restart(WaypointCircuit c, bool unseen)
     {
-        // (a start where its body stands clear of walls, posts and parked cars: a cyclist recycled to its route's start
-        // was put into a building's front)
-        float from = 4f;
-        while (from < 40f && !StartClear(c.GetRoutePoint(from))) from += 3f;
-        if (from >= 40f) return false;
-        var start = c.GetRoutePoint(from);
-        if (unseen && NearestParticipant(start.position, out _) < 40f) return false;
+        _recent.RemoveAll(r => Time.time - r.time > 3f);
+        for (float from = 4f; from < Mathf.Min(160f, c.OpenLength - 30f); from += 3f)
+        {
+            var start = c.GetRoutePoint(from);
+            float seen = NearestParticipant(start.position, out _);
+            if (from >= 40f && seen < 80f) continue;
+            if (unseen && seen < 40f) continue;
+            // (a start where its body stands clear of walls, posts and parked cars: a cyclist recycled to its route's start
+            // was put into a building's front)
+            if (!StartClear(start)) continue;
+            if (!StartFree(start.position)) continue;
+            _recent.Add((start.position, Time.time));
+            MoveTo(start, from);
+            if (from >= 40f) FurtherStarts++;
+            return true;
+        }
+        return false;
+    }
+    /// <summary>Vehicles restarted beyond their route's first 40 m, its start taken (-debugTraffic's summary).</summary>
+    public static int FurtherStarts;
+
+    bool StartFree(Vector3 at)
+    {
         // (nor onto an animal or a person: a car put back at its route's start stood 3 s over a cat, in Eindhoven)
-        foreach (var a in AnimalAgent.All) { if (a == null) continue; var r = a.transform.position - start.position; r.y = 0f; if (r.sqrMagnitude < 5f * 5f) return false; }
-        foreach (var other in Physics.OverlapSphere(start.position, 5f, ~0, QueryTriggerInteraction.Ignore))
+        foreach (var a in AnimalAgent.All) { if (a == null) continue; var r = a.transform.position - at; r.y = 0f; if (r.sqrMagnitude < 5f * 5f) return false; }
+        foreach (var other in Physics.OverlapSphere(at, 5f, ~0, QueryTriggerInteraction.Ignore))
             if (other.attachedRigidbody != null && other.attachedRigidbody != _rb && !other.transform.IsChildOf(transform)) return false;
-        foreach (var other in Physics.OverlapSphere(start.position, 12f, ~0, QueryTriggerInteraction.Ignore))
+        foreach (var other in Physics.OverlapSphere(at, 12f, ~0, QueryTriggerInteraction.Ignore))
             if (other.attachedRigidbody != null && other.attachedRigidbody != _rb && other.attachedRigidbody.GetComponent<AICar>() != null) return false;
         // (cars moved to a start in this physics step are not in the overlap test yet)
-        _recent.RemoveAll(r => Time.time - r.time > 3f);
-        if (_recent.Exists(r => (r.pos - start.position).sqrMagnitude < 12f * 12f)) return false;
-        _recent.Add((start.position, Time.time));
-        MoveTo(start, from);
-        return true;
+        return !_recent.Exists(r => (r.pos - at).sqrMagnitude < 12f * 12f);
     }
 
     TrafficCar _tc;
