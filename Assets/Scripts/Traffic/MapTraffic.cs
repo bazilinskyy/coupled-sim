@@ -266,7 +266,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         float t0 = Time.time;
         while (sumo != null && sumo.isActiveAndEnabled && Time.time - t0 < 4f && !(sumo.Status ?? "").StartsWith("connected")) yield return null;
         bool sumoRuns = sumo != null && sumo.isActiveAndEnabled && (sumo.Status ?? "").StartsWith("connected");
-        _signPosts = null; RideMoves = 0;   // (this map's)
+        _signPosts = null; RideMoves = 0; Loops = 0; LoopPoints = 0;   // (this map's)
         ApplyDensities();
 
         var gen = OsmMap.Current.Generator;
@@ -1007,7 +1007,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         foreach (var rr in raceLines.Values) if (rr != null && used.Add(rr)) Destroy(rr.gameObject);
         _laneCells = null;   // (built again with the cycle routes)
         Destroy(spawn.gameObject);
-        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")})");
+        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points)" : "")}");
     }
 
     List<List<Vector3>> _correctedLanes;
@@ -1986,8 +1986,41 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             for (int k = Math.Max(0, i - 1); k <= Math.Min(med.Length - 1, i + 1); k++) { sum += med[k]; n++; }
             line.Add(pts[i].p + pts[i].side * (sum / n));
         }
-        return line;
+        return Unloop(line);
     }
+
+    /// <summary>
+    /// A riding line without the loops it makes at a corner: read square to the route there, the points beside a turn land
+    /// on different cycle paths and pavements, and the line went out and back across itself (in Eindhoven a 28 m loop with
+    /// a spike onto the pavement, where the riders rode back across the cycle path, stopped at a street lamp and met the
+    /// ones coming the other way). Where the line between two points within 12 of each other is over twice as long as the
+    /// straight way between them and 4 m, the points between are left out (a right-angled corner is 1.4 times as long,
+    /// half a roundabout 1.6 times).
+    /// </summary>
+    static List<Vector3> Unloop(List<Vector3> line)
+    {
+        if (line.Count < 3) return line;
+        var outLine = new List<Vector3>(line.Count) { line[0] };
+        int i = 0, cut = 0;
+        while (i < line.Count - 1)
+        {
+            int next = i + 1;
+            for (int j = Math.Min(line.Count - 1, i + 12); j >= i + 2; j--)
+            {
+                float along = 0f;
+                for (int k = i; k < j; k++) along += Flat(line[k + 1] - line[k]).magnitude;
+                if (along > 2f * Flat(line[j] - line[i]).magnitude + 4f) { next = j; break; }
+            }
+            cut += next - i - 1;
+            if (next > i + 1) Loops++;
+            outLine.Add(line[next]);
+            i = next;
+        }
+        if (cut > 0) LoopPoints += cut;
+        return outLine;
+    }
+    /// <summary>Loops cut out of riding lines on this map, and the points left out.</summary>
+    public static int Loops, LoopPoints;
 
     /// <summary>
     /// The participant's riding line (the autopilot of a rider) clear of what stands in its way: the line is read across the road only every few metres, so a
