@@ -7,10 +7,10 @@ using V2 = System.Numerics.Vector2;
 /// <summary>
 /// Conifers and palms, made from code (no third-party models): the trees of the cities' registers and OpenStreetMap
 /// that are pines, spruces, firs, cedars, cypresses, ... (needle-leaved) or palms get their own shapes instead of the
-/// broadleaf models. A conifer: a tapering trunk and tiers of drooping needle branches, narrowing to the top; a palm:
-/// a slender, slightly bent, ringed trunk and a crown of pinnate fronds arching out and down. Solid geometry (both
-/// sides of the fronds), so no alpha-tested shader variant is needed. Three variants of each; one unit tall, scaled
-/// to the tree's height.
+/// broadleaf models. A conifer: a tapering trunk and whorls of drooping branches, each a pair of crossed cards with a
+/// cut-out spray of needles (alpha-tested, as the broadleaf trees' leaves), shorter towards the top; a palm: a slender,
+/// slightly bent, ringed trunk and a crown of pinnate fronds arching out and down (solid geometry, both sides of the
+/// fronds). Three variants of each; one unit tall, scaled to the tree's height.
 /// </summary>
 public partial class OsmMapGenerator
 {
@@ -43,11 +43,7 @@ public partial class OsmMapGenerator
             float v = 0.75f + 0.25f * Mathf.PerlinNoise(x * 0.35f, y * 0.04f) + ((float)r.NextDouble() - 0.5f) * 0.1f;
             return new Color(0.33f, 0.24f, 0.18f) * v;
         }));
-        _needleMat = Mat("Conifer needles", Color.white, 0.08f, Tex("needles", 128, (x, y, r) =>
-        {
-            float v = 0.7f + 0.3f * (float)r.NextDouble();
-            return new Color(0.11f, 0.24f, 0.13f) * v;
-        }));
+        _needleMat = NeedleSprayMat();
         _palmBarkMat = Mat("Palm trunk", Color.white, 0.05f, Tex("palm_trunk", 128, (x, y, r) =>
         {
             float ring = (y % 16) < 3 ? 0.7f : 1f;   // the leaf scars, ring after ring
@@ -103,6 +99,8 @@ public partial class OsmMapGenerator
         public readonly List<Vector3> V = new List<Vector3>();
         public readonly List<Vector2> UV = new List<Vector2>();
         public readonly List<int> A = new List<int>(), B = new List<int>();
+        /// <summary>Normals set by hand (by vertex index), over the computed ones.</summary>
+        public readonly Dictionary<int, Vector3> N = new Dictionary<int, Vector3>();
         public int Add(Vector3 v, Vector2 uv) { V.Add(v); UV.Add(uv); return V.Count - 1; }
         public void Tri(List<int> t, int a, int b, int c) { t.Add(a); t.Add(b); t.Add(c); }
         public Mesh Build(string name)
@@ -111,6 +109,12 @@ public partial class OsmMapGenerator
             m.SetVertices(V); m.SetUVs(0, UV);
             m.subMeshCount = 2; m.SetTriangles(A, 0); m.SetTriangles(B, 1);
             m.RecalculateNormals(); m.RecalculateBounds();
+            if (N.Count > 0)
+            {
+                var nn = m.normals;
+                foreach (var kv in N) nn[kv.Key] = kv.Value;
+                m.normals = nn;
+            }
             return m;
         }
     }
@@ -138,36 +142,167 @@ public partial class OsmMapGenerator
             }
     }
 
+    /// <summary>
+    /// The needle spray on a conifer's branch cards: a twig along the middle (u: from the trunk, 0, to the tip, 1), side
+    /// twigs angled towards the tip and dense short needles on all of them, tapering to the tip and the base; cut out
+    /// (alpha 0 between the needles), dark green, a little lighter at the new growth near the tips. The smaller mip
+    /// levels keep their needles (averaged they fell under the cut-off and the trees thinned out a few metres away).
+    /// Before, the branches were solid cones, tier on tier: from the street they looked like stacked green lampshades.
+    /// </summary>
+    Material NeedleSprayMat()
+    {
+        if (_mats.TryGetValue("Conifer needle sprays", out var m)) return m;
+        const int S = 256;
+        var px = new Color32[S * S];
+        var rng = new System.Random(4211);
+        void Dot(float x, float y, Color c, float rad)
+        {
+            int x0 = Mathf.FloorToInt(x - rad), x1 = Mathf.CeilToInt(x + rad), y0 = Mathf.FloorToInt(y - rad), y1 = Mathf.CeilToInt(y + rad);
+            for (int yy = Math.Max(0, y0); yy <= Math.Min(S - 1, y1); yy++)
+                for (int xx = Math.Max(0, x0); xx <= Math.Min(S - 1, x1); xx++)
+                    if ((xx - x) * (xx - x) + (yy - y) * (yy - y) <= rad * rad) px[yy * S + xx] = c;
+        }
+        void Line(Vector2 a, Vector2 b, Color c, float rad)
+        {
+            int n = Mathf.CeilToInt(Vector2.Distance(a, b) / 0.7f) + 1;
+            for (int i = 0; i <= n; i++) { var q = Vector2.Lerp(a, b, i / (float)n); Dot(q.x, q.y, c, rad); }
+        }
+        // (the spray's half width at u: narrow at the trunk, widest past the middle, to a point at the tip)
+        float Half(float u) => S * 0.40f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 0.92f + 0.04f)) * Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(u * 2.2f));
+        Color Needle(float u)
+        {
+            float v = 0.75f + 0.35f * (float)rng.NextDouble();
+            var c = Color.Lerp(new Color(0.09f, 0.19f, 0.10f), new Color(0.17f, 0.30f, 0.13f), Mathf.Clamp01((u - 0.6f) * 2f) * (float)rng.NextDouble());
+            return new Color(c.r * v, c.g * v, c.b * v, 1f);
+        }
+        void Needles(Vector2 a, Vector2 b, float len, float u0, float u1)
+        {
+            var d = (b - a); float L = d.magnitude; if (L < 1f) return; d /= L;
+            var n = new Vector2(-d.y, d.x);
+            for (float t = 0f; t < L; t += 2.3f)
+            {
+                var p = a + d * t;
+                float u = Mathf.Lerp(u0, u1, t / L);
+                foreach (float sgn in new[] { -1f, 1f })
+                {
+                    float l = len * (0.7f + 0.5f * (float)rng.NextDouble());
+                    var dir = (d * 0.55f + n * sgn).normalized;
+                    var tip = p + dir * l;
+                    if (Mathf.Abs(tip.y - S / 2f) > Half(tip.x / S)) continue;
+                    Line(p, tip, Needle(u), 0.6f);
+                }
+            }
+        }
+        var twig = new Color(0.20f, 0.15f, 0.10f, 1f);
+        var a0 = new Vector2(0f, S / 2f); var a1 = new Vector2(S - 4f, S / 2f);
+        for (float x = 12f; x < S - 24f; x += 22f + (float)rng.NextDouble() * 8f)
+        {
+            float u = x / S;
+            foreach (float sgn in new[] { -1f, 1f })
+            {
+                float reach = Half(u + 0.08f) * (0.85f + 0.15f * (float)rng.NextDouble());
+                var from = new Vector2(x, S / 2f);
+                var to = from + new Vector2(reach * 0.75f, sgn * reach * 0.9f);
+                Line(from, to, twig, 0.6f);
+                Needles(from, to, 6.5f, u, Mathf.Min(1f, u + 0.15f));
+            }
+        }
+        Line(a0, a1, twig, 1.4f);
+        Needles(a0, a1, 8f, 0f, 1f);
+        var tex = new Texture2D(S, S, TextureFormat.RGBA32, true) { name = "conifer_needle_spray", wrapMode = TextureWrapMode.Clamp, anisoLevel = 4 };
+        tex.SetPixels32(px);
+        tex.Apply(true);
+        for (int level = 1; level < tex.mipmapCount; level++)
+        {
+            var mp = tex.GetPixels32(level);
+            float k = 1f + 0.8f * level;
+            for (int i = 0; i < mp.Length; i++) mp[i].a = (byte)Mathf.Min(255, mp[i].a * k);
+            tex.SetPixels32(mp, level);
+        }
+        tex.Apply(false, true);
+        m = Mat("Conifer needle sprays", Color.white, 0.08f, tex);
+        m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", 0.45f); m.EnableKeyword("_ALPHATEST_ON");
+        m.SetFloat("_Cull", 0f);   // both sides
+        m.SetOverrideTag("RenderType", "TransparentCutout");
+        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+        return m;
+    }
+
     static Mesh ConiferMesh(int seed)
     {
         var rng = new System.Random(seed * 7919);
+        float R() => (float)rng.NextDouble();
         var mb = new TwoPart();
-        Tube(mb, mb.A, new[] { Vector3.zero, Vector3.up * 0.6f, Vector3.up * 0.95f }, new[] { 0.025f, 0.015f, 0.004f }, 7, 4f);
-        // tiers of drooping branches: a skirt (cone) per tier, wider and lower below, with a ragged edge
-        int tiers = 7 + rng.Next(3);
-        float bottom = 0.12f + 0.05f * (float)rng.NextDouble();
-        for (int t = 0; t < tiers; t++)
+        Tube(mb, mb.A, new[] { Vector3.zero, Vector3.up * 0.5f, Vector3.up * 0.97f }, new[] { 0.022f, 0.013f, 0.003f }, 7, 4f);
+        // whorls of branches from the crown's foot to the top, the lower ones longer and drooping more: a narrow cone
+        // (a spruce or fir, some 0.4 of its height across), a little ragged
+        float bottom = 0.10f + 0.06f * R(), maxR = 0.19f + 0.04f * R();
+        int whorls = 20 + rng.Next(4);
+        for (int w = 0; w < whorls; w++)
         {
-            float f = t / (float)(tiers - 1);                         // 0 at the bottom tier, 1 at the top
-            float top = Mathf.Lerp(bottom + 0.22f, 1.0f, f);
-            float baseY = top - Mathf.Lerp(0.26f, 0.12f, f);
-            float radius = Mathf.Lerp(0.24f, 0.05f, f) * (0.9f + 0.2f * (float)rng.NextDouble());
-            int n = 14;
-            int apex = mb.Add(new Vector3(0, top, 0), new Vector2(0.5f, 1f));
-            int ring = mb.V.Count;
-            for (int k = 0; k <= n; k++)
+            float f = w / (float)(whorls - 1);
+            float y = Mathf.Lerp(bottom, 0.95f, f) + (R() - 0.5f) * 0.015f;
+            float reach = maxR * Mathf.Pow(1f - f * 0.97f, 0.85f) * (0.85f + 0.3f * R());
+            int n = 6 + rng.Next(3);
+            float az0 = R() * Mathf.PI * 2f;
+            for (int b = 0; b < n; b++)
             {
-                float a = k * Mathf.PI * 2f / n + t * 0.37f;
-                float rr = radius * (k % 2 == 0 ? 1f : 0.78f) * (0.9f + 0.2f * (float)rng.NextDouble());   // branch tips and gaps
-                float droop = (k % 2 == 0 ? 0.03f : 0f);
-                mb.Add(new Vector3(Mathf.Cos(a) * rr, baseY - droop, Mathf.Sin(a) * rr), new Vector2(k / (float)n, 0f));
+                float az = az0 + b * Mathf.PI * 2f / n + (R() - 0.5f) * 0.5f;
+                float len = reach * (0.8f + 0.35f * R());
+                float droop = 0.02f + 0.45f * len * (0.7f + 0.6f * R());
+                float rise = 0.12f * len;   // (out and a little up from the trunk, then down under the weight)
+                var outward = new Vector3(Mathf.Cos(az), 0f, Mathf.Sin(az));
+                var side = new Vector3(-outward.z, 0f, outward.x);
+                var start = new Vector3(0f, y, 0f) + outward * 0.008f;
+                float width = Mathf.Clamp(len * 0.5f, 0.015f, 0.09f);
+                // a flat spray, tilted a little about the branch, and a narrower one across it (from the side the flat
+                // ones alone were thin lines)
+                Branch(mb, start, outward, side, Vector3.up, len, rise, droop, width, (R() - 0.5f) * 0.6f);
+                Branch(mb, start, outward, side, Vector3.up, len * 0.9f, rise, droop, width * 0.7f, Mathf.PI / 2f + (R() - 0.5f) * 0.4f);
+                // (and a side branch from its middle, angled forward: a branch is a fan of sprays, not one leaf)
+                var mid = start + outward * (len * 0.4f) + Vector3.up * (rise * 0.4f - (rise + droop) * 0.16f);
+                float sa = (R() < 0.5f ? -1f : 1f) * (0.5f + 0.3f * R());
+                var o2 = (outward * Mathf.Cos(sa) + side * Mathf.Sin(sa)).normalized;
+                Branch(mb, mid, o2, new Vector3(-o2.z, 0f, o2.x), Vector3.up, len * 0.55f, rise * 0.5f, droop * 0.6f, width * 0.8f, (R() - 0.5f) * 0.8f);
             }
-            for (int k = 0; k < n; k++) { mb.Tri(mb.B, apex, ring + k + 1, ring + k); }
-            // the underside, a little higher in the middle (seen from below)
-            int under = mb.Add(new Vector3(0, baseY + 0.05f, 0), new Vector2(0.5f, 0.5f));
-            for (int k = 0; k < n; k++) { mb.Tri(mb.B, under, ring + k, ring + k + 1); }
+        }
+        // the leader at the top: two crossed sprays pointing up
+        for (int k = 0; k < 2; k++)
+        {
+            var sd = k == 0 ? Vector3.right : Vector3.forward;
+            int a = mb.Add(new Vector3(0f, 0.9f, 0f) - sd * 0.012f, new Vector2(0.02f, 0.3f)), b = mb.Add(new Vector3(0f, 0.9f, 0f) + sd * 0.012f, new Vector2(0.02f, 0.7f));
+            int c = mb.Add(new Vector3(0f, 1.0f, 0f) + sd * 0.004f, new Vector2(0.98f, 0.55f)), d = mb.Add(new Vector3(0f, 1.0f, 0f) - sd * 0.004f, new Vector2(0.98f, 0.45f));
+            mb.Tri(mb.B, a, b, c); mb.Tri(mb.B, a, c, d);
+            foreach (var i in new[] { a, b, c, d }) mb.N[i] = Vector3.up;
         }
         return mb.Build("Conifer " + seed);
+    }
+
+    /// <summary>One branch card of a conifer: from <paramref name="start"/> outwards, out and a little up, then down by
+    /// droop at its tip (a parabola, 4 segments), turned by roll about its length; u along it, v across. Its normals point
+    /// out of the crown (from the trunk, and up), so that the crown is lit as one rounded mass rather than card by card.</summary>
+    static void Branch(TwoPart mb, Vector3 start, Vector3 outward, Vector3 side, Vector3 up, float len, float rise, float droop, float width, float roll)
+    {
+        const int Segs = 4;
+        int first = mb.V.Count;
+        for (int s = 0; s <= Segs; s++)
+        {
+            float f = s / (float)Segs;
+            var c = start + outward * (len * f) + up * (rise * f - (rise + droop) * f * f);
+            // (the card's direction across: the side turned by roll about the branch)
+            var along = (outward * len + up * (rise - 2f * (rise + droop) * f)).normalized;
+            var across = Quaternion.AngleAxis(roll * Mathf.Rad2Deg, along) * side;
+            float half = width * 0.5f * Mathf.Lerp(0.45f, 1f, Mathf.Clamp01(f * 1.6f));
+            mb.Add(c - across * half, new Vector2(f, 0f));
+            mb.Add(c + across * half, new Vector2(f, 1f));
+            var nrm = (new Vector3(c.x, 0f, c.z).normalized * 0.75f + Vector3.up * 0.65f).normalized;
+            mb.N[first + s * 2] = nrm; mb.N[first + s * 2 + 1] = nrm;
+        }
+        for (int s = 0; s < Segs; s++)
+        {
+            int a = first + s * 2, b = a + 1, c = a + 2, d = a + 3;
+            mb.Tri(mb.B, a, c, b); mb.Tri(mb.B, b, c, d);
+        }
     }
 
     static Mesh PalmMesh(int seed)
