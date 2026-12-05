@@ -439,7 +439,23 @@ public partial class OsmMapGenerator
             int bay = x / BayPx; float u = x % BayPx / (float)BayPx, v = y / (float)BayPx;
             switch (GroundPart(u, bay, v, style))
             {
-                case 1: { float sky = 0.16f + 0.2f * v; return Noise(new Color(sky * 0.8f, sky * 0.9f, sky), r, 0.05f); }
+                case 1:
+                {
+                    float sky = 0.16f + 0.2f * v;
+                    var glass = new Color(sky * 0.8f, sky * 0.9f, sky);
+                    // a shop or a lobby by day: its lit inside through the glass, under the sky it reflects (the glass was
+                    // a flat dark grey pane: every shop looked closed and empty)
+                    // (the glass reflects the street below eye height, the sky and the buildings opposite above it, with a
+                    // faint diagonal sheen; the inside shows through it, dimmer than the street outside)
+                    if (style == GroundStyle.Shop || style == GroundStyle.Lobby)
+                    {
+                        float sheen = ((u + v * 0.6f + bay * 0.37f) % 1f) < 0.07f ? 0.06f : 0f;
+                        var refl = v < 0.45f ? new Color(0.09f, 0.095f, 0.1f) : new Color(0.13f, 0.15f, 0.18f) + new Color(0.05f, 0.06f, 0.08f) * v;
+                        var inside = style == GroundStyle.Shop ? ShopInside(x, bay, u, v) * 1.1f : LobbyInside(bay, u, v) * 0.75f;
+                        return Noise(refl + inside + Color.white * sheen, r, 0.02f);
+                    }
+                    return Noise(glass, r, 0.05f);
+                }
                 case 2: return style == GroundStyle.Door ? frame : new Color(0.18f, 0.19f, 0.2f);
                 case 3: return style == GroundStyle.Door ? Noise(door, r, 0.08f) : Noise(new Color(0.16f, 0.2f, 0.24f), r, 0.05f);
                 case 4: return Noise(fascia, r, 0.05f);
@@ -471,6 +487,54 @@ public partial class OsmMapGenerator
         return 0f;
     }
 
+    /// <summary>
+    /// A lit shop seen through its window (x: the ground floor texture's pixel, bay, u across the bay, v up the storey):
+    /// warm light, brighter under the ceiling lights, and two rows of shelves with goods of many colours. The night light
+    /// (emission) and, by day, what shows through the glass.
+    /// </summary>
+    static Color ShopInside(int x, int bay, float u, float v)
+    {
+        var warm = new Color(1f, 0.86f, 0.66f);
+        if (v > 0.82f)   // the ceiling, with its lights
+        {
+            float lamp = Mathf.Exp(-Mathf.Pow((u * 5f % 1f - 0.5f) * 3.2f, 2f));
+            return warm * 0.2f + new Color(1f, 0.95f, 0.85f) * 0.35f * lamp;
+        }
+        var light = warm * (0.08f + 0.08f * v);   // the back wall, lighter towards the ceiling
+        if (v < 0.12f) return warm * 0.12f;      // the floor
+        // two rows of shelves: on each board goods of different widths and heights, each one colour, the dark back of
+        // the shelf above and between them (goods filling the whole shelf in blocks of one width read as painted stripes
+        // by day; drawn per pixel, a random brightness and a new hue every 11 cm, they showed as multicoloured static)
+        foreach (var (lo, hi) in new[] { (0.14f, 0.36f), (0.42f, 0.62f) })
+        {
+            if (v < lo || v > hi) continue;
+            if (v < lo + 0.012f) return warm * 0.25f;   // the board
+            int slot = x / 12, shelf = lo < 0.2f ? 0 : 1;
+            uint hsh = (uint)(slot * 73856093 ^ shelf * 19349663 ^ bay * 83492791);
+            int width = 5 + (int)(hsh % 7u), from = (int)((hsh >> 4) % (uint)(13 - width));
+            float top = lo + (hi - lo) * (0.35f + 0.55f * ((hsh >> 12) % 100u) / 100f);
+            int px = x % 12;
+            if (px >= from && px < from + width && v < top)
+            {
+                var goods = Color.HSVToRGB((hsh >> 8) % 997 / 997f, 0.45f, 1f);
+                float k = (hsh & 1) == 0 ? 0.16f : 0.24f;
+                return goods * k * (px == from ? 0.7f : 1f);
+            }
+            return light * 0.55f;
+        }
+        return light;
+    }
+
+    /// <summary>An office lobby through its glass by day: a light floor, a lit ceiling with a row of lights, a reception
+    /// desk in one bay and the darker back wall between.</summary>
+    static Color LobbyInside(int bay, float u, float v)
+    {
+        if (v > 0.8f) return new Color(0.42f, 0.42f, 0.4f) * (0.7f + 0.5f * Mathf.Exp(-Mathf.Pow((u * 3f % 1f - 0.5f) * 5f, 2f)));
+        if (v < 0.1f) return new Color(0.3f, 0.29f, 0.27f);
+        if (bay == 0 && u > 0.25f && u < 0.75f && v < 0.3f) return v > 0.27f ? new Color(0.5f, 0.48f, 0.44f) : new Color(0.32f, 0.22f, 0.14f);
+        return new Color(0.16f, 0.16f, 0.15f) + new Color(0.08f, 0.07f, 0.06f) * v;
+    }
+
     /// <summary>Shop windows lit warm at night (lobbies cool white); doors and houses dark.</summary>
     static Texture2D GroundLights(string name, GroundStyle style) =>
         TexRect(name, BayPx * GroundBays, BayPx, (x, y, r) =>
@@ -481,24 +545,9 @@ public partial class OsmMapGenerator
             // shops lit softly at night, one bay in four dark (closed, shutters down)
             if (style == GroundStyle.Shop)
             {
-                // a lit shop seen through its window: warm light, brighter under the ceiling lights, darker rows of
-                // shelves with goods of many colours; a third of the bays closed and dark
+                // a third of the bays closed and dark at night
                 if ((bay * 7 + 3) % 3 == 0) return Color.black;
-                var light = new Color(1f, 0.86f, 0.66f) * (0.13f + 0.09f * v);
-                float lamp = Mathf.Exp(-Mathf.Pow((u * 5f % 1f - 0.5f) * 3.2f, 2f)) * Mathf.Clamp01((v - 0.78f) * 6f);
-                light += new Color(1f, 0.95f, 0.85f) * 0.3f * lamp;
-                // (goods in blocks the size of boxes on a shelf, about 27 cm, each one colour and brightness, a dark gap between
-                // them: drawn per pixel, a random brightness and a new hue every 11 cm, they showed as multicoloured static at night)
-                foreach (var (lo, hi) in new[] { (0.12f, 0.3f), (0.36f, 0.52f) })
-                    if (v > lo && v < hi)
-                    {
-                        int item = x / 14, shelf = lo < 0.2f ? 0 : 1;
-                        uint hsh = (uint)(item * 73856093 ^ shelf * 19349663 ^ bay * 83492791);
-                        float k = (hsh & 1) == 0 ? 0.3f : 0.45f;
-                        var goods = Color.HSVToRGB((hsh >> 8) % 997 / 997f, 0.35f, 1f);
-                        light = Color.Lerp(light * k, goods * 0.12f, 0.4f) * (x % 14 == 0 ? 0.5f : 1f);
-                    }
-                return light;
+                return ShopInside(x, bay, u, v);
             }
             if (style == GroundStyle.Lobby) return bay == 1 ? Color.black : new Color(0.85f, 0.9f, 1f) * 0.3f;
             return part == 1 && bay % 2 == 0 ? new Color(1f, 0.8f, 0.55f) * 0.5f : Color.black;   // a light in the transom
