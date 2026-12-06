@@ -19,6 +19,9 @@ public partial class OsmMapGenerator
 
     static readonly List<PassageBox> _passages = new List<PassageBox>();
     readonly List<(List<V2> line, float halfWidth, float top)> _passageLines = new List<(List<V2>, float, float)>();
+    /// <summary>The passages (by their index in _passageLines) whose start or end joins another street or path there: open,
+    /// never closed by a front (bit 0 the start, bit 1 the end).</summary>
+    readonly Dictionary<int, int> _passageJoined = new Dictionary<int, int>();
     /// <summary>The column spacing of the passages (by their index in _passageLines) that stand on columns.</summary>
     readonly Dictionary<int, float> _passageLineColumns = new Dictionary<int, float>();
     /// <summary>Streets through a building mapped below ground (layer below 0), which <see cref="Roads"/> leaves out: no
@@ -33,7 +36,12 @@ public partial class OsmMapGenerator
 
     void FindPassages()
     {
-        _passages.Clear(); _passageLines.Clear(); _passageLineColumns.Clear(); PassageStreets.Clear();
+        _passages.Clear(); _passageLines.Clear(); _passageLineColumns.Clear(); _passageJoined.Clear(); PassageStreets.Clear();
+        // (how many ways of streets and paths each node is on: a passage's end on another way joins it)
+        var onWays = new Dictionary<long, int>();
+        foreach (var w in _data.Ways)
+            if (w.Tag("highway") != null && w.Tag("area") != "yes")
+                foreach (var id in w.NodeIds.Distinct()) onWays[id] = onWays.TryGetValue(id, out var k) ? k + 1 : 1;
         var passageEnds = new HashSet<long>();
         void AddPassageStreet(OsmWay w, List<V2> line, string hw)
         {
@@ -72,6 +80,8 @@ public partial class OsmMapGenerator
             if (line.Count >= 2 && OsmBuildingAt(line[0]) != null) line[0] = Out(line[0], V2.Normalize(line[0] - line[1]));
             if (line.Count >= 2 && OsmBuildingAt(line[line.Count - 1]) != null) line[line.Count - 1] = Out(line[line.Count - 1], V2.Normalize(line[line.Count - 1] - line[line.Count - 2]));
             _passageLines.Add((line, half, top));
+            int joined = (onWays.TryGetValue(w.NodeIds[0], out var j0) && j0 > 1 ? 1 : 0) | (onWays.TryGetValue(w.NodeIds[w.NodeIds.Count - 1], out var j1) && j1 > 1 ? 2 : 0);
+            if (joined != 0) _passageJoined[_passageLines.Count - 1] = joined;
             if (_passageColumns.TryGetValue(w.Id, out var spacing) && spacing > 1f) _passageLineColumns[_passageLines.Count - 1] = spacing;
             for (int i = 0; i + 1 < line.Count; i++)
             {
@@ -339,6 +349,10 @@ public partial class OsmMapGenerator
             {
                 var end = e == 0 ? line[0] : line[line.Count - 1];
                 var prev = e == 0 ? line[1] : line[line.Count - 2];
+                // (not where the street or path goes on from it: a road's passage mapped up to a point inside the building,
+                // where the street beyond it begins, was closed by a front across the street, and a car stood at it 105 s in
+                // Eindhoven)
+                if (_passageJoined.TryGetValue(li, out var joinedEnds) && (joinedEnds & (1 << e)) != 0) continue;
                 if (!InBuilding(end) || PassageCover(end, li, half, top).floor > -0.5f) continue;
                 var d = V2.Normalize(end - prev); var s = new V2(d.Y, -d.X);
                 var bw = OsmBuildingAt(end);
