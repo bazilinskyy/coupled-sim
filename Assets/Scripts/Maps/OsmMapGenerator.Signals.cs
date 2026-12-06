@@ -366,6 +366,7 @@ public partial class OsmMapGenerator
             for (int k = 0; k < n; k++)
             {
                 var st = stages[k];
+                demand.AddHeads(k, st.cars.carStreetLights);
                 foreach (var h in ch)
                 {
                     if (h.Phase != st.phase || (st.turns && !h.TurnLane) || h.Upstream == null || h.Upstream.Count < 2) continue;

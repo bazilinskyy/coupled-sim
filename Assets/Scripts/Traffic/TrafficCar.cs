@@ -1337,6 +1337,8 @@ public class TrafficCar : MonoBehaviour
                     if (l.state == LightState.YELLOW && Speed * Speed / (2f * 3f) > toLine)
                         continue; // too close to stop comfortably: drive on
                     what = $"{l.state} light at {along + ahead:F0} m";
+                    // (standing at it: the head's stage is called, as by a loop in the lane)
+                    if (l.state != LightState.YELLOW && toLine < 4f && Speed < 1f && l.light != null) l.light.CalledAt = Time.time;
                     return Leader.Stationary(Mathf.Max(0.1f, toLine + 2f));
                 }
             }

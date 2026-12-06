@@ -7,7 +7,8 @@ using UnityEngine;
 /// road its lanes take) and the kerbs where its pedestrians wait. A vehicle in a zone, heading for the stop line, waits
 /// for the stage; one moving on to it within about three seconds, or standing at the line, still comes on its green.
 /// Pedestrians standing at a kerb wait for it (the push button). Vehicles and pedestrians are the avatars (AI cars,
-/// cyclists, the participants, AI pedestrians), looked at every quarter of a second.
+/// cyclists, the participants, AI pedestrians), looked at every quarter of a second. An AI car standing at one of the
+/// stage's heads at red waits for it too (<see cref="CarTrafficLight.CalledAt"/>), wherever in the lanes it stands.
 /// </summary>
 public class JunctionDemand
 {
@@ -26,6 +27,7 @@ public class JunctionDemand
 
     readonly List<Zone>[] _zones;
     readonly List<Vector2>[] _kerbs;
+    readonly List<CarTrafficLight>[] _heads;
     readonly bool _leftHand;
     readonly Vector2 _centre;
     readonly float[] _waitingAt, _comingAt;
@@ -35,7 +37,8 @@ public class JunctionDemand
     {
         _zones = new List<Zone>[stages];
         _kerbs = new List<Vector2>[stages];
-        for (int s = 0; s < stages; s++) { _zones[s] = new List<Zone>(); _kerbs[s] = new List<Vector2>(); }
+        _heads = new List<CarTrafficLight>[stages];
+        for (int s = 0; s < stages; s++) { _zones[s] = new List<Zone>(); _kerbs[s] = new List<Vector2>(); _heads[s] = new List<CarTrafficLight>(); }
         _leftHand = leftHandTraffic;
         _centre = centre;
         _waitingAt = new float[stages]; _comingAt = new float[stages];
@@ -56,6 +59,9 @@ public class JunctionDemand
         _kerbs[stage].Add(p);
         _radiusSq = Mathf.Max(_radiusSq, Square(Vector2.Distance(_centre, p) + 5f));
     }
+
+    /// <summary>The stage's car heads: an AI car standing at one at red waits for the stage.</summary>
+    public void AddHeads(int stage, IEnumerable<CarTrafficLight> heads) => _heads[stage].AddRange(heads);
 
     float _radiusSq = 400f;
     static float Square(float x) => x * x;
@@ -78,6 +84,9 @@ public class JunctionDemand
 
     bool Look(int stage, bool coming)
     {
+        if (!coming)
+            foreach (var h in _heads[stage])
+                if (h != null && h.CalledAt <= Time.time && Time.time - h.CalledAt < 1f) return true;
         Scan();
         for (int i = 0; i < _seen.Count; i++)
         {
