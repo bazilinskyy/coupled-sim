@@ -374,6 +374,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         BusStops.Build(gen.BusStopPoints);
         JunctionPriority.Build(gen.Roads, FindObjectsByType<TrafficSign>());
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
+        // (the lanes as they are driven, a point a metre: the circuits round their corners)
+        LampsOutOfLanes(Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList());
         Debug.Log($"MapTraffic: {Routes.Count} routes ({Routes.Sum(r => r.OpenLength) / 1000f:F1} km of lanes){(sumoRuns ? ", SUMO runs the traffic" : "")}, {BusStops.Count} bus stops, {JunctionPriority.GiveWaySigns} give-way and stop signs for the junctions' rules");
 
         if (AutopilotKmh > 0f) Autopilot();
@@ -1746,6 +1748,67 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// points either side (4 m) and the moves are averaged over 3 points, so the lane eases past. Points that cannot be
     /// cleared (a gap narrower than the car) are counted in <paramref name="left"/>. Returns the points moved.
     /// </summary>
+    /// <summary>
+    /// Street lamps still standing in a lane once the lanes are moved clear of what they can (a lamp from the register or
+    /// the map's own, which the map's check left in the road at a junction, where its step away from the road found no
+    /// end of the drawn road within 6 m: on a three-lane road in Eindhoven a lamp stood 0.34 m beside a lane's middle, and
+    /// a car stopped from 42 km/h for it): one within 1.5 m of a lane's middle (half a bus and a margin; 2.6 m where the lane
+    /// bends tighter than 15 m round) moves 0.3 m beyond that, on its own side; if that is still too near a lane, it is taken away.
+    /// </summary>
+    static void LampsOutOfLanes(List<List<Vector3>> lanes)
+    {
+        // (where the lane bends tighter than 15 m round, the corners of a turning car's body sweep wider than its path: a
+        // car turning at 5 km/h stopped for a lamp 1.9 m beside it)
+        const float Near = 1.5f, NearInBend = 2.6f, Further = 0.3f, Cell = 4f;
+        var grid = new Dictionary<(int, int), List<(Vector3 a, Vector3 b, bool bend)>>();
+        (int, int) CellOf(Vector3 q) => (Mathf.FloorToInt(q.x / Cell), Mathf.FloorToInt(q.z / Cell));
+        foreach (var lane in lanes)
+            for (int i = 0; i + 1 < lane.Count; i++)
+            {
+                var a = lane[i]; var b = lane[i + 1];
+                // (the circle through the points 3 before and 3 after: a metre apart)
+                var u = Flat(lane[Math.Max(0, i - 3)]); var w = Flat(lane[Math.Min(lane.Count - 1, i + 4)]); var m = Flat(a);
+                float twice = Vector3.Cross(m - u, w - u).magnitude;
+                bool bend = twice > 1e-3f && (m - u).magnitude * (w - m).magnitude * (u - w).magnitude / (2f * twice) < 15f;
+                int n = Mathf.Max(1, Mathf.CeilToInt(Flat(b - a).magnitude / Cell));
+                var cells = new HashSet<(int, int)>();
+                for (int k = 0; k <= n; k++) cells.Add(CellOf(Vector3.Lerp(a, b, k / (float)n)));
+                foreach (var c in cells) { if (!grid.TryGetValue(c, out var l)) grid[c] = l = new List<(Vector3, Vector3, bool)>(); l.Add((a, b, bend)); }
+            }
+        // (whether the point is too near a lane's middle: the nearest point on the lane that it is too near)
+        bool TooNear(Vector3 q, out Vector3 at, out float need)
+        {
+            var (cx, cz) = CellOf(q); float best = float.MaxValue; at = q; need = 0f;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+                if (grid.TryGetValue((cx + dx, cz + dz), out var segs))
+                    foreach (var (a, b, bend) in segs)
+                    {
+                        var ab = Flat(b - a); float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(Flat(q - a), ab) / ab.sqrMagnitude) : 0f;
+                        var c = a + (b - a) * t; float d = Flat(q - c).magnitude, nd = bend ? NearInBend : Near;
+                        if (Mathf.Abs(c.y - q.y) < 3f && d < nd && d - nd < best) { best = d - nd; at = c; need = nd; }
+                    }
+            return best < 0f;
+        }
+        int moved = 0, removed = 0;
+        foreach (var root in new[] { "Street furniture", "Street furniture (OSM)" })
+        {
+            var parent = GameObject.Find(root);
+            if (parent == null) continue;
+            foreach (Transform lamp in parent.transform)
+            {
+                if (!lamp.gameObject.activeSelf || !lamp.name.StartsWith("StreetLamp", StringComparison.Ordinal)) continue;
+                var q = lamp.position;
+                if (!TooNear(q, out var at, out var need)) continue;
+                var away = Flat(q - at);
+                if (away.sqrMagnitude < 1e-4f) { lamp.gameObject.SetActive(false); removed++; continue; }
+                var to = at + away.normalized * (need + Further); to.y = q.y;
+                if (TooNear(to, out _, out _)) { lamp.gameObject.SetActive(false); removed++; continue; }
+                lamp.position = to; moved++;
+            }
+        }
+        if (moved + removed > 0) { Physics.SyncTransforms(); Debug.Log($"MapTraffic: {moved} street lamps moved out of lanes, {removed} taken away (no room beside the lane)"); }
+    }
+
     static int KeepLaneClear(List<Vector3> lane, ref int left)
     {
         // (0.4 m beside a 1.8 m car: 0.3 m beside a 2 m SUV or van)
