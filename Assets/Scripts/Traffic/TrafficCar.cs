@@ -1836,8 +1836,15 @@ public class TrafficCar : MonoBehaviour
     }
 
     /// <summary>The gap a car keeps behind a cyclist (or a moped rider): the model's own gap less 3 m and 0.8 s at its speed, so
-    /// it stays 5 m and about 2 s back and slows early, as drivers do behind a rider (a rider behind a rider: its own gap).</summary>
-    float BehindRider(float gap, TrafficCar otc, Transform ot) => !IsRider && RiderOf(otc, ot) ? gap - 3f - 0.8f * Speed : gap;
+    /// it stays 5 m and about 2 s back and slows early, as drivers do behind a rider. A rider behind a rider stops 0.6-1.2 m
+    /// behind its back wheel, not the model's 2 m (cyclists waiting at a light stand close together: a queue of riders 4.3
+    /// m apart, wheel to wheel 2.5 m, was half as long again as it is); the model's gap is kept for everything else, which
+    /// is placed with it in mind (a stop line, a conflict).</summary>
+    float BehindRider(float gap, TrafficCar otc, Transform ot) => !IsRider ? (RiderOf(otc, ot) ? gap - 3f - 0.8f * Speed : gap)
+        : RiderOf(otc, ot) ? gap + 2f - StandGap : gap;
+    /// <summary>The gap this rider keeps standing behind another rider (0.6-1.2 m, its own).</summary>
+    float StandGap => _standGap > 0f ? _standGap : (_standGap = 0.6f + (Mathf.Abs(name.GetHashCode()) % 7) * 0.1f);
+    float _standGap;
 
     static float HalfWidth(Transform v) => v.TryGetComponent<TrafficCar>(out var tc) ? (tc.LaneHalfWidth < 1f ? 0.4f : tc.VehicleWidth / 2f)
         : v.GetComponent<TwoWheelerController>() != null ? 0.4f : 0.9f;
