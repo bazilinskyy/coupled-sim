@@ -431,7 +431,7 @@ public class TrafficCar : MonoBehaviour
                     if (_guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 3f) _squeezeUntil = Time.time + 4f;
                     LeaderDescription = $"{LeaderDescription} [stopping {free:F1} m short of {guardWhat}]";
                     if (DebugTraffic && _guardLogged.Add(name + "|" + guardWhat) && (_guardLogged.Count <= 40 || GetComponent<AutomatedDriving>() != null))
-                        Debug.Log($"TrafficDebug: guard: {name} at {Speed * 3.6f:F0} km/h kept {free:F1} m short of {guardWhat} at ({transform.position.x:F1},{transform.position.z:F1}); its rules: {LeaderDescription}{(_automated && _guardDetail != null ? "; " + _guardDetail : "")}");
+                        Debug.Log($"TrafficDebug: guard: {name} at {Speed * 3.6f:F0} km/h kept {free:F1} m short of {guardWhat}{(guardWhom == null ? $" (standing at ({_fixedAt.x:F1},{_fixedAt.z:F1}), {SideOfPath(_fixedAt):F2} m beside its path)" : "")} at ({transform.position.x:F1},{transform.position.z:F1}); its rules: {LeaderDescription}{(_automated && _guardDetail != null ? "; " + _guardDetail : "")}");
                 }
             }
         }
@@ -978,6 +978,23 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>Something fixed (not a vehicle, a person or an animal; not the ground, a kerb or a road's surface) in a
     /// body's box from 0.4 to 1.6 m above <paramref name="p"/>.</summary>
+    /// <summary>How far a point is beside this vehicle's path (the nearest of its points from 5 m behind to 60 m ahead;
+    /// + to the right).</summary>
+    float SideOfPath(Vector3 q)
+    {
+        float s0 = _tracker.ProgressDistance, bestD = float.MaxValue, side = 0f;
+        for (float s = s0 - 5f; s <= s0 + 60f; s += 0.5f)
+        {
+            var rp = _circuit.GetRoutePoint(Mathf.Max(0f, s));
+            var r = Flat(q - (rp.position + RideOffset(Mathf.Max(0f, s)))); var d = Flat(rp.direction).normalized;
+            float along = Vector3.Dot(r, d);
+            if (Mathf.Abs(along) > 0.6f || r.sqrMagnitude >= bestD) continue;
+            bestD = r.sqrMagnitude; side = Vector3.Dot(r, Vector3.Cross(Vector3.up, d));
+        }
+        return side;
+    }
+    /// <summary>Where the last thing FixedAt found stands (-debugTraffic's guard lines).</summary>
+    Vector3 _fixedAt;
     bool FixedAt(Vector3 p, Vector3 f, float hl, float hw, out string what, out Collider which, Collider ignore = null)
     {
         what = null; which = null;
@@ -994,7 +1011,7 @@ public class TrafficCar : MonoBehaviour
             if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;
             if (c.GetComponentInParent<PlayerAvatar>() != null || c.GetComponentInParent<AnimalAgent>() != null) continue;
-            what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm; which = c;
+            what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm; which = c; _fixedAt = c.bounds.center;
             return true;
         }
         return false;
