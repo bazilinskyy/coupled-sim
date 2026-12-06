@@ -448,6 +448,9 @@ public class TrafficCar : MonoBehaviour
         float needBack = IsRider ? 0.5f : 1f;
         if (_reverseLeft <= 0f && Time.time >= _reverseAgain && _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var other)
             && other._blocker == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider)
+            // (not when the other backs up already, or waits for this one after it did: two cyclists backed up in the same
+            // step, and each then let the other by)
+            && other._reverseLeft <= 0f && other._waitFor != transform
             // (this one held by its check, or standing by its rules while the other, held by its check, has no room to back
             // up: in Montreal a car turning across stood with its nose in another's lane, a cyclist waiting behind it, and the
             // other, with the road clear behind it, never backed up; both stood 41 s)
