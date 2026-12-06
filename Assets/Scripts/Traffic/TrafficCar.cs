@@ -1222,7 +1222,7 @@ public class TrafficCar : MonoBehaviour
                 // (not waiting with the body across another lane: the car stops before a lane it crosses on its way to the
                 // conflict, as drivers keep a junction clear, unless it is in that lane already)
                 float back = KeepLanesClear(start, offset, gap);
-                if (back > 0f) what += $" (clear of the lane it crosses, {back:F0} m back)";
+                if (back > 0f) what += $" (clear of {_keepOf}, which it crosses, {back:F0} m back)";
                 _blocker = _conflictWith; return Leader.Stationary(Mathf.Max(0.1f, gap - back));
             }
             if (along >= sameAlong && sameCar != null)
@@ -1828,7 +1828,7 @@ public class TrafficCar : MonoBehaviour
             float back = KeepLanesClear(start, offset, gap);
             if (back > 0f)
             {
-                what += $" (clear of the lane it crosses, {back:F0} m back)";
+                what += $" (clear of {_keepOf}, which it crosses, {back:F0} m back)";
                 return Leader.Stationary(Mathf.Max(0.1f, gap - back));
             }
         }
@@ -2422,6 +2422,7 @@ public class TrafficCar : MonoBehaviour
     /// that, standing, its body is clear of other car lanes and cycle routes that cross its path (MapTraffic.CrossingLaneNear); 0 when
     /// the stop is clear, or when no clear place lies between the car and it (it is in that lane already).</summary>
     float _keepBack, _keepFor = float.NaN, _nextKeep;
+    string _keepOf;   // (the lane it keeps clear of, for the debug log)
     /// <summary>-debugTraffic: stops moved back clear of a crossing lane (counted every quarter second while they last).</summary>
     static int KeptClear;
     float KeepLanesClear(float start, float offset, float gap)
@@ -2440,21 +2441,25 @@ public class TrafficCar : MonoBehaviour
     float KeepLanesClearNow(float start, float offset, float gap)
     {
         var mt = MapTraffic.Current;
-        // the car's middle where it would stop (IDM keeps 2 m short of the obstacle), then back in 1 m steps
-        float stop = gap - 2f + VehicleLength / 2f;
-        float half = VehicleWidth / 2f;
-        for (float back = 0f; stop - back >= VehicleLength / 2f; back += 1f)
+        // everywhere its body can stand when it stops there: its front from 2 m short of the obstacle (IDM's gap) up to
+        // the obstacle itself (in a queue the cars creep closer), its back a car's length behind that; then back in 1 m
+        // steps (along its path from its middle, start - offset; gap from its front), down to where it can still stop
+        // gently: a car crawling up to a crossing stops where it is. Central Eindhoven: checking only the place 2 m short,
+        // half a car's length too far ahead, and no nearer than 2 m, a car crept on with its back across a cycle crossing.
+        float half = VehicleWidth / 2f, front = VehicleLength / 2f + gap;
+        float last = gap - Mathf.Clamp(Speed * Speed / 4f, 0.5f, 2f);
+        if (!(last >= 0f)) return 0f;
+        for (float back = 0f; ; back = Mathf.Min(back + 1f, last))
         {
-            float centre = stop - back;
             bool clear = true;
-            for (float b = -VehicleLength / 2f; b <= VehicleLength / 2f + 0.01f && clear; b += 1f)
+            for (float b = front - back; b >= front - back - 2f - VehicleLength - 0.01f && clear; b -= 0.5f)
             {
-                var rp = _circuit.GetRoutePoint(start - offset + centre + b);
-                if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit)) clear = false;
+                var rp = _circuit.GetRoutePoint(start - offset + b);
+                if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit, out var lane)) { clear = false; if (back == 0f) _keepOf = lane.name; }
             }
             if (clear) return back;
+            if (back >= last) return 0f;
         }
-        return 0f;
     }
 
     /// <summary>Distance on the ground from p to the body of a vehicle (a rectangle of its length and width; 4.5 by 1.8 m

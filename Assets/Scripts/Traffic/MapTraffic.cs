@@ -976,7 +976,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // front wheel 15-30 cm into a hedge, in Eindhoven)
             if (!RiderClear(rp.position, rp.direction)) continue;
             placed.Add(rp.position);
-            if (used.Add(ride)) CycleRoutes.Add(ride);
+            // (the lanes a car keeps clear of, built again with it: the cyclists come over some seconds while the cars drive,
+            // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
+            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; }
             var pos = rp.position;
             if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
             var dir = rp.direction; dir.y = 0;
@@ -2120,9 +2122,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
     /// <summary>Whether a car lane (another route) or a cycle route that crosses the direction <paramref name="dir"/> (at
     /// more than 45°) runs where a car's body (<paramref name="halfWidth"/> to either side of p) would overlap it: within
-    /// 1.2 m of a car lane's line, 0.4 m of a cyclist's.</summary>
-    public bool CrossingLaneNear(Vector3 p, Vector3 dir, float halfWidth, WaypointCircuit mine)
+    /// 1.2 m of a car lane's line, 1 m of a cycle route's (a rider rides up to half a metre beside its route's line, and is
+    /// 0.8 m wide); <paramref name="lane"/>: the one it found.</summary>
+    public bool CrossingLaneNear(Vector3 p, Vector3 dir, float halfWidth, WaypointCircuit mine, out WaypointCircuit lane)
     {
+        lane = null;
         if (_laneCells == null)
         {
             _laneCells = new Dictionary<long, List<(Vector3, Vector3, WaypointCircuit, bool)>>();
@@ -2146,9 +2150,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 {
                     if (route == mine || Mathf.Abs(q.y - p.y) > 3f) continue;
                     if (Mathf.Abs(Vector3.Dot(Flat(qd).normalized, f)) > 0.7f) continue;   // (along the same road)
-                    float r = cycle ? halfWidth + 0.4f : radius;
+                    float r = cycle ? halfWidth + 1f : radius;
                     float dx = q.x - p.x, dz = q.z - p.z;
-                    if (dx * dx + dz * dz < r * r) return true;
+                    if (dx * dx + dz * dz < r * r) { lane = route; return true; }
                 }
             }
         return false;
