@@ -1460,13 +1460,20 @@ public class TrafficCar : MonoBehaviour
                         else if (Vector3.Dot(c.fwd, fwd) < -0.3f && Flat2(c.pos - me) < 20f * 20f && Mathf.Abs(Vector3.Dot(Flat(c.pos - q), Vector3.Cross(Vector3.up, fwd))) < 1.3f) room = false;
                     }
                 }
+                // (and nothing fixed beside the path out there for the whole pass, some 30 m: a rider out 1.1 m to overtake came
+                // within half a metre of a street lamp in Eindhoven, and its guard stopped it short)
+                for (float a = 0f; a <= 30f && room; a += 1f)
+                    if (MapTraffic.FixedNear(RidePoint(start + a, target), 0.6f, 1f)) room = false;
                 if (room) { _overtaking = slow.transform; _lateralTarget = target; _overtakeUntil = Time.time + 15f; Overtakes++; }
+                else OvertakesForgone++;
             }
         }
         LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget, dt * 0.6f);
     }
     /// <summary>-debugTraffic: overtakes begun by the map's cyclists.</summary>
     public static int Overtakes;
+    /// <summary>-debugTraffic: checks for an overtake that found no room (the ground, someone there, something fixed beside the path).</summary>
+    public static int OvertakesForgone;
 
     // ---- cars on a motorway or a dual carriageway: overtaking in the lane beside and keeping right
     /// <summary>Lanes over from its route's lane (towards the overtaking side: the left where traffic keeps right) that the
@@ -1971,7 +1978,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes}, lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
