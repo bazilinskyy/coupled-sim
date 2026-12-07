@@ -142,7 +142,8 @@ public class JunctionDemand
     /// plane), once they are made: the lanes lie up to some metres off the mapped line, moved onto the surveyed road surface,
     /// and a turn lane is not always the carriageway's edge lane (at a left arrow in Eindhoven the turning routes ran 4 m
     /// beside the arrow's band, and its stage was never called). A turn arrow's band becomes that of the routes turning its
-    /// way, 1.5 m either side of them; another band widens to take in the routes on its approach where they run beyond it.
+    /// way, 1.5 m either side of them (those within 6 m of the band); another band widens to take in the routes on its approach
+    /// that run up to 3 m beyond it (further out: a slip road or a road beside it).
     /// Returns the bands changed; <paramref name="report"/>: how.
     /// </summary>
     public int FitToRoutes(List<Vector2[]> routes, out string report)
@@ -178,8 +179,10 @@ public class JunctionDemand
                         var dir = r[i + 1] - r[i];
                         if (dir.sqrMagnitude < 1e-6f) continue;
                         if (!Project(z, r[i], dir.normalized, out float l, out float beyond)) continue;
-                        // (not a road beside this one, nor the junction past the line)
-                        if (beyond < -1.5f || beyond > 30f || l < z.From - 6f || l > z.To + 6f) continue;
+                        // (not a road beside this one, a slip road, nor the junction past the line: a turn lane within 6 m of
+                        // where it was taken to be, another approach's lanes within 3 m of its band)
+                        float window = z.TurnOnly ? 6f : 3f;
+                        if (beyond < -1.5f || beyond > 30f || l < z.From - window || l > z.To + window) continue;
                         if (beyond < best) { best = beyond; at = i; lat = l; }
                     }
                     if (at < 0 || best > 6f) continue;
