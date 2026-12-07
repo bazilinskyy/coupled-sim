@@ -1881,14 +1881,15 @@ public class TrafficCar : MonoBehaviour
     static bool RiderOf(TrafficCar tc, Transform t) => tc != null ? tc.LaneHalfWidth < 1f : t != null && t.GetComponent<TwoWheelerController>() != null;
     /// <summary>
     /// Following a vehicle ahead (gap: from this one's front to its back): as <see cref="Leader.Vehicle"/>, but behind a
-    /// queue that stands or crawls (under 2 m/s) a vehicle does not move up onto a lane or cycle route that crosses its
+    /// queue that stands or moves slowly (under 4 m/s) a vehicle does not move up onto a lane or cycle route that crosses its
     /// way, where it would stand across it: it waits before it until there is room beyond (as drivers keep a junction
     /// clear, and cyclists the road they cross). Central Eindhoven: a queue of cyclists backed up across a car lane, and
-    /// the car waited in front of them for two minutes.
+    /// the car waited in front of them for two minutes. (Under 2 m/s at first: a car followed one slowing at 2-4 m/s onto a
+    /// cycle crossing, that one stopped for riders crossing its turn, and the car stood across the cycle path for 40 s.)
     /// </summary>
     Leader Queue(float gap, float leaderSpeed, float start, float offset, ref string what)
     {
-        if (leaderSpeed < 2f && gap > 0.5f)
+        if (leaderSpeed < 4f && gap > 0.5f)
         {
             float back = KeepLanesClear(start, offset, gap);
             if (back > 0f)
