@@ -7,6 +7,15 @@ public class CarTrafficLight : MonoBehaviour
 {
     public LightState State;
 
+    /// <summary>When an AI car last stood at this head while it showed red: <see cref="JunctionDemand"/> calls the head's stage
+    /// for it, wherever in the lanes it stands (a car waiting at a left arrow in Eindhoven stood outside the arrow's
+    /// detector band, which was never called, for 90 s and more).</summary>
+    [System.NonSerialized] public float CalledAt = -10f;
+    /// <summary>When an AI car turning its way last drove on to this turn arrow at green (or stood at its line): the arrow's
+    /// stage still has traffic coming (<see cref="JunctionDemand"/>; the arrow's detector band missed the cars at that left arrow
+    /// in Eindhoven too, and its green ended at the minimum with the next one still on its way).</summary>
+    [System.NonSerialized] public float ComingAt = -10f;
+
     [SerializeField]
     protected Material redMaterial;
     [SerializeField]

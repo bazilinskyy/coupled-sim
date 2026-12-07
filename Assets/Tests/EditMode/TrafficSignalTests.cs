@@ -207,6 +207,35 @@ namespace CoupledSim.Tests
             dt.GetMethod("Forget").Invoke(null, null);
         }
 
+        [Test]
+        public void AnAICarAtAHeadCallsItsStage()
+        {
+            // (wherever it stands in the lanes: a car at a left arrow in Eindhoven stood outside the arrow's detector band)
+            Build(CrossroadsXml("<tag k=\"highway\" v=\"traffic_signals\"/>"));
+            var mgr = _root.GetComponentInChildren(TypeNamed("TrafficLightsManager"));
+            var demand = ((Delegate)mgr.GetType().GetField("Waiting").GetValue(mgr)).Target;
+            var dt = demand.GetType();
+            bool Waits(int stage) { dt.GetMethod("Forget").Invoke(null, null); dt.GetMethod("Reset").Invoke(demand, null); return (bool)dt.GetMethod("Waiting").Invoke(demand, new object[] { stage }); }
+            Assert.IsFalse(Waits(0)); Assert.IsFalse(Waits(1));
+            var heads = _root.GetComponentsInChildren(TypeNamed("CarSection"))
+                .Select(sec => (Array)sec.GetType().GetField("carStreetLights").GetValue(sec)).First(a => a.Length > 0);
+            var head = (Component)heads.GetValue(0);
+            var called = head.GetType().GetField("CalledAt");
+            called.SetValue(head, Time.time);
+            Assert.AreEqual(1, (Waits(0) ? 1 : 0) + (Waits(1) ? 1 : 0), "the stage of the head the car stands at, and only it");
+            called.SetValue(head, Time.time - 5f);
+            Assert.IsFalse(Waits(0) || Waits(1), "no longer once the car has left");
+            // and one driving on to it at green still comes on its stage
+            bool Comes(int stage) { dt.GetMethod("Forget").Invoke(null, null); dt.GetMethod("Reset").Invoke(demand, null); return (bool)dt.GetMethod("Coming").Invoke(demand, new object[] { stage }); }
+            var coming = head.GetType().GetField("ComingAt");
+            Assert.IsFalse(Comes(0) || Comes(1));
+            coming.SetValue(head, Time.time);
+            Assert.AreEqual(1, (Comes(0) ? 1 : 0) + (Comes(1) ? 1 : 0), "a car coming on to the head");
+            Assert.IsFalse(Waits(0) || Waits(1), "coming is not waiting");
+            coming.SetValue(head, Time.time - 5f);
+            dt.GetMethod("Forget").Invoke(null, null);
+        }
+
         int PedestrianLightsIn(string section)
         {
             foreach (var s in _root.GetComponentsInChildren(TypeNamed("PedestrianSection")))
