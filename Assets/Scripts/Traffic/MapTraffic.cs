@@ -2111,23 +2111,12 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var d = line[Math.Min(i + 1, line.Count - 1)] - line[Math.Max(i - 1, 0)]; d.y = 0f;
             side.Add(d.sqrMagnitude > 1e-6f ? Vector3.Cross(Vector3.up, d.normalized) * (lht ? -1f : 1f) : Vector3.zero);
         }
-        // (traffic signs have no colliders: their posts, where they stand)
-        if (_signPosts == null) _signPosts = FindObjectsByType<TrafficSign>(FindObjectsSortMode.None).Select(t => t.transform.position).ToList();
         bool Blocked(Vector3 p)
         {
             var g = SeenGround(p);
             if (g == Ground.Pavement || g == Ground.Green) return true;
-            foreach (var sp in _signPosts) { float dx = sp.x - p.x, dz = sp.z - p.z; if (dx * dx + dz * dz < PostClearance * PostClearance && Mathf.Abs(sp.y - p.y) < 2f) return true; }
-            int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, Clearance, _near, ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++)
-            {
-                var c = _near[i];
-                if (c.attachedRigidbody != null) continue;
-                var nm = c.name;
-                if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle")) continue;
-                return true;
-            }
-            n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, WallClearance, _near, ~0, QueryTriggerInteraction.Ignore);
+            if (FixedNear(p, Clearance, PostClearance)) return true;
+            int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, WallClearance, _near, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
                 if (_near[i].attachedRigidbody == null && _near[i].name.StartsWith("Building", StringComparison.Ordinal)) return true;
             return false;
@@ -2172,6 +2161,25 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// <summary>Riding-line points moved clear of posts, pavement corners and the like.</summary>
     public static int RideMoves;
     static List<Vector3> _signPosts;
+
+    /// <summary>Whether something fixed stands within <paramref name="clearance"/> of a rider at <paramref name="p"/> (from 0.4 to
+    /// 1.6 m above the ground; not the ground, not a vehicle), or a traffic sign's post within <paramref name="postClearance"/>
+    /// (the signs have no colliders: their posts, where they stand).</summary>
+    public static bool FixedNear(Vector3 p, float clearance, float postClearance)
+    {
+        if (_signPosts == null) _signPosts = FindObjectsByType<TrafficSign>(FindObjectsSortMode.None).Select(t => t.transform.position).ToList();
+        foreach (var sp in _signPosts) { float dx = sp.x - p.x, dz = sp.z - p.z; if (dx * dx + dz * dz < postClearance * postClearance && Mathf.Abs(sp.y - p.y) < 2f) return true; }
+        int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, clearance, _near, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = _near[i];
+            if (c.attachedRigidbody != null) continue;
+            var nm = c.name;
+            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle")) continue;
+            return true;
+        }
+        return false;
+    }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
 
