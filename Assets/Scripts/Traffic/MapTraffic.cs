@@ -2420,12 +2420,14 @@ public class MapRouteRecycler : MonoBehaviour
 
     /// <summary>Moves it to its route's start, where its body stands clear and no other vehicle is near (and, when
     /// <paramref name="unseen"/>, no participant within 40 m): the first such place in the route's first 40 m, else further
-    /// on, up to 160 m, where no participant is within 80 m (a queue at the route's start, every place in its first 40 m
-    /// within 12 m of a car, kept a car standing at its route's end for 90 s in Eindhoven).</summary>
+    /// on, where no participant is within 80 m (a queue at the route's start, every place in its first 40 m within 12 m of a
+    /// car, kept a car standing at its route's end for 90 s in Eindhoven), up to 60 m short of the route's end (the
+    /// participant waiting within 80 m of the whole first 160 m of a route whose start was queued kept a car and two
+    /// cyclists at their routes' ends for 96 s, and the queue behind them).</summary>
     bool Restart(WaypointCircuit c, bool unseen)
     {
         _recent.RemoveAll(r => Time.time - r.time > 3f);
-        for (float from = 4f; from < Mathf.Min(160f, c.OpenLength - 30f); from += 3f)
+        for (float from = 4f; from < c.OpenLength - 60f; from += from < 160f ? 3f : 10f)
         {
             var start = c.GetRoutePoint(from);
             float seen = NearestParticipant(start.position, out _);
