@@ -442,15 +442,22 @@ public class TrafficCar : MonoBehaviour
         // waits until the other has gone by, as a driver does; else both stood for good and the queue behind them too
         // (the other held by its last check, or standing over 4 s by its rules for this one in its path: two cars nose to
         // nose in a narrow street in London, one stopped by its check, the other by its rules for the first, stood 20 s)
-        if (!IsRider && _reverseLeft <= 0f && Time.time >= _reverseAgain && _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var other)
-            && other._blocker == transform && (other.HeldLong || other.WaitingLong)
+        // (riders too, two cyclists each in the other's path, one held by its check and the other standing for it, as at a
+        // cycle path's crossing in Eindhoven for 77 s: walked back half a metre to a metre and a half, as a cyclist does, with
+        // the one behind it 1-2 m back)
+        float needBack = IsRider ? 0.5f : 1f;
+        if (_reverseLeft <= 0f && Time.time >= _reverseAgain && _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var other)
+            && other._blocker == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider)
+            // (not when the other backs up already, or waits for this one after it did: two cyclists backed up in the same
+            // step, and each then let the other by)
+            && other._reverseLeft <= 0f && other._waitFor != transform
             // (this one held by its check, or standing by its rules while the other, held by its check, has no room to back
             // up: in Montreal a car turning across stood with its nose in another's lane, a cyclist waiting behind it, and the
             // other, with the road clear behind it, never backed up; both stood 41 s)
-            && (HeldLong || _narrowFor == other.transform || (WaitingLong && other.HeldLong && other.ClearBehind() < 1f))
-            && ClearBehind() >= 1f && (_narrowFor == other.transform || !other.HeldLong || _rank > other._rank || other.ClearBehind() < 1f))
+            && (HeldLong || _narrowFor == other.transform || (WaitingLong && other.HeldLong && other.ClearBehind() < needBack))
+            && ClearBehind() >= needBack && (_narrowFor == other.transform || !other.HeldLong || _rank > other._rank || other.ClearBehind() < needBack))
         {
-            _reverseLeft = 4f; _backFor = other.transform; Reversals++;
+            _reverseLeft = IsRider ? 1.5f : 4f; _backFor = other.transform; Reversals++;
             if (DebugTraffic) Debug.Log($"TrafficDebug: {name} backs up for {other.name} at ({transform.position.x:F1},{transform.position.z:F1}): each held by the other for {Time.time - _guardSince:F0} s");
         }
         // held by something fixed for over 6 s while well beside its lane (a wide turn or a swerve that ended against a
@@ -466,7 +473,8 @@ public class TrafficCar : MonoBehaviour
         if (_reverseLeft > 0f)
         {
             float room = ClearBehind();
-            float back = room > 0.5f ? Mathf.Min(1f, Mathf.Sqrt(2f * 2f * (room - 0.5f))) : 0f;
+            // (a rider at walking pace while any room is left: ClearBehind keeps 0.15 m to the sides and behind already)
+            float back = IsRider ? (room > 0f ? 0.6f : 0f) : room > 0.5f ? Mathf.Min(1f, Mathf.Sqrt(2f * 2f * (room - 0.5f))) : 0f;
             if (back < 0.05f) _reverseLeft = 0f; else _reverseLeft -= back * dt;
             if (_reverseLeft <= 0f) { _waitFor = _backFor; _waitUntil = Time.time + 10f; _reverseAgain = Time.time + 12f; }
             Speed = 0f; Acceleration = 0f;
