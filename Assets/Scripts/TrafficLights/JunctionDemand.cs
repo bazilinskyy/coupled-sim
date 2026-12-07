@@ -8,7 +8,8 @@ using UnityEngine;
 /// for the stage; one moving on to it within about three seconds, or standing at the line, still comes on its green.
 /// Pedestrians standing at a kerb wait for it (the push button). Vehicles and pedestrians are the avatars (AI cars,
 /// cyclists, the participants, AI pedestrians), looked at every quarter of a second. An AI car standing at one of the
-/// stage's heads at red waits for it too (<see cref="CarTrafficLight.CalledAt"/>), wherever in the lanes it stands.
+/// stage's heads at red waits for it too (<see cref="CarTrafficLight.CalledAt"/>), wherever in the lanes it stands, and one
+/// driving on to a turn arrow at green comes on it (<see cref="CarTrafficLight.ComingAt"/>).
 /// </summary>
 public class JunctionDemand
 {
@@ -60,7 +61,7 @@ public class JunctionDemand
         _radiusSq = Mathf.Max(_radiusSq, Square(Vector2.Distance(_centre, p) + 5f));
     }
 
-    /// <summary>The stage's car heads: an AI car standing at one at red waits for the stage.</summary>
+    /// <summary>The stage's car heads: an AI car standing at one at red waits for the stage; one driving on to a green arrow comes on it.</summary>
     public void AddHeads(int stage, IEnumerable<CarTrafficLight> heads) => _heads[stage].AddRange(heads);
 
     float _radiusSq = 400f;
@@ -84,9 +85,8 @@ public class JunctionDemand
 
     bool Look(int stage, bool coming)
     {
-        if (!coming)
-            foreach (var h in _heads[stage])
-                if (h != null && h.CalledAt <= Time.time && Time.time - h.CalledAt < 1f) return true;
+        foreach (var h in _heads[stage])
+            if (h != null && (coming ? h.ComingAt : h.CalledAt) is var at && at <= Time.time && Time.time - at < 1f) return true;
         Scan();
         for (int i = 0; i < _seen.Count; i++)
         {

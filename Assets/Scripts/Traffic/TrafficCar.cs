@@ -193,6 +193,7 @@ public class TrafficCar : MonoBehaviour
     static readonly List<CachedPed> _pedestrians = new List<CachedPed>();
     static readonly List<CachedAnimal> _animals = new List<CachedAnimal>();
     static readonly List<CachedLight> _activeLights = new List<CachedLight>();
+    static readonly List<CachedLight> _greenArrows = new List<CachedLight>();
 
     static readonly List<CachedCar> _nearCars = new List<CachedCar>();
     static readonly List<CachedPed> _nearPeds = new List<CachedPed>();
@@ -308,11 +309,14 @@ public class TrafficCar : MonoBehaviour
         }
 
         _activeLights.Clear();
+        _greenArrows.Clear();
         for (int i = 0; i < _lights.Count; i++)
         {
             var light = _lights[i];
             if (light == null) continue;
             var st = light.State;
+            if (st == LightState.GREEN && light.Arrow != CarTrafficLight.TurnArrow.None)
+                _greenArrows.Add(new CachedLight { light = light, pos = light.transform.position, facing = LightFacing(light.transform), state = st, arrow = light.Arrow });
             if (st != LightState.RED && st != LightState.YELLOW && st != LightState.RED_AND_YELLOW) continue;
             var lt = light.transform;
             var lpos = lt.position;
@@ -380,6 +384,7 @@ public class TrafficCar : MonoBehaviour
             if (_edge > 0f) Model.DesiredSpeed = Mathf.Min(Model.DesiredSpeed, 7f);
         }
         var leader = FindLeader(out LeaderDescription);
+        MarkArrowsComing();
         LeaderGap = leader.Present ? leader.Gap : float.PositiveInfinity;
         _leaderSpeed = leader.Speed;
         if (Speed > 0.3f) _stoppedSince = 0f; else if (_stoppedSince == 0f) _stoppedSince = Time.time;
@@ -1344,6 +1349,32 @@ public class TrafficCar : MonoBehaviour
             }
         }
         return Leader.None;
+    }
+
+    /// <summary>A turn arrow showing green that this car turns its way at and reaches within about three seconds (or stands
+    /// at): the arrow's stage still has traffic coming (<see cref="CarTrafficLight.ComingAt"/>).</summary>
+    void MarkArrowsComing()
+    {
+        if (!ObeyTrafficLights || _greenArrows.Count == 0) return;
+        var me = transform.position;
+        var myFwd = transform.forward;
+        float reach = Mathf.Max(12f, Speed * 3f) + VehicleLength / 2f + 1f;
+        float start = _tracker.ProgressDistance;
+        for (int i = 0; i < _greenArrows.Count; i++)
+        {
+            var l = _greenArrows[i];
+            if (Flat2(l.pos - me) > (reach + 6f) * (reach + 6f) || Vector3.Dot(l.facing, myFwd) >= -0.7f) continue;
+            // (taken as the red head is: within 6 m of a path sample, level with it within a metre along the route)
+            for (float d = 0f; d <= reach; d += 2f)
+            {
+                var rp = _circuit.GetRoutePoint(start + d);
+                if (Flat2(l.pos - rp.position) > 6f * 6f) continue;
+                float ahead = Vector3.Dot(Flat(l.pos - rp.position), Flat(rp.direction).normalized);
+                if (ahead > 1f || ahead <= -1f) continue;
+                if (TurnAfter(start + d) == l.arrow) l.light.ComingAt = Time.time;
+                break;
+            }
+        }
     }
 
     readonly List<Vector3> _ahead = new List<Vector3>();
