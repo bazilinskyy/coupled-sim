@@ -137,6 +137,99 @@ public class JunctionDemand
         return false;
     }
 
+    /// <summary>
+    /// The detectors fitted to where the map's routes run (<paramref name="routes"/>: their points a metre apart in the ground
+    /// plane), once they are made: the lanes lie up to some metres off the mapped line, moved onto the surveyed road surface,
+    /// and a turn lane is not always the carriageway's edge lane (at a left arrow in Eindhoven the turning routes ran 4 m
+    /// beside the arrow's band, and its stage was never called). A turn arrow's band becomes that of the routes turning its
+    /// way, 1.5 m either side of them; another band widens to take in the routes on its approach where they run beyond it.
+    /// Returns the bands changed; <paramref name="report"/>: how.
+    /// </summary>
+    public int FitToRoutes(List<Vector2[]> routes, out string report)
+    {
+        var sb = new System.Text.StringBuilder();
+        int changed = 0;
+        // (the stretches of the routes near the junction, once)
+        var near = new List<(Vector2[] r, int from, int to)>();
+        foreach (var r in routes)
+        {
+            int from = -1;
+            for (int i = 0; i <= r.Length; i++)
+            {
+                bool inside = i < r.Length && (r[i] - _centre).sqrMagnitude <= _radiusSq;
+                if (inside && from < 0) from = i;
+                else if (!inside && from >= 0) { near.Add((r, from, i)); from = -1; }
+            }
+        }
+        for (int s = 0; s < _zones.Length; s++)
+        {
+            var arrow = CarTrafficLight.TurnArrow.None;
+            foreach (var h in _heads[s]) if (h != null && h.Arrow != CarTrafficLight.TurnArrow.None) { arrow = h.Arrow; break; }
+            foreach (var z in _zones[s])
+            {
+                if (z.TurnOnly && arrow == CarTrafficLight.TurnArrow.None) continue;
+                float lo = float.MaxValue, hi = float.MinValue; int n = 0;
+                foreach (var (r, i0, i1) in near)
+                {
+                    // (the route's point nearest the stop line on this approach, before it: where a car stands at red)
+                    int at = -1; float best = float.MaxValue, lat = 0f;
+                    for (int i = i0; i < i1 && i + 1 < r.Length; i++)
+                    {
+                        var dir = r[i + 1] - r[i];
+                        if (dir.sqrMagnitude < 1e-6f) continue;
+                        if (!Project(z, r[i], dir.normalized, out float l, out float beyond)) continue;
+                        // (not a road beside this one, nor the junction past the line)
+                        if (beyond < -1.5f || beyond > 30f || l < z.From - 6f || l > z.To + 6f) continue;
+                        if (beyond < best) { best = beyond; at = i; lat = l; }
+                    }
+                    if (at < 0 || best > 6f) continue;
+                    if (z.TurnOnly && TurnOf(r, at) != arrow) continue;
+                    lo = Mathf.Min(lo, lat); hi = Mathf.Max(hi, lat); n++;
+                }
+                if (n == 0) continue;
+                float from = z.TurnOnly ? lo - 1.5f : Mathf.Min(z.From, lo - 1.5f), to = z.TurnOnly ? hi + 1.5f : Mathf.Max(z.To, hi + 1.5f);
+                if (Mathf.Approximately(from, z.From) && Mathf.Approximately(to, z.To)) continue;
+                sb.Append($"stage {s}{(z.TurnOnly ? $" ({arrow} arrow)" : "")} [{z.From:F1}, {z.To:F1}] -> [{from:F1}, {to:F1}] ({n} routes); ");
+                z.From = from; z.To = to; changed++;
+            }
+        }
+        report = sb.ToString();
+        return changed;
+    }
+
+    /// <summary>Where a point heading <paramref name="dir"/> lies against the zone's line, its band aside: metres towards the
+    /// kerb, and along from the stop line (positive before it); false where it is not beside the line, or heads another way.</summary>
+    bool Project(Zone z, Vector2 pos, Vector2 dir, out float lateral, out float beyond)
+    {
+        lateral = beyond = 0f;
+        var line = z.Line;
+        float along0 = 0f;
+        for (int j = 0; j + 1 < line.Length; j++)
+        {
+            var a = line[j]; var b = line[j + 1];
+            float seg = Vector2.Distance(a, b);
+            if (seg < 1e-3f) continue;
+            var t = (a - b) / seg;
+            float u = Vector2.Dot(pos - b, t);
+            if (u < -2f || u > seg + 2f || Vector2.Dot(dir, t) < 0.5f) { along0 += seg; continue; }
+            var kerb = new Vector2(t.y, -t.x) * (_leftHand ? -1f : 1f);
+            lateral = Vector2.Dot(pos - b, kerb);
+            beyond = along0 + seg - u - z.Stop;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Which way a route turns after its point <paramref name="i"/> (more than 35° within 30 m), as a car takes its arrow.</summary>
+    static CarTrafficLight.TurnArrow TurnOf(Vector2[] r, int i)
+    {
+        int j = Mathf.Min(r.Length - 2, i + 30);
+        if (j <= i) return CarTrafficLight.TurnArrow.None;
+        var a = r[i + 1] - r[i]; var b = r[j + 1] - r[j];
+        float angle = Vector3.SignedAngle(new Vector3(a.x, 0f, a.y), new Vector3(b.x, 0f, b.y), Vector3.up);   // positive: to the right
+        return angle < -35f ? CarTrafficLight.TurnArrow.Left : angle > 35f ? CarTrafficLight.TurnArrow.Right : CarTrafficLight.TurnArrow.None;
+    }
+
     // ---- the avatars, shared by every junction
     struct Seen { public Vector2 pos, dir; public float speed; public bool driver; }
     static readonly List<Seen> _seen = new List<Seen>();

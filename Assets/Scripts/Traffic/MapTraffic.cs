@@ -375,7 +375,23 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         JunctionPriority.Build(gen.Roads, FindObjectsByType<TrafficSign>());
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
-        LampsOutOfLanes(Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList());
+        var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
+        LampsOutOfLanes(driven);
+        // (the signals' detectors where the lanes are: a turn arrow's band where the routes turning its way run)
+        if (gen.Signals != null && gen.Signals.LightManagers != null)
+        {
+            var flat = driven.Select(l => l.Select(q => new Vector2(q.x, q.z)).ToArray()).ToList();
+            int fitted = 0;
+            foreach (var m in gen.Signals.LightManagers)
+                if (m != null && m.Waiting?.Target is JunctionDemand jd)
+                {
+                    int k = jd.FitToRoutes(flat, out var how);
+                    fitted += k;
+                    if (k > 0 && DebugFocus != null) Debug.Log($"TrafficDebug: detectors of {m.name} fitted to the routes: {how}");
+                }
+            DetectorsFitted = fitted;
+            if (fitted > 0) Debug.Log($"MapTraffic: {fitted} signal detector bands fitted to the routes");
+        }
         Debug.Log($"MapTraffic: {Routes.Count} routes ({Routes.Sum(r => r.OpenLength) / 1000f:F1} km of lanes){(sumoRuns ? ", SUMO runs the traffic" : "")}, {BusStops.Count} bus stops, {JunctionPriority.GiveWaySigns} give-way and stop signs for the junctions' rules");
 
         if (AutopilotKmh > 0f) Autopilot();
@@ -1930,6 +1946,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     static readonly List<(Vector3 at, float shift)> _moves = new List<(Vector3, float)>();
     /// <summary>-debugTraffic: the lane points within 30 m of here (the participant) log their moves.</summary>
     static Vector3? DebugFocus;
+    /// <summary>Signal detector bands moved or widened to where the routes run (<see cref="JunctionDemand.FitToRoutes"/>).</summary>
+    public static int DetectorsFitted;
 
     public enum Ground { None, Road, Cycle, Paving, Pavement, Green, Bare }
     /// <summary>The ground one sees at a point (a cyclist's room to overtake: a cycle path or cycle lane).</summary>
