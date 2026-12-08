@@ -2398,6 +2398,8 @@ public partial class OsmMapGenerator
                 var nrm = new V2(dir.Y, -dir.X);
                 // one set of markings per place: crossings mapped on both carriageways or on several ways of one junction
                 // (a scramble crossing) would otherwise lay stripes over each other at different angles
+                // (a zebra still, for those crossing there: only its stripes are not drawn twice)
+                bool zebra = marked;
                 if (drawnCrossings.Any(q => V2.DistanceSquared(q, p) < 5f * 5f)) marked = false;
                 else if (marked) drawnCrossings.Add(p);
                 // signalised crossings without zebra stripes (as in the Netherlands): two dashed lines
@@ -2438,7 +2440,7 @@ public partial class OsmMapGenerator
                     fk.SetParent(go.transform, false);
                     fk.position = far;
                     pc.FarKerb = fk;
-                    pc.Zebra = marked;
+                    pc.Zebra = zebra;
                     Crossings.Add(pc);
                 }
             }

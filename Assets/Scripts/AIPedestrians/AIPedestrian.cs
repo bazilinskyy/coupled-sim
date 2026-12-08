@@ -83,6 +83,14 @@ public class AIPedestrian : MonoBehaviour
     PedestrianCrossing _crossing;
     /// <summary>Crossing a road now (at a crossing, by its behaviour model).</summary>
     public bool IsCrossing => _crossing != null;
+    /// <summary>The crossing it is at (waiting at its kerb or on its way over), or null.</summary>
+    public PedestrianCrossing Crossing => _crossing;
+    /// <summary>When it reached the kerb of <see cref="Crossing"/> (game time).</summary>
+    public float AtCrossingSince { get; private set; }
+    /// <summary>Roads crossed by AI pedestrians so far (-debugTraffic).</summary>
+    public static int CrossingsDone;
+    /// <summary>The enabled AI pedestrians (the map's traffic reads those at crossings from it).</summary>
+    public static IReadOnlyList<AIPedestrian> Active => _active;
     float _redWait;
     Vector3 _crossFrom, _crossTo;
     SysVector2 _velocity;
@@ -227,6 +235,7 @@ public class AIPedestrian : MonoBehaviour
                     _crossingModel.FinishCrossing();
                     PedestrianDecisionLog.Write(this, "crossed", _crossingModel, _vehicles);
                     _crossing = null;
+                    CrossingsDone++;
                 }
             }
             else
@@ -593,6 +602,7 @@ public class AIPedestrian : MonoBehaviour
             if (crossing != null && _crossing == null && _crossingModel != null && WayCrosses(crossing))
             {
                 _crossing = crossing;
+                AtCrossingSince = Time.time;
                 // cross from wherever we reached the kerb, perpendicular-ish to the far kerb point
                 _crossFrom = transform.position;
                 _crossTo = crossing.FarPoint;

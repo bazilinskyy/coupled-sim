@@ -28,6 +28,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     [Tooltip("Pedestrians per km of pavement in an average city (times its CROWD factor; trial parameter pedestriansPerKm).")]
     public float PedestriansPerKm = 24f;
     public int MaxPedestrians = 100;
+    [Tooltip("Share of the pedestrians whose walk goes over the road at one of the map's crossings and back.")]
+    [Range(0f, 1f)] public float CrossingShare = 0.3f;
     [Tooltip("Share of the vehicles that are buses (on routes they can drive; trial parameter busShare).")]
     [Range(0f, 0.5f)] public float BusShare = 0.04f;
     [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
@@ -657,7 +659,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// and kept 0.65 m clear of posts, trees, benches and walls (0.5 m: walkers brushed benches and posts) (moved aside by up to 1 m, else cut there), at
     /// PedestriansPerKm on the stretches nearest the participants (up to MaxPedestrians, 4 m apart, out of the
     /// participants' way). The pedestrian avatars in everyday clothes (women, men, children), each with its age group's walking speed, gap acceptance and looks
-    /// (AIPedestrian's behaviour models); one adult in six walks as an older person.
+    /// (AIPedestrian's behaviour models); one adult in six walks as an older person. A share of them (CrossingShare) walks
+    /// over the road at the crossings nearest the participants and back, deciding when to go by its gap acceptance (or the
+    /// pedestrian light); AI cars give way to them at zebras (TrafficCar).
     /// </summary>
     IEnumerator SpawnPedestrians()
     {
@@ -747,40 +751,145 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             for (int k = 0; k < n; k++) places.Add((st, (int)((k + 0.5f) / n * (st.Count - 1))));
         }
         places = places.OrderBy(x => Near(x.line[x.i])).ToList();
+        // the walks over the road: at each of the map's crossings (zebras, signal crossings, unmarked ones; PedestrianCrossing
+        // with its gap acceptance or wait for green) from the pavement on one side, along it 20-50 m to the crossing, over,
+        // 20-50 m along the pavement on the other side and back, over again and back to the start (the circuit closes
+        // there); from the walkers' stretch of pavement within 10 m of each kerb, the way to it clear (in Eindhoven a cycle
+        // path often lies between the kerb and the pavement; within 4 m, only 11 of 143 crossings, all on quiet streets,
+        // had both), or else along the pavement by the kerb itself; not on a central reservation
+        var crossLoops = new List<(List<Vector3> loop, List<int> onPavement, Vector3 at, bool zebra)>();
+        int noPavement = 0, sameSide = 0, tooShort = 0, kerbLegs = 0;
+        if (CrossingShare > 0f)
+        {
+            bool NearestOn(Vector3 q, out List<Vector3> on, out int idx)
+            {
+                on = null; idx = -1; float best = 10f * 10f;
+                foreach (var st in stretches)
+                    for (int k = 0; k < st.Count; k++)
+                    {
+                        float dx = st[k].x - q.x, dz = st[k].z - q.z, d2 = dx * dx + dz * dz;
+                        if (d2 < best && Mathf.Abs(st[k].y - q.y) < 1.5f && Clear((st[k] + q) / 2f)) { best = d2; on = st; idx = k; }
+                    }
+                return on != null;
+            }
+            // (from the far end, towards the end of the stretch with more room, to the point by the crossing)
+            List<Vector3> Leg(List<Vector3> st, int k)
+            {
+                int dir = st.Count - 1 - k >= k ? 1 : -1;
+                int n = Mathf.Min(dir > 0 ? st.Count - 1 - k : k, 10 + rng.Next(16));
+                var leg = new List<Vector3>();
+                for (int j = n; j >= 0; j--) leg.Add(st[k + dir * j]);
+                return leg;
+            }
+            Vector3 OnGround(Vector3 q) => Physics.Raycast(q + Vector3.up * 3f, Vector3.down, out var h, 6f, ~0, QueryTriggerInteraction.Ignore) ? h.point : q;
+            bool PavedAt(Vector3 q, out Vector3 g)
+            {
+                g = q;
+                if (!Physics.Raycast(q + Vector3.up * 3f, Vector3.down, out var h, 6f, ~0, QueryTriggerInteraction.Ignore)) return false;
+                g = h.point;
+                return Paved(h.point) && Mathf.Abs(h.point.y - q.y) < 0.5f && Clear(h.point);
+            }
+            // (where the walkers' pavements do not reach the crossing, though there is pavement by its kerb: along that
+            // pavement itself, from its point nearest the kerb, as far as it goes (up to 25 m) the way with more of it; in
+            // Eindhoven's middle the zebras nearest the participants had the stretches 13-18 m away)
+            List<Vector3> KerbLeg(Vector3 kerb, Vector3 other)
+            {
+                var back = kerb - other; back.y = 0f; back.Normalize();
+                var side = Vector3.Cross(Vector3.up, back);
+                // (the first pavement back from the kerb, within 8 m: over a cycle path or a verge to it)
+                Vector3 start = default; bool found = false;
+                for (float off = 1.5f; off <= 8f && !found; off += 1f) found = PavedAt(kerb + back * off, out start);
+                if (!found) return null;
+                List<Vector3> best = null;
+                foreach (var dir in new[] { 1f, -1f })
+                {
+                    var leg = new List<Vector3> { start };
+                    int n = 10 + rng.Next(16);
+                    for (int k = 1; k <= n && PavedAt(start + side * dir * k, out var w); k++) leg.Add(w);
+                    if (best == null || leg.Count > best.Count) best = leg;
+                }
+                best.Reverse();   // (from its far end to the point by the crossing)
+                return best;
+            }
+            foreach (var pc in gen.Crossings)
+            {
+                if (pc == null || !pc.name.EndsWith(" A")) continue;
+                Vector3 near = OnGround(pc.NearPoint), far = OnGround(pc.FarPoint);
+                bool on1 = NearestOn(near, out var s1, out int i1), on2 = NearestOn(far, out var s2, out int i2);
+                var l1 = on1 ? Leg(s1, i1) : KerbLeg(near, far); var l2 = on2 ? Leg(s2, i2) : KerbLeg(far, near);
+                if (l1 == null || l2 == null)
+                {
+                    noPavement++;
+                    continue;
+                }
+                if (on1 && on2 && s1 == s2) { sameSide++; continue; }
+                if (!on1 || !on2) kerbLegs++;
+                if (l1.Count < 6 || l2.Count < 6) { tooShort++; continue; }
+                var loop = new List<Vector3>(); var onPave = new List<int>();
+                foreach (var q in l1) { onPave.Add(loop.Count); loop.Add(q); }
+                loop.Add(near); loop.Add(far);
+                for (int j = l2.Count - 1; j >= 0; j--) { onPave.Add(loop.Count); loop.Add(l2[j]); }
+                for (int j = 1; j < l2.Count; j++) { onPave.Add(loop.Count); loop.Add(l2[j]); }
+                loop.Add(far); loop.Add(near);
+                for (int j = l1.Count - 1; j >= 1; j--) { onPave.Add(loop.Count); loop.Add(l1[j]); }
+                crossLoops.Add((loop, onPave, (near + far) / 2f, pc.Zebra && pc.Signal == null));
+            }
+            crossLoops = crossLoops.OrderBy(x => Near(x.at)).ToList();
+        }
         var sync = FindAnyObjectByType<ExperimentDefinition>()?.AIPedestrians;
         var circuits = new Dictionary<List<Vector3>, WaypointCircuit>();
         var placed = new List<Vector3>();
         var participants = Participants();
-        int count = 0, index = 0;
+        int count = 0, index = 0, crossers = 0, atZebras = 0;
+        bool Free(Vector3 at) => !placed.Any(q => (q - at).sqrMagnitude < 4f * 4f) && !Cars.Any(c => c != null && (c.transform.position - at).sqrMagnitude < 3f * 3f) && !InParticipantsWay(at, participants);
+        WaypointCircuit Circuit(List<Vector3> key, List<Vector3> loop, string label)
+        {
+            if (circuits.TryGetValue(key, out var made)) return made;
+            var c = MakeCircuit(loop.Select(q => q - Vector3.up * 0.2f).ToList(), Routes.Count + 5000 + index++);
+            c.name = label + " " + index;
+            c.GetRoutePoint(0f);
+            circuits[key] = c;
+            return c;
+        }
+        // the walkers over the road first (a share of those the density gives, one at each crossing, the nearest first)
+        int crossTarget = Mathf.RoundToInt(Mathf.Min(places.Count, MaxPedestrians) * CrossingShare);
+        foreach (var (loop, onPave, _, zebra) in crossLoops)
+        {
+            if (crossers >= crossTarget || count >= MaxPedestrians) break;
+            int k = onPave[rng.Next(onPave.Count)];
+            var at = loop[k];
+            if (!Free(at)) continue;
+            float along = 0f;
+            for (int j = 1; j <= k; j++) along += Vector3.Distance(loop[j - 1], loop[j]);
+            if (Place(Circuit(loop, loop, "Map crossing walk"), along, at)) { crossers++; if (zebra) atZebras++; }
+            if (count % 10 == 0) yield return null;
+        }
         foreach (var (line, i) in places)
         {
             if (count >= MaxPedestrians) break;
             var at = line[i];
-            if (placed.Any(q => (q - at).sqrMagnitude < 4f * 4f)) continue;
-            if (Cars.Any(c => c != null && (c.transform.position - at).sqrMagnitude < 3f * 3f)) continue;
-            if (InParticipantsWay(at, participants)) continue;
-            placed.Add(at);
-            if (!circuits.TryGetValue(line, out var circuit))
-            {
-                // there and back along the stretch (the circuit closes where it began)
-                var loop = new List<Vector3>(line);
-                for (int k = line.Count - 2; k >= 1; k--) loop.Add(line[k]);
-                circuit = MakeCircuit(loop.Select(q => q - Vector3.up * 0.2f).ToList(), Routes.Count + 5000 + index++);
-                circuit.name = "Map pavement " + index;
-                circuit.GetRoutePoint(0f);
-                circuits[line] = circuit;
-            }
+            if (!Free(at)) continue;
+            // there and back along the stretch (the circuit closes where it began)
+            var back = new List<Vector3>(line);
+            for (int k = line.Count - 2; k >= 1; k--) back.Add(line[k]);
+            var circuit = Circuit(line, back, "Map pavement");
             // (going one way or the other along it)
-            bool back = rng.NextDouble() < 0.5;
             float along = alongOf[line][i];
-            float progress = back ? circuit.OpenLength - along : along;
+            Place(circuit, rng.NextDouble() < 0.5 ? circuit.OpenLength - along : along, at);
+            if (count % 10 == 0) yield return null;
+        }
+        Debug.Log($"MapTraffic: {count} pedestrians on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
+
+        bool Place(WaypointCircuit circuit, float progress, Vector3 at)
+        {
+            placed.Add(at);
             var prefab = avatars[rng.Next(avatars.Length)];
             var rp = circuit.GetRoutePoint(progress);
             var dir = Flat(rp.direction); if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
             var go = Instantiate(prefab, at, Quaternion.LookRotation(dir.normalized, Vector3.up));
             go.name = $"Map pedestrian {count} ({prefab.name.Replace("Pedestrian_", "")})";
             var ped = go.GetComponentInChildren<AIPedestrian>(true);
-            if (ped == null) { Destroy(go); continue; }
+            if (ped == null) { Destroy(go); return false; }
             ped.Behaviour = AIPedestrian.BehaviourMode.BehaviourModels;
             ped.SampleWalkingSpeed = true;
             ped.Seed = Seed * 7919 + count;
@@ -802,9 +911,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (avatar != null) sync?.Register(avatar);
             Pedestrians.Add(ped);
             count++;
-            if (count % 10 == 0) yield return null;
+            return true;
         }
-        Debug.Log($"MapTraffic: {count} pedestrians on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km)");
     }
 
     /// <summary>Cyclists along the routes: on a cycle path or cycle track beside the road where there is one, else on the
