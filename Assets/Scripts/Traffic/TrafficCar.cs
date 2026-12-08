@@ -1390,9 +1390,13 @@ public class TrafficCar : MonoBehaviour
                     if (l.state == LightState.YELLOW && Speed * Speed / (2f * 3f) > toLine)
                         continue; // too close to stop comfortably: drive on
                     what = $"{l.state} light at {along + ahead:F0} m";
+                    // (a rider waits clear of a car lane that crosses its path before its stop line, which the map put
+                    // there: the cars go on past the riders' queue)
+                    float lineBack = IsRider && toLine + 2f > 0.5f ? KeepLanesClear(start, offset, toLine + 2f) : 0f;
+                    if (lineBack > 0f) what += $" (clear of {_keepOf}, which it crosses, {lineBack:F0} m back)";
                     // (standing at it: the head's stage is called, as by a loop in the lane)
-                    if (l.state != LightState.YELLOW && toLine < 4f && Speed < 1f && l.light != null) l.light.CalledAt = Time.time;
-                    return Leader.Stationary(Mathf.Max(0.1f, toLine + 2f));
+                    if (l.state != LightState.YELLOW && toLine - lineBack < 4f && Speed < 1f && l.light != null) l.light.CalledAt = Time.time;
+                    return Leader.Stationary(Mathf.Max(0.1f, toLine + 2f - lineBack));
                 }
             }
         }
@@ -2572,17 +2576,32 @@ public class TrafficCar : MonoBehaviour
         float half = VehicleWidth / 2f, front = VehicleLength / 2f + gap;
         float last = gap - Mathf.Clamp(Speed * Speed / 4f, 0.5f, 2f);
         if (!(last >= 0f)) return 0f;
+        // (also a car lane and a cycle route that cross at 25-45°, each kept clear of the other, not two car lanes or two
+        // cycle routes, which merge at such angles: at the focus in Eindhoven a car route crossed a cycle path at 33°, and
+        // the riders queued at their light stood across it, the cars waiting behind them for over a minute; with only the
+        // riders keeping clear, the cars stood across the path and the riders waited for them)
+        float carSame = IsRider ? 0.9f : 0.7f, cycleSame = IsRider ? 0.7f : 0.9f;
         for (float back = 0f; ; back = Mathf.Min(back + 1f, last))
         {
             bool clear = true;
             for (float b = front - back; b >= front - back - 2f - VehicleLength - 0.01f && clear; b -= 0.5f)
             {
                 var rp = _circuit.GetRoutePoint(start - offset + b);
-                if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit, out var lane)) { clear = false; if (back == 0f) _keepOf = lane.name; }
+                if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit, out var lane, carSame, cycleSame)) { clear = false; if (back == 0f) _keepOf = lane.name; }
             }
             if (clear) return back;
-            if (back >= last) return 0f;
+            if (back >= last) break;
         }
+        // no clear place: in that lane already (from its back up to its middle), it drives on, out of it; with the lane only
+        // ahead of its middle (its nose in it, or just ahead) it stays as far back as it can, where it is: a car stopped for
+        // a cyclist with its nose at a cycle crossing, a queue beyond it, crept on onto the crossing and stood across it,
+        // and the next cyclist rode into it (central Eindhoven)
+        for (float b = 0f; b >= -VehicleLength / 2f; b -= 0.5f)
+        {
+            var rp = _circuit.GetRoutePoint(start - offset + b);
+            if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit, out _, carSame, cycleSame)) return 0f;
+        }
+        return last;
     }
 
     /// <summary>Distance on the ground from p to the body of a vehicle (a rectangle of its length and width; 4.5 by 1.8 m
