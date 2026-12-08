@@ -681,13 +681,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         float Near(Vector3 q) => NearParticipants(q, players);
         bool Walkable(Vector3 q) { var g = SeenGround(q); return g != Ground.Road && g != Ground.Cycle && g != Ground.None; }
         bool Paved(Vector3 q) { var g = SeenGround(q); return g == Ground.Pavement || g == Ground.Paving; }
-        bool Clear(Vector3 q)
+        bool Clear(Vector3 q, float clearance = 0.65f)
         {
-            int n = Physics.OverlapCapsuleNonAlloc(q + Vector3.up * 0.6f, q + Vector3.up * 1.5f, 0.65f, _near, ~0, QueryTriggerInteraction.Ignore);
+            int n = Physics.OverlapCapsuleNonAlloc(q + Vector3.up * 0.6f, q + Vector3.up * 1.5f, clearance, _near, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 var c = _near[i];
                 if (c.attachedRigidbody != null) continue;
+                if (c.GetComponentInParent<AIPedestrian>() != null) continue;   // (a walker placed: the one beside whom another walks)
                 var nm = c.name;
                 if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Green") || nm.StartsWith("Zebra")) continue;
                 if (c.bounds.max.y < q.y + 0.4f) continue;
@@ -843,7 +844,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         var circuits = new Dictionary<List<Vector3>, WaypointCircuit>();
         var placed = new List<Vector3>();
         var participants = Participants();
-        int count = 0, index = 0, crossers = 0, atZebras = 0;
+        int count = 0, index = 0, crossers = 0, atZebras = 0, pairs = 0, threes = 0;
         bool Free(Vector3 at) => !placed.Any(q => (q - at).sqrMagnitude < 4f * 4f) && !Cars.Any(c => c != null && (c.transform.position - at).sqrMagnitude < 3f * 3f) && !InParticipantsWay(at, participants);
         WaypointCircuit Circuit(List<Vector3> key, List<Vector3> loop, string label)
         {
@@ -878,8 +879,46 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var circuit = Circuit(line, back, "Map pavement");
             // (going one way or the other along it)
             float along = alongOf[line][i];
-            if (Place(circuit, rng.NextDouble() < 0.5 ? circuit.OpenLength - along : along, at))
-                _walkers.Add(new Walker { Ped = Pedestrians[Pedestrians.Count - 1], Half = alongOf[line][line.Count - 1] });
+            float progress = rng.NextDouble() < 0.5 ? circuit.OpenLength - along : along;
+            if (Place(circuit, progress, at))
+            {
+                var lead = Pedestrians[Pedestrians.Count - 1];
+                var walker = new Walker { Ped = lead, Half = alongOf[line][line.Count - 1] };
+                walker.Group.Add(lead);
+                _walkers.Add(walker);
+                // (one in five walks as a pair, one in twenty as three, side by side, at the slowest one's pace: in a
+                // Dutch street some third of the people walk with someone; all walked alone)
+                double g = rng.NextDouble();
+                int others = g < 0.05 ? 2 : g < 0.25 ? 1 : 0;
+                if (others > 0 && count + others <= MaxPedestrians)
+                {
+                    var way = Flat(circuit.GetRoutePoint(progress + 2f).position - at);
+                    var right = Vector3.Cross(Vector3.up, way.sqrMagnitude > 1e-4f ? way.normalized : Vector3.forward);
+                    // (each beside the walk's line, a body's room clear there: a pavement's room for one walker at its
+                    // middle, 0.65 m, was not found beside it for 97 of 100; the other way round where one side has none)
+                    float[] sides = others == 1 ? new[] { -0.4f, 0.4f } : new[] { -0.7f, 0f, 0.7f };
+                    bool RoomAt(float side) { var t = at + right * side; return Walkable(t) && Clear(t, 0.3f); }
+                    if (!Enumerable.Range(1, others).All(m => RoomAt(sides[m]))) for (int m = 0; m < sides.Length; m++) sides[m] = -sides[m];
+                    lead.Side = sides[0];
+                    for (int m = 1; m <= others; m++)
+                    {
+                        var q = at + right * sides[m];
+                        if (!RoomAt(sides[m]) || !Place(circuit, progress, q)) continue;
+                        var mate = Pedestrians[Pedestrians.Count - 1];
+                        mate.Side = sides[m];
+                        mate.WalksWith = lead;
+                        if (lead.WalksWith == null) lead.WalksWith = mate;
+                        walker.Group.Add(mate);
+                    }
+                    if (walker.Group.Count > 1)
+                    {
+                        float pace = walker.Group.Min(x => x.moveSpeed);
+                        foreach (var x in walker.Group) x.moveSpeed = pace;
+                        if (walker.Group.Count == 2) pairs++; else threes++;
+                    }
+                    else lead.Side = 0f;
+                }
+            }
             if (count % 10 == 0) yield return null;
         }
         // the places a walker may walk on to (WalkOn): every 10 m of every stretch, its circuit made when first used
@@ -895,7 +934,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 }));
             }
         _walkRng = new System.Random(Seed + 31);
-        Debug.Log($"MapTraffic: {count} pedestrians on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
+        Debug.Log($"MapTraffic: {count} pedestrians ({pairs} pairs and {threes} threes walking together) on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
 
         bool Place(WaypointCircuit circuit, float progress, Vector3 at)
         {
@@ -932,7 +971,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
     }
 
-    class Walker { public AIPedestrian Ped; public float Half; public bool Decided; }
+    class Walker { public AIPedestrian Ped; public float Half; public bool Decided; public readonly List<AIPedestrian> Group = new List<AIPedestrian>(); }
     readonly List<Walker> _walkers = new List<Walker>();
     readonly List<(Vector3 at, float along, float half, Func<WaypointCircuit> circuit)> _walkPlaces = new List<(Vector3, float, float, Func<WaypointCircuit>)>();
     System.Random _walkRng;
@@ -970,13 +1009,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (w.Decided) continue;
                 w.Decided = true;
                 if (InSight(ped.transform.position, participants)) { TurnedInSight++; continue; }
-                if (WalkOnTo(ped, participants)) WalkedOn++;
+                if (WalkOnTo(w, participants)) WalkedOn++;
             }
         }
     }
 
-    bool WalkOnTo(AIPedestrian ped, List<Transform> participants)
+    bool WalkOnTo(Walker w, List<Transform> participants)
     {
+        var ped = w.Ped;
         if (_walkPlaces.Count == 0 || participants.Count == 0) return false;
         // (ahead of a participant first, where they will come; then anywhere out of sight)
         for (int pass = 0; pass < 2; pass++)
@@ -995,14 +1035,18 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (InSight(at, participants) || InParticipantsWay(at, participants)) continue;
                 bool taken = false;
                 foreach (var other in AIPedestrian.Active)
-                    if (other != null && other != ped && (other.transform.position - at).sqrMagnitude < 5f * 5f) { taken = true; break; }
+                    if (other != null && !w.Group.Contains(other) && (other.transform.position - at).sqrMagnitude < 5f * 5f) { taken = true; break; }
                 if (taken || Cars.Any(car => car != null && (car.transform.position - at).sqrMagnitude < 3f * 3f)) continue;
                 var walk = circuit();
                 if (walk == null) continue;
-                // (one way or the other along it)
-                ped.WalkOn(walk, _walkRng.NextDouble() < 0.5 ? along : 2f * half - along, at);
-                var w = _walkers.Find(x => x.Ped == ped);
-                if (w != null) { w.Half = half; w.Decided = false; }
+                // (one way or the other along it; the others with it beside it)
+                float progress = _walkRng.NextDouble() < 0.5 ? along : 2f * half - along;
+                ped.WalkOn(walk, progress, at);
+                var way = Flat(walk.GetRoutePoint(progress + 2f).position - at);
+                var right = Vector3.Cross(Vector3.up, way.sqrMagnitude > 1e-4f ? way.normalized : Vector3.forward);
+                foreach (var mate in w.Group)
+                    if (mate != null && mate != ped) mate.WalkOn(walk, progress, at + right * (mate.Side - ped.Side));
+                w.Half = half; w.Decided = false;
                 return true;
             }
         return false;

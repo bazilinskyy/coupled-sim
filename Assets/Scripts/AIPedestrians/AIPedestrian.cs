@@ -135,6 +135,11 @@ public class AIPedestrian : MonoBehaviour
         }
     }
 
+    /// <summary>Walking with others side by side (a map walker in a pair or a three, MapTraffic): the one it keeps level
+    /// with, and its place across the way (m to the right of the walk's line, to the left negative).</summary>
+    public AIPedestrian WalksWith;
+    public float Side;
+
     /// <summary>Moves a map walker to another walk, out of the participants' sight (MapTraffic.WalkOn), walking on from
     /// <paramref name="progress"/> along it at <paramref name="at"/>.</summary>
     public void WalkOn(WaypointCircuit circuit, float progress, Vector3 at)
@@ -265,7 +270,19 @@ public class AIPedestrian : MonoBehaviour
         }
         else
         {
-            desiredDir = _tracker.target.position - transform.position;
+            var aim = _tracker.target.position;
+            // (walking with others: at its place beside the line, keeping level with the other, a little faster or slower)
+            if (Side != 0f)
+            {
+                var along = aim - transform.position; along.y = 0f;
+                if (along.sqrMagnitude > 1e-4f) aim += Vector3.Cross(Vector3.up, along.normalized) * Side;
+            }
+            desiredDir = aim - transform.position;
+            if (WalksWith != null && WalksWith.isActiveAndEnabled && !WalksWith.IsCrossing)
+            {
+                float ahead = Vector3.Dot(WalksWith.transform.position - transform.position, Flat(desiredDir));
+                if (Mathf.Abs(ahead) < 6f) desiredSpeed *= Mathf.Clamp(1f + 0.5f * ahead, 0.6f, 1.4f);
+            }
             Phase = CrossingPhase.Approaching;
         }
         desiredDir.y = 0;
