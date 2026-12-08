@@ -268,6 +268,12 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         bool sumoRuns = sumo != null && sumo.isActiveAndEnabled && (sumo.Status ?? "").StartsWith("connected");
         _signPosts = null; RideMoves = 0; Loops = 0; LoopPoints = 0;   // (this map's)
         ApplyDensities();
+        // the participants' cars carry the country's plates too, as every car around them does (the models' own are blank)
+        var plates = NumberPlates.For(OsmMap.Current.Info.Country);
+        if (plates != null)
+            foreach (var a in FindObjectsByType<PlayerAvatar>())
+                if (a != null && a.Type == AvatarType.Driver && !a.name.StartsWith("Map ") && a.transform.Find("Number plate rear") == null && a.transform.Find("Number plate front") == null)
+                    NumberPlates.Fit(a.gameObject, "participant " + a.name, plates, new System.Random(Seed * 7919 + 101), a.transform.rotation);
 
         var gen = OsmMap.Current.Generator;
         CoupledSim.Maps.MapRoutes.RoadLine Line(OsmMapGenerator.Road r) => new CoupledSim.Maps.MapRoutes.RoadLine { Line = r.Line.Select(p => new System.Numerics.Vector3(p.x, p.y, p.z)).ToList(), Width = r.Width, OneWay = r.OneWay, ParkLeft = r.ParkLeft, ParkRight = r.ParkRight, BusLeft = r.BusLeft, BusRight = r.BusRight, SpeedKmh = r.SpeedLimitKmh, Lanes = r.Lanes, Shift = r.Shift, TurnLanes = r.TurnLanes };

@@ -7,7 +7,9 @@ using UnityEngine;
 /// mm, as coupled-carla's twins have them; the car models came with California-style white plates or none.
 /// Where a plate goes is found once per model from its own meshes: rays from behind (and from in front) at 0.3-1.0 m up
 /// find the flattest upright stretch, a plate wide and high, across the middle of the body, nearest to 0.55 m (rear) or
-/// 0.45 m (front) up; the plate lies 8 mm proud of it. A model with no such stretch gets none there.
+/// 0.45 m (front) up; the plate lies 8 mm proud of it. A model with no such stretch gets none there. A model that has
+/// plates of its own (a blank or foreign one: thin, upright, plate-sized parts across the middle of an end, as the
+/// participants' Toyota Corolla has on its boot lid) gets the Dutch plate in their place, and theirs are hidden.
 /// </summary>
 public static class NumberPlates
 {
@@ -25,10 +27,13 @@ public static class NumberPlates
     {
         if (car == null || country != "NL") return;
         var frame = Matrix4x4.TRS(car.transform.position, heading, Vector3.one);
+        var ownRear = Own(car, frame, true, out var hideRear); var ownFront = Own(car, frame, false, out var hideFront);
+        foreach (var r in hideRear) r.enabled = false;
+        foreach (var r in hideFront) r.enabled = false;
         if (!_spots.TryGetValue(model, out var spots))
         {
-            _spots[model] = spots = (Find(car, frame, true, 0.03f) ?? Find(car, frame, true, 0.08f), Find(car, frame, false, 0.03f) ?? Find(car, frame, false, 0.08f));
-            Debug.Log($"NumberPlates: {model}: rear {(spots.rear.HasValue ? $"{spots.rear.Value.position.y:F2} m up" : "none")}, front {(spots.front.HasValue ? $"{spots.front.Value.position.y:F2} m up" : "none")}");
+            _spots[model] = spots = (ownRear ?? Find(car, frame, true, 0.03f) ?? Find(car, frame, true, 0.08f), ownFront ?? Find(car, frame, false, 0.03f) ?? Find(car, frame, false, 0.08f));
+            Debug.Log($"NumberPlates: {model}: rear {(spots.rear.HasValue ? $"{spots.rear.Value.position.y:F2} m up" : "none")}{(ownRear.HasValue ? " (on its own plate)" : "")}, front {(spots.front.HasValue ? $"{spots.front.Value.position.y:F2} m up" : "none")}{(ownFront.HasValue ? " (on its own plate)" : "")}");
         }
         string text = Registration(rng);
         if (spots.rear.HasValue) Add(car, frame, spots.rear.Value, text, "Number plate rear");
@@ -122,6 +127,59 @@ public static class NumberPlates
             }
         }
         return found;
+    }
+
+    /// <summary>The model's own plate at its back (or front), in the car's own space: the parts that are thin (under 6 cm
+    /// along the car), upright, 0.28-0.7 m wide and 0.08-0.25 m high, centred across the body within 0.15 m, their outer
+    /// face within 0.4 m of that end of the body (its largest part: the prefab's other parts, its driver's rig or
+    /// cameras, reach past it); the new plate lies 5 mm proud of it, tilted as it is (null where the model has none).</summary>
+    static Pose? Own(GameObject car, Matrix4x4 frame, bool rear, out List<Renderer> parts)
+    {
+        parts = new List<Renderer>();
+        var toFrame = frame.inverse;
+        var each = new List<(Renderer r, Bounds b, Matrix4x4 m, Bounds local)>();
+        Bounds body = new Bounds(); float bodyVol = -1f;
+        foreach (var mf in car.GetComponentsInChildren<MeshFilter>())
+        {
+            var mesh = mf.sharedMesh; var r = mf.GetComponent<Renderer>();
+            if (mesh == null || r == null || !r.enabled || mf.name.StartsWith("Number plate")) continue;
+            var m = toFrame * mf.transform.localToWorldMatrix; var mb = mesh.bounds;
+            var b = new Bounds(m.MultiplyPoint3x4(mb.min), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+                b.Encapsulate(m.MultiplyPoint3x4(new Vector3((i & 1) == 0 ? mb.min.x : mb.max.x, (i & 2) == 0 ? mb.min.y : mb.max.y, (i & 4) == 0 ? mb.min.z : mb.max.z)));
+            each.Add((r, b, m, mb));
+            float vol = b.size.x * b.size.y * b.size.z;
+            if (vol > bodyVol) { bodyVol = vol; body = b; }
+        }
+        if (bodyVol < 0f || body.size.z < 2f) return null;
+        int best = -1; float bestArea = 0f;
+        for (int i = 0; i < each.Count; i++)
+        {
+            var b = each[i].b;
+            if (b.size.z > 0.06f || b.size.x < 0.28f || b.size.x > 0.7f || b.size.y < 0.08f || b.size.y > 0.25f) continue;
+            if (Mathf.Abs(b.center.x - body.center.x) > 0.15f) continue;
+            if (rear ? b.min.z > body.min.z + 0.4f : b.max.z < body.max.z - 0.4f) continue;
+            if (b.center.y < body.min.y + 0.2f || b.center.y > body.min.y + 1.2f) continue;
+            if (best >= 0 && Vector3.Distance(b.center, each[best].b.center) > 0.15f)
+            {
+                // (two plates at this end: the one furthest out)
+                if (rear ? b.min.z >= each[best].b.min.z : b.max.z <= each[best].b.max.z) continue;
+                parts.Clear(); best = -1; bestArea = 0f;
+            }
+            parts.Add(each[i].r);
+            if (b.size.x * b.size.y > bestArea) { bestArea = b.size.x * b.size.y; best = i; }
+        }
+        if (best < 0) return null;
+        // (its face: the mesh's thinnest axis, turned outwards; the plate 5 mm beyond its outer face)
+        var (_, _, pm, lb) = each[best];
+        int k = lb.size.x <= lb.size.y && lb.size.x <= lb.size.z ? 0 : lb.size.y <= lb.size.z ? 1 : 2;
+        var axis = Vector3.zero; axis[k] = lb.extents[k];
+        var half = pm.MultiplyVector(axis);
+        var n = half.normalized;
+        float sign = rear ? 1f : -1f;
+        if (n.z * sign > 0f) { n = -n; }
+        var at = pm.MultiplyPoint3x4(lb.center) + n * (half.magnitude + 0.005f);
+        return new Pose(at, Quaternion.LookRotation(-n, Vector3.up));
     }
 
     static bool RayTri(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t)
