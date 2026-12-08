@@ -2326,8 +2326,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// <summary>Whether a car lane (another route) or a cycle route that crosses the direction <paramref name="dir"/> (at
     /// more than 45°) runs where a car's body (<paramref name="halfWidth"/> to either side of p) would overlap it: within
     /// 1.2 m of a car lane's line, 1 m of a cycle route's (a rider rides up to half a metre beside its route's line, and is
-    /// 0.8 m wide); <paramref name="lane"/>: the one it found.</summary>
-    public bool CrossingLaneNear(Vector3 p, Vector3 dir, float halfWidth, WaypointCircuit mine, out WaypointCircuit lane)
+    /// 0.8 m wide); <paramref name="lane"/>: the one it found. <paramref name="carSameRoad"/>, <paramref name="cycleSameRoad"/>: a car lane, a
+    /// cycle route closer to this direction than that (the cosine of the angle) runs along the same road (0.7: 45°).</summary>
+    public bool CrossingLaneNear(Vector3 p, Vector3 dir, float halfWidth, WaypointCircuit mine, out WaypointCircuit lane, float carSameRoad = 0.7f, float cycleSameRoad = 0.7f)
     {
         lane = null;
         if (_laneCells == null)
@@ -2352,7 +2353,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 foreach (var (q, qd, route, cycle) in l)
                 {
                     if (route == mine || Mathf.Abs(q.y - p.y) > 3f) continue;
-                    if (Mathf.Abs(Vector3.Dot(Flat(qd).normalized, f)) > 0.7f) continue;   // (along the same road)
+                    if (Mathf.Abs(Vector3.Dot(Flat(qd).normalized, f)) > (cycle ? cycleSameRoad : carSameRoad)) continue;   // (along the same road)
                     float r = cycle ? halfWidth + 1f : radius;
                     float dx = q.x - p.x, dz = q.z - p.z;
                     if (dx * dx + dz * dz < r * r) { lane = route; return true; }
