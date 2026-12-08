@@ -407,6 +407,11 @@ public class TrafficCar : MonoBehaviour
             LateralRight = Mathf.MoveTowards(LateralRight, goal, dt * (_laneDelta != 0 || Mathf.Abs(_pass) > 0f ? 0.9f : 0.6f));
             if (_edge > 0f) Model.DesiredSpeed = Mathf.Min(Model.DesiredSpeed, 7f);
         }
+        if (IsRider && Time.time >= _nextGroundLook)
+        {
+            _nextGroundLook = Time.time + 0.5f + (_rank % 5) * 0.05f;
+            OnCyclePath = MapTraffic.SeenGroundAt(transform.position) == MapTraffic.Ground.Cycle;
+        }
         var leader = FindLeader(out LeaderDescription);
         MarkArrowsComing();
         LeaderGap = leader.Present ? leader.Gap : float.PositiveInfinity;
@@ -1243,6 +1248,10 @@ public class TrafficCar : MonoBehaviour
         var prevSeg = _circuit.GetRoutePoint(start - step).position;
         float myReach = HalfWidth(transform) + 0.05f;
         float riderReach2 = (HalfWidth(transform) + 0.4f + 1.5f) * (HalfWidth(transform) + 0.4f + 1.5f);
+        // (a rider on a cycle path or a cycle lane of its own, the car on the carriageway: the car stays in its lane and
+        // passes it with room for their bodies and 0.3 m; with 1.5 m, cars waited behind riders on a cycle path beside
+        // their lane, and behind a queue of them at the riders' light, for 80 s and more)
+        float riderOwnReach2 = (HalfWidth(transform) + 0.4f + 0.3f) * (HalfWidth(transform) + 0.4f + 0.3f);
         for (float d = step; d <= LookAhead; d += step)
         {
             var p = _circuit.GetRoutePoint(start + d).position + RideOffset(start + d);
@@ -1312,7 +1321,7 @@ public class TrafficCar : MonoBehaviour
                 // else it follows; by the car's middle alone a race cyclist overtook a car slowing beside it a hand's
                 // breadth from its side)
                 float carReach = HalfWidth(c.t) + 0.4f + 0.5f;
-                float reach2 = !IsRider && RiderOf(c.tc, c.t) ? riderReach2 : IsRider && !RiderOf(c.tc, c.t) ? Mathf.Max(lw2, carReach * carReach) : lw2;
+                float reach2 = !IsRider && RiderOf(c.tc, c.t) ? (c.tc != null && c.tc.OnCyclePath ? riderOwnReach2 : riderReach2) : IsRider && !RiderOf(c.tc, c.t) ? Mathf.Max(lw2, carReach * carReach) : lw2;
                 // (and two cars: the other's body within 0.25 m of this one's along the path, not only its middle within the
                 // lane: a car on a route 2 m beside this one's, the same way along a narrow street, was let pass a hand's
                 // breadth from its side and the autopilot drove into it)
@@ -1442,6 +1451,9 @@ public class TrafficCar : MonoBehaviour
     /// <summary>How far (m) to the right of its route's line the rider rides, or the car drives, now (to the left of it,
     /// negative).</summary>
     public float LateralRight;
+    /// <summary>A rider on a cycle path or a cycle lane (looked at twice a second), not on the carriageway itself.</summary>
+    public bool OnCyclePath;
+    float _nextGroundLook;
     float _baseLateral, _lateralTarget, _overtakeUntil, _nextOvertakeCheck; Transform _overtaking; int _middleSign = -1;
 
     public void InitRideLane(System.Random rng, bool leftHandTraffic)
@@ -2031,7 +2043,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2289,7 +2301,7 @@ public class TrafficCar : MonoBehaviour
                     // (a tie: the earlier spawned car goes first; a participant's vehicle before any traffic car)
                     int rank = tc != null ? tc._rank : int.MinValue;
                     bool theyFirst = slowBoth ? rank < _rank : tt < mine - 0.4f || Mathf.Abs(tt - mine) <= 0.4f && rank < _rank;
-                    if (gap) theyFirst = rider ? tt < RiderGap(along) : tt < mine + clearLane;
+                    if (gap) theyFirst = rider ? tt < RiderGap(along) : tt < GapNeeded(along, clearLane);
                     else if (prio > 0) theyFirst = vc < 1f ? tt == 0f : tt < vc / 8f + 1f / vc;
                     if (theyFirst) { best = along; _conflictWith = c; what = $"yielding to {c.name} at {along:F0} m{(rider && gap ? " (a rider, turning)" : prio < 0 && gap ? " (" + _prioWhy + ")" : gap ? " (turning across)" : "")}"; if (rider && gap) CountRiderYield(); else if (prio < 0 && gap) CountPriorityYield(); }
                     break;
@@ -2420,6 +2432,24 @@ public class TrafficCar : MonoBehaviour
     /// <summary>-debugTraffic: stops giving way to pedestrians at zebras.</summary>
     public static int ZebraYields, ZebraLooks, ZebraTooLate, ZebraWaits, ZebraNear;
     float _riderYieldAt = -10f, _riderWaitSince = -1f;
+
+    /// <summary>
+    /// The gap (s) a car giving way at a junction, or turning across oncoming traffic, needs before the other reaches the
+    /// point <paramref name="along"/> m ahead where their paths cross: the time to get there (at its speed, or speeding up
+    /// at 1.5 m/s² from a standstill or a crawl: at a crawl's own speed a car 6 m from it reckoned 12 s) and to clear the
+    /// lane. After 20 s of waiting it takes a shorter gap, down to two thirds of it after a minute, as drivers waiting long
+    /// do (critical gaps fall with the time waited: Polus et al., 2003); at a busy junction a car waited 70 s for a gap in a
+    /// stream of cars and cyclists, and the queue behind it reached back over the next junction.
+    /// </summary>
+    float GapNeeded(float along, float clearLane)
+    {
+        float reach = Speed > 2f ? along / Speed : Mathf.Sqrt(2f * Mathf.Max(0f, along) / 1.5f);
+        float waited = _stoppedSince > 0f ? Time.time - _stoppedSince : 0f;
+        if (waited > 20f) ImpatientLooks++;
+        return (reach + clearLane) * Mathf.Lerp(1f, 0.65f, (waited - 20f) / 40f);
+    }
+    /// <summary>-debugTraffic: looks for a gap by cars that had waited over 20 s.</summary>
+    public static int ImpatientLooks;
 
     /// <summary>
     /// The gap (s) a turning car needs before a rider reaches the point <paramref name="along"/> m ahead where their

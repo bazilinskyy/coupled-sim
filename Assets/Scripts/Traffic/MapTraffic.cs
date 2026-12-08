@@ -135,7 +135,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         i = Array.IndexOf(args, "-destination");
         if (i >= 0 && i + 1 < args.Length) Destination = args[i + 1];
         // (-cyclistsPerKm 20, -pedestriansPerKm 40, -busShare 0.1, -raceCyclistShare 0.2, -maxCars 200, -maxCyclists,
-        // -maxPedestrians, -traffic rush, -crowd 0: as the trial parameters of those names)
+        // -maxPedestrians, -traffic rush, -crowd 0: as the trial parameters of those names; -trafficSeed 7: another layout
+        // of the traffic, for testing a change on more than one)
         for (int a = 0; a + 1 < args.Length; a++)
             if (args[a].StartsWith("-") && Set(args[a].Substring(1), args[a + 1])) a++;
         var nm = NetworkingManager.Instance;
@@ -166,6 +167,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         switch (name.ToLowerInvariant())
         {
             case "cyclistsperkm": if (F(out var c)) { CyclistsPerKm = c; _setCyclists = true; } return true;
+            case "trafficseed": if (F(out var sd)) Seed = (int)sd; return true;
             case "pedestriansperkm": if (F(out var pd)) { PedestriansPerKm = pd; _setPedestrians = true; } return true;
             case "busshare": if (F(out var b)) { BusShare = Mathf.Clamp(b, 0f, 0.5f); _setBus = true; } return true;
             case "racecyclistshare": if (F(out var r)) RaceCyclistShare = Mathf.Clamp01(r); return true;
