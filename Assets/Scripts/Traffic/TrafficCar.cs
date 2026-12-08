@@ -1632,7 +1632,8 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>
     /// A car on a one-way road of two lanes and more with a limit of 70 km/h and over (a motorway, a dual carriageway)
-    /// overtakes: behind a vehicle driving steadily slower (it wants at least 7 km/h more; not one speeding up out of a
+    /// overtakes (in town, 45-60 km/h, also past a bus standing at its stop, with the lane beside going on for 8 s and at
+    /// least 120 m): behind a vehicle driving steadily slower (it wants at least 7 km/h more; not one speeding up out of a
     /// queue) closer than 3.5 s, it signals for 1.5 s and moves a lane over to the overtaking side, where that lane goes on
     /// for 12 s at its speed (and at least 250 m) on the same road, there is a gap of at least 0.8 s ahead and of half a
     /// second (more for a faster one coming) behind in it, and the vehicle ahead there is not as slow. It moves back to
@@ -1676,13 +1677,17 @@ public class TrafficCar : MonoBehaviour
                 {
                     if (LaneHolds(s, _laneWant, Mathf.Max(200f, Speed * 10f)) && LaneClear(s, _laneWant, false))
                     {
-                        _laneDelta = _laneWant; _laneSince = Time.time; LaneChanges++;
+                        _laneDelta = _laneWant; _laneSince = Time.time; LaneChanges++; if (RoadSpeedLimits.At(transform.position) < 70f) TownLaneChanges++;
                         if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: lane change: {name} overtakes at ({transform.position.x:F0},{transform.position.z:F0}), {Speed * 3.6f:F0} km/h, behind a vehicle at {LeaderGap:F0} m doing {_leaderSpeed * 3.6f:F0} km/h");
                     }
                     else _laneWant = 0;
                 }
             }
-            else if (WantsToPass(s) && RoadSpeedLimits.At(transform.position) >= 70f && LaneHolds(s, pass, Mathf.Max(250f, Speed * 12f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f))
+            else if (RoadSpeedLimits.At(transform.position) is float limit && (limit >= 70f
+                ? WantsToPass(s) && LaneHolds(s, pass, Mathf.Max(250f, Speed * 12f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f)
+                // (in town, 45-60 km/h: past one driving steadily slower, or a bus standing at its stop, where the lane beside
+                // goes on for 8 s at its speed and at least 120 m, as drivers in town do on roads of two lanes each way)
+                : limit >= 45f && (WantsToPass(s) || PastBusAtStop()) && LaneHolds(s, pass, Mathf.Max(120f, Speed * 8f)) && LaneClear(s, pass, false, _leaderSpeed + 1.5f)))
             { _laneWant = pass; _laneMoveAt = Time.time + 1.5f; _overtaken = _blocker; }
         }
         if (_laneDelta != 0 && _dropBackTo >= 0f) Model.DesiredSpeed = Mathf.Min(Model.DesiredSpeed, _dropBackTo);
@@ -1910,6 +1915,11 @@ public class TrafficCar : MonoBehaviour
 
     float _leaderSpeed;
     /// <summary>Behind a slower vehicle (a car, a lorry: not a queue, nor a stop) closer than 3.5 s.</summary>
+    /// <summary>Whether the vehicle ahead, within 40 m, is a bus standing at its stop (in town a driver behind moves out past it).</summary>
+    bool PastBusAtStop() => _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var bus) && bus._dwellUntil > 0f && Time.time < bus._dwellUntil - 2f && LeaderGap < 40f && Speed > 1f;
+    /// <summary>-debugTraffic: lane changes in town (under 70 km/h).</summary>
+    public static int TownLaneChanges;
+
     bool WantsToPass(float s)
     {
         if (Speed < 8f || _blocker == null || !_blocker.TryGetComponent<TrafficCar>(out var lead) || lead.IsRider) return false;
@@ -2124,7 +2134,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
