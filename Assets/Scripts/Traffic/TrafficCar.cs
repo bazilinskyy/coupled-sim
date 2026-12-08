@@ -178,6 +178,8 @@ public class TrafficCar : MonoBehaviour
     struct CachedCar { public Transform t; public Vector3 pos, fwd; public TrafficCar tc; public string name; }
     struct CachedPed { public Vector3 pos; public string name; }
     struct CachedAnimal { public Vector3 pos; public string species; }
+    /// <summary>A pedestrian at a zebra with no signal: its line from kerb to kerb, and how far over it the pedestrian is.</summary>
+    struct CachedZebra { public Vector3 near, far, across; public float len, pedS; public string name; public int id; }
     struct CachedLight
     {
         public CarTrafficLight light;
@@ -198,6 +200,9 @@ public class TrafficCar : MonoBehaviour
     static readonly List<CachedCar> _nearCars = new List<CachedCar>();
     static readonly List<CachedPed> _nearPeds = new List<CachedPed>();
     static readonly List<CachedAnimal> _nearAnimals = new List<CachedAnimal>();
+    static readonly List<CachedZebra> _zebras = new List<CachedZebra>();
+    readonly List<CachedZebra> _nearZebras = new List<CachedZebra>();
+    int _zebraFor; float _zebraSeen = -10f;
     static readonly List<CachedLight> _nearLights = new List<CachedLight>();
     static readonly List<CachedCar> _standing = new List<CachedCar>();
     /// <summary>The vehicle this one stopped or slowed for at its last look ahead (null: none, or not a vehicle), and the
@@ -307,6 +312,25 @@ public class TrafficCar : MonoBehaviour
             if (animal == null || animal.Current == AnimalAgent.State.Fly) continue;
             _animals.Add(new CachedAnimal { pos = animal.transform.position, species = animal.Species.ToString() });
         }
+
+        // pedestrians at zebras with no signal, waiting at the kerb or on their way over (RVV 1990 art. 49: drivers let them
+        // cross); not one that has stood at the kerb for over 30 s without going (drivers do not wait for ever)
+        _zebras.Clear();
+        var walkers = AIPedestrian.Active;
+        for (int i = 0; i < walkers.Count; i++)
+        {
+            var pd = walkers[i];
+            var pc = pd != null ? pd.Crossing : null;
+            if (pc == null || !pc.Zebra || pc.Signal != null) continue;
+            Vector3 a = pc.NearPoint, b = pc.FarPoint, across = Flat(b - a);
+            float len = across.magnitude;
+            if (len < 1f) continue;
+            across /= len;
+            float sp = Vector3.Dot(Flat(pd.transform.position - a), across);
+            if (sp < 0.5f && Time.time - pd.AtCrossingSince > 30f) continue;
+            _zebras.Add(new CachedZebra { near = a, far = b, across = across, len = len, pedS = sp, name = pd.transform.root.name, id = pc.GetEntityId().GetHashCode() });
+        }
+        ZebraWaits += _zebras.Count;
 
         _activeLights.Clear();
         _greenArrows.Clear();
@@ -1069,6 +1093,10 @@ public class TrafficCar : MonoBehaviour
             for (int i = 0; i < _pedestrians.Count; i++)
                 if (Flat2(_pedestrians[i].pos - me) <= maxRange2) _nearPeds.Add(_pedestrians[i]);
         }
+        _nearZebras.Clear();
+        if (YieldToPedestrians)
+            for (int i = 0; i < _zebras.Count; i++)
+                if (Flat2(_zebras[i].near - me) <= maxRange2 && Mathf.Abs(_zebras[i].near.y - me.y) < 3.5f) { _nearZebras.Add(_zebras[i]); ZebraNear++; }
 
         _nearLights.Clear();
         if (ObeyTrafficLights)
@@ -1319,6 +1347,26 @@ public class TrafficCar : MonoBehaviour
                         return Leader.Stationary(Mathf.Max(0.1f, along - VehicleLength / 2f - 1.5f));
                     }
                 }
+            }
+            // a zebra this stretch of the path goes over, with a pedestrian waiting at it or on it who has not yet passed
+            // this car's way: the car stops a metre before the stripes (2 m either side of the crossing's line), where it can
+            // stop comfortably (under 3 m/s²; once it gives way to them it keeps doing so)
+            for (int i = 0; i < _nearZebras.Count; i++)
+            {
+                var z = _nearZebras[i];
+                if (!SegmentsMeet(segFrom, p, z.near - z.across, z.far + z.across, out float u, out var hit)) continue;
+                float sMe = Vector3.Dot(Flat(hit - z.near), z.across);
+                if (z.pedS > sMe + 1.5f) continue;   // (over this car's way already, walking on away from it)
+                float at = along - step * (1f - u);
+                float toLine = at - 2f - VehicleLength / 2f - 1f;
+                ZebraLooks++;
+                if (toLine < -0.5f) continue;   // (on the stripes already: drives on over)
+                bool kept = z.id == _zebraFor && Time.time - _zebraSeen < 1f;
+                if (!kept && Speed * Speed / (2f * Mathf.Max(0.5f, toLine)) > 3f) { ZebraTooLate++; continue; }
+                if (!kept) ZebraYields++;
+                _zebraFor = z.id; _zebraSeen = Time.time;
+                what = $"giving way at a zebra to {z.name} at {at:F0} m";
+                return Leader.Stationary(Mathf.Max(0.1f, toLine + 2f));
             }
             if (ObeyTrafficLights)
             {
@@ -1979,7 +2027,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} (back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2365,6 +2413,8 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>-debugTraffic: stops of turning cars giving way to riders.</summary>
     public static int RiderYields;
+    /// <summary>-debugTraffic: stops giving way to pedestrians at zebras.</summary>
+    public static int ZebraYields, ZebraLooks, ZebraTooLate, ZebraWaits, ZebraNear;
     float _riderYieldAt = -10f, _riderWaitSince = -1f;
 
     /// <summary>
@@ -2576,6 +2626,21 @@ public class TrafficCar : MonoBehaviour
         var d = new Vector3(p.x - centre.x, 0f, p.z - centre.z);
         float a = Mathf.Max(0f, Mathf.Abs(Vector3.Dot(d, f)) - halfLength), b = Mathf.Max(0f, Mathf.Abs(Vector3.Dot(d, r)) - halfWidth);
         return Mathf.Sqrt(a * a + b * b);
+    }
+
+    /// <summary>Whether the segments a-b and c-d meet on the ground (u: where along a-b, 0 at a, 1 at b; hit: the point).</summary>
+    static bool SegmentsMeet(Vector3 a, Vector3 b, Vector3 c, Vector3 d, out float u, out Vector3 hit)
+    {
+        float rx = b.x - a.x, rz = b.z - a.z, sx = d.x - c.x, sz = d.z - c.z;
+        float den = rx * sz - rz * sx;
+        u = 0f; hit = a;
+        if (Mathf.Abs(den) < 1e-6f) return false;
+        float qx = c.x - a.x, qz = c.z - a.z;
+        u = (qx * sz - qz * sx) / den;
+        float t = (qx * rz - qz * rx) / den;
+        if (u < 0f || u > 1f || t < 0f || t > 1f) return false;
+        hit = a + (b - a) * u;
+        return true;
     }
 
     /// <summary>Squared distance on the ground from q to the segment a-b (t: where along it, 0 at a, 1 at b).</summary>
