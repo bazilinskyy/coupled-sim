@@ -1234,7 +1234,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             return raceLines[bikeRoute] = rr;
         }
         var spawn = new GameObject("Map cyclists spawn point").transform;
-        int count = 0;
+        int count = 0, pairs = 0;
         var placed = Cars.Select(c => c.transform.position).ToList();   // (6 m from every car and cyclist placed)
         var participants = Participants();
         var used = new HashSet<WaypointCircuit>();
@@ -1286,6 +1286,32 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             bike.gameObject.AddComponent<MapRouteRecycler>().KeepNear = true;
             Cars.Add(t);
             count++;
+            // (one in seven on a cycle path with another beside it, two abreast, as the Dutch ride, legally: towards the
+            // middle of the path, 0.9 m out, where there is room for both; not race cyclists)
+            if (!race && count < MaxCyclists && rng.NextDouble() < 1.0 / 7.0)
+            {
+                var right = Vector3.Cross(Vector3.up, dir.normalized);
+                var q = pos + right * ((OsmMap.Current.Info.LeftHandTraffic ? 1f : -1f) * 0.9f);
+                if (SeenGround(q) == Ground.Cycle && RiderClear(q, rp.direction) && !VehicleAt(q, rp.direction, 1.4f, 0.35f) && !InParticipantsWay(q, participants))
+                {
+                    spawn.SetPositionAndRotation(q + Vector3.up * 0.05f, Quaternion.LookRotation(dir.normalized, Vector3.up));
+                    var p2 = spawnParams;
+                    p2.SpawnPoint = spawn; p2.Track = ride; p2.Car = bikes[rng.Next(bikes.Length)]; p2.color = Colors[rng.Next(Colors.Length)]; p2.SpawnDriver = true;
+                    var mateBike = Spawn(p2, false);
+                    mateBike.GetComponent<WaypointProgressTracker>().SetProgress(rd);
+                    mateBike.name = $"Map cyclist {bikeRoute.name.Substring("Map cycle route ".Length)} {i}b";
+                    var m = mateBike.gameObject.AddComponent<TrafficCar>();
+                    m.VehicleLength = 1.8f; m.LaneHalfWidth = 0.8f;
+                    foreach (var an in mateBike.GetComponentsInChildren<Animator>(true)) an.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    m.RideBeside(t);
+                    m.Init(CoupledSim.Traffic.CarFollowingModelType.IDM, t.DesiredSpeed, new System.Random(rng.Next()));
+                    m.Speed = t.Speed;
+                    mateBike.gameObject.AddComponent<MapRouteRecycler>().KeepNear = true;
+                    Cars.Add(m);
+                    placed.Add(q);
+                    count++; pairs++;
+                }
+            }
             if (count % 10 == 0) yield return null;
         }
         // (the cycle routes without a cyclist)
@@ -1294,7 +1320,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         foreach (var rr in raceLines.Values) if (rr != null && used.Add(rr)) Destroy(rr.gameObject);
         _laneCells = null;   // (built again with the cycle routes)
         Destroy(spawn.gameObject);
-        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points)" : "")}");
+        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({pairs} pairs riding two abreast; {raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points)" : "")}");
     }
 
     List<List<Vector3>> _correctedLanes;
