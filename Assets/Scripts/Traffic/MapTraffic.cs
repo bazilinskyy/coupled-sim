@@ -30,6 +30,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public int MaxPedestrians = 100;
     [Tooltip("Share of the pedestrians whose walk goes over the road at one of the map's crossings and back.")]
     [Range(0f, 1f)] public float CrossingShare = 0.3f;
+    [Tooltip("Unmarked crossings between the junctions of quiet streets (30 km/h and under), where people cross wherever they like (trial parameter midBlock=0 to switch off).")]
+    public bool MidBlockCrossings = true;
     [Tooltip("Share of the vehicles that are buses (on routes they can drive; trial parameter busShare).")]
     [Range(0f, 0.5f)] public float BusShare = 0.04f;
     [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
@@ -175,6 +177,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             case "maxcyclists": if (F(out var my)) { MaxCyclists = Mathf.Max(0, (int)my); _setMax = true; } return true;
             case "maxpedestrians": if (F(out var mp)) { MaxPedestrians = Mathf.Max(0, (int)mp); _setMax = true; } return true;
             case "traffic": TrafficPreset = value.Trim().ToLowerInvariant(); return true;
+            case "midblock": MidBlockCrossings = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
             case "crowd": UseCrowd = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
             case "time":
                 var hm = value.Split(':');
@@ -762,7 +765,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // path often lies between the kerb and the pavement; within 4 m, only 11 of 143 crossings, all on quiet streets,
         // had both), or else along the pavement by the kerb itself; not on a central reservation
         var crossLoops = new List<(List<Vector3> loop, List<int> onPavement, Vector3 at, bool zebra)>();
-        int noPavement = 0, sameSide = 0, tooShort = 0, kerbLegs = 0;
+        int noPavement = 0, sameSide = 0, tooShort = 0, kerbLegs = 0, midCount = 0;
+        var midLoops = new HashSet<List<Vector3>>();
         if (CrossingShare > 0f)
         {
             bool NearestOn(Vector3 q, out List<Vector3> on, out int idx)
@@ -815,7 +819,76 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 best.Reverse();   // (from its far end to the point by the crossing)
                 return best;
             }
-            foreach (var pc in gen.Crossings)
+            // mid-block crossings: on quiet streets (30 km/h and under) people cross where they like between the junctions,
+            // not only at the marked crossings; an unmarked crossing each way there (the pedestrian's gap acceptance at one;
+            // drivers need not give way and stop only for someone in their path), where a stretch of pavement, 16 m and more
+            // from its ends, faces pavement over 5-12 m of carriageway alone (no cycle path, nothing standing on it such as a
+            // parked car), the street straight on 8 m either way, 40 m from the map's crossings and 80 m from one another
+            var midBlock = new List<PedestrianCrossing>();
+            if (MidBlockCrossings)
+            {
+                var taken = gen.Crossings.Where(pc => pc != null).Select(pc => pc.NearPoint).ToList();
+                var mids = new List<Vector3>();
+                Transform midRoot = null;
+                bool Across(Vector3 from, Vector3 dir, out Vector3 a, out Vector3 b)
+                {
+                    a = b = from;
+                    float roadFrom = -1f, roadEnd = -1f;
+                    for (float d = 0.25f; d <= 18f && roadEnd < 0f; d += 0.25f)
+                    {
+                        var g = SeenGround(from + dir * d);
+                        if (g == Ground.Cycle || g == Ground.None) return false;
+                        if (g == Ground.Road) { if (roadFrom < 0f) { if (d > 4f) return false; roadFrom = d; } }
+                        else if (roadFrom >= 0f) roadEnd = d;
+                    }
+                    if (roadFrom < 0f || roadEnd < 0f || roadEnd - roadFrom < 5f || roadEnd - roadFrom > 12f) return false;
+                    if (!Paved(from + dir * (roadEnd + 0.5f))) return false;
+                    a = OnGround(from + dir * (roadFrom - 0.6f)); b = OnGround(from + dir * (roadEnd + 0.6f));
+                    return Mathf.Abs(a.y - b.y) < 0.5f;
+                }
+                foreach (var st in stretches)
+                    for (int k = 8; k + 8 < st.Count; k += 5)
+                    {
+                        var along = Flat(st[k + 1] - st[k - 1]).normalized;
+                        var side = Vector3.Cross(Vector3.up, along);
+                        foreach (float sd in new[] { 1f, -1f })
+                        {
+                            if (!Across(st[k], side * sd, out var a, out var b)) continue;
+                            var mid = (a + b) / 2f;
+                            float kmh = RoadSpeedLimits.At(mid);
+                            if (kmh <= 0f || kmh > 30f) continue;
+                            if (taken.Any(q => Flat(q - mid).sqrMagnitude < 40f * 40f) || mids.Any(q => Flat(q - mid).sqrMagnitude < 80f * 80f)) continue;
+                            if (SeenGround(mid + along * 8f) != Ground.Road || SeenGround(mid - along * 8f) != Ground.Road) continue;
+                            bool clear = true;
+                            float w = Vector3.Distance(a, b);
+                            for (float d = 0f; d <= w && clear; d += 1f) clear = Clear(Vector3.Lerp(a, b, d / w));
+                            if (!clear) continue;
+                            mids.Add(mid);
+                            if (midRoot == null) midRoot = new GameObject("Map mid-block crossings").transform;
+                            foreach (var (near, far, ab) in new[] { (a, b, "A"), (b, a, "B") })
+                            {
+                                var go = new GameObject($"Mid-block crossing {mids.Count} {ab}");
+                                go.transform.SetParent(midRoot, false);
+                                go.transform.SetPositionAndRotation(near, Quaternion.LookRotation(far - near, Vector3.up));
+                                var box = go.AddComponent<BoxCollider>();
+                                box.isTrigger = true;
+                                box.size = new Vector3(4f, 2f, 1f);
+                                box.center = new Vector3(0, 1f, -0.5f);
+                                var pc = go.AddComponent<PedestrianCrossing>();
+                                var fk = new GameObject("FarKerb").transform;
+                                fk.SetParent(go.transform, false);
+                                fk.position = far;
+                                pc.FarKerb = fk;
+                                pc.Zebra = false;
+                                midBlock.Add(pc);
+                            }
+                            break;
+                        }
+                    }
+                if (midBlock.Count > 0) Physics.SyncTransforms();
+                midCount = midBlock.Count / 2;
+            }
+            foreach (var pc in gen.Crossings.Concat(midBlock))
             {
                 if (pc == null || !pc.name.EndsWith(" A")) continue;
                 Vector3 near = OnGround(pc.NearPoint), far = OnGround(pc.FarPoint);
@@ -837,6 +910,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 loop.Add(far); loop.Add(near);
                 for (int j = l1.Count - 1; j >= 1; j--) { onPave.Add(loop.Count); loop.Add(l1[j]); }
                 crossLoops.Add((loop, onPave, (near + far) / 2f, pc.Zebra && pc.Signal == null));
+                if (midBlock.Contains(pc)) midLoops.Add(loop);
             }
             crossLoops = crossLoops.OrderBy(x => Near(x.at)).ToList();
         }
@@ -844,7 +918,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         var circuits = new Dictionary<List<Vector3>, WaypointCircuit>();
         var placed = new List<Vector3>();
         var participants = Participants();
-        int count = 0, index = 0, crossers = 0, atZebras = 0, pairs = 0, threes = 0;
+        int count = 0, index = 0, crossers = 0, atZebras = 0, atMid = 0, pairs = 0, threes = 0;
         bool Free(Vector3 at) => !placed.Any(q => (q - at).sqrMagnitude < 4f * 4f) && !Cars.Any(c => c != null && (c.transform.position - at).sqrMagnitude < 3f * 3f) && !InParticipantsWay(at, participants);
         WaypointCircuit Circuit(List<Vector3> key, List<Vector3> loop, string label)
         {
@@ -865,7 +939,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (!Free(at)) continue;
             float along = 0f;
             for (int j = 1; j <= k; j++) along += Vector3.Distance(loop[j - 1], loop[j]);
-            if (Place(Circuit(loop, loop, "Map crossing walk"), along, at)) { crossers++; if (zebra) atZebras++; }
+            if (Place(Circuit(loop, loop, "Map crossing walk"), along, at)) { crossers++; if (zebra) atZebras++; if (midLoops.Contains(loop)) atMid++; }
             if (count % 10 == 0) yield return null;
         }
         foreach (var (line, i) in places)
@@ -934,7 +1008,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 }));
             }
         _walkRng = new System.Random(Seed + 31);
-        Debug.Log($"MapTraffic: {count} pedestrians ({pairs} pairs and {threes} threes walking together) on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
+        Debug.Log($"MapTraffic: {count} pedestrians ({pairs} pairs and {threes} threes walking together) on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights, {atMid} mid-block) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {midLoops.Count} of {midCount} mid-block ones on quiet streets, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
 
         bool Place(WaypointCircuit circuit, float progress, Vector3 at)
         {
