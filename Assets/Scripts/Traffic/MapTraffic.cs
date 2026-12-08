@@ -648,6 +648,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         Debug.Log($"MapTraffic: {count} cars{(places.Count > MaxCars && placed.Count > 0 ? $" (of {places.Count} places at {CarsPerKm} per km: those within {Mathf.Sqrt(placed.Max(Near)):F0} m of the participants{(_wayAhead.Count > 0 ? " and of the autopilot's way ahead" : "")})" : "")}");
         yield return SpawnCyclists();
         yield return SpawnPedestrians();
+        if (_walkers.Count > 0) StartCoroutine(WalkOn());
     }
 
     /// <summary>The pedestrians walking the map's pavements.</summary>
@@ -875,9 +876,23 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var circuit = Circuit(line, back, "Map pavement");
             // (going one way or the other along it)
             float along = alongOf[line][i];
-            Place(circuit, rng.NextDouble() < 0.5 ? circuit.OpenLength - along : along, at);
+            if (Place(circuit, rng.NextDouble() < 0.5 ? circuit.OpenLength - along : along, at))
+                _walkers.Add(new Walker { Ped = Pedestrians[Pedestrians.Count - 1], Half = alongOf[line][line.Count - 1] });
             if (count % 10 == 0) yield return null;
         }
+        // the places a walker may walk on to (WalkOn): every 10 m of every stretch, its circuit made when first used
+        foreach (var st in stretches)
+            for (int k = 2; k + 2 < st.Count; k += 5)
+            {
+                var line = st; float al = alongOf[st][k];
+                _walkPlaces.Add((st[k], al, alongOf[st][st.Count - 1], () =>
+                {
+                    var back = new List<Vector3>(line);
+                    for (int j = line.Count - 2; j >= 1; j--) back.Add(line[j]);
+                    return Circuit(line, back, "Map pavement");
+                }));
+            }
+        _walkRng = new System.Random(Seed + 31);
         Debug.Log($"MapTraffic: {count} pedestrians on {circuits.Count} stretches of pavement ({stretches.Count} stretches, {places.Count} places at {PedestriansPerKm:F1} per km); {crossers} of them walk over the road and back ({atZebras} at zebras without lights) at {crossLoops.Count} crossings with pavement at both kerbs ({crossLoops.Count(x => x.zebra)} zebras without lights, {kerbLegs} with a walk along the kerb's own pavement; of {gen.Crossings.Count / 2}: {noPavement} without pavement at a kerb, {sameSide} with one stretch at both, {tooShort} with too short a stretch)");
 
         bool Place(WaypointCircuit circuit, float progress, Vector3 at)
@@ -913,6 +928,98 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             count++;
             return true;
         }
+    }
+
+    class Walker { public AIPedestrian Ped; public float Half; public bool Decided; }
+    readonly List<Walker> _walkers = new List<Walker>();
+    readonly List<(Vector3 at, float along, float half, Func<WaypointCircuit> circuit)> _walkPlaces = new List<(Vector3, float, float, Func<WaypointCircuit>)>();
+    System.Random _walkRng;
+    /// <summary>-debugTraffic's summary: walkers who came to the end of their stretch of pavement out of the participants'
+    /// sight and walked on (were moved to another stretch, out of sight too), and those who turned there in sight.</summary>
+    public static int WalkedOn, TurnedInSight;
+
+    /// <summary>
+    /// A walker at the end of its stretch of pavement (where it meets a road or a cycle path, or something in the way)
+    /// turns and walks back; out of the participants' sight it walks on instead, as people go round a corner, over the
+    /// road or into a door: it is moved to another stretch, out of their sight too, 35-180 m from them (ahead of them
+    /// where it can), walking on. In Eindhoven 7 in 10 of the walkers near the participants turned at an end of their
+    /// stretch and walked back the way they came; and the walkers stayed where they were placed while a car drove on.
+    /// </summary>
+    IEnumerator WalkOn()
+    {
+        var wait = new WaitForSeconds(0.25f);
+        var participants = Participants(); float participantsAt = Time.time;
+        while (true)
+        {
+            yield return wait;
+            if (Time.time - participantsAt > 5f) { participants = Participants(); participantsAt = Time.time; }
+            foreach (var w in _walkers)
+            {
+                var ped = w.Ped;
+                if (ped == null || !ped.isActiveAndEnabled || ped.IsCrossing) continue;
+                var tracker = ped.GetComponent<WaypointProgressTracker>();
+                if (tracker == null || w.Half < 1f) continue;
+                // (the stretch there and back: its ends at Half and at 0, twice Half)
+                float p = Mathf.Repeat(tracker.ProgressDistance, 2f * w.Half);
+                float toEnd = p < w.Half ? w.Half - p : 2f * w.Half - p;
+                // (within 14 m of it: the tracker moves a walker's progress to the nearest point up to 25 m on, which on a
+                // way there and back is the way back, up to half that short of the end; at 4 m short only 1 in 150 s was seen)
+                if (toEnd > 14f) { w.Decided = false; continue; }
+                if (w.Decided) continue;
+                w.Decided = true;
+                if (InSight(ped.transform.position, participants)) { TurnedInSight++; continue; }
+                if (WalkOnTo(ped, participants)) WalkedOn++;
+            }
+        }
+    }
+
+    bool WalkOnTo(AIPedestrian ped, List<Transform> participants)
+    {
+        if (_walkPlaces.Count == 0 || participants.Count == 0) return false;
+        // (ahead of a participant first, where they will come; then anywhere out of sight)
+        for (int pass = 0; pass < 2; pass++)
+            for (int tries = 0; tries < 60; tries++)
+            {
+                var (at, along, half, circuit) = _walkPlaces[_walkRng.Next(_walkPlaces.Count)];
+                float near = float.MaxValue; Transform who = null;
+                foreach (var t in participants)
+                {
+                    if (t == null) continue;
+                    var r = at - t.position; r.y = 0f;
+                    if (r.magnitude < near) { near = r.magnitude; who = t; }
+                }
+                if (who == null || near < 35f || near > 180f) continue;
+                if (pass == 0 && Vector3.Dot(at - who.position, who.forward) < 0f) continue;
+                if (InSight(at, participants) || InParticipantsWay(at, participants)) continue;
+                bool taken = false;
+                foreach (var other in AIPedestrian.Active)
+                    if (other != null && other != ped && (other.transform.position - at).sqrMagnitude < 5f * 5f) { taken = true; break; }
+                if (taken || Cars.Any(car => car != null && (car.transform.position - at).sqrMagnitude < 3f * 3f)) continue;
+                var walk = circuit();
+                if (walk == null) continue;
+                // (one way or the other along it)
+                ped.WalkOn(walk, _walkRng.NextDouble() < 0.5 ? along : 2f * half - along, at);
+                var w = _walkers.Find(x => x.Ped == ped);
+                if (w != null) { w.Half = half; w.Decided = false; }
+                return true;
+            }
+        return false;
+    }
+
+    /// <summary>Whether a participant may see a place: within 20 m all round (mirrors, a turn of the head), within 90 m in the
+    /// 75° to either side of their heading.</summary>
+    static bool InSight(Vector3 q, List<Transform> participants)
+    {
+        foreach (var t in participants)
+        {
+            if (t == null) continue;
+            var rel = q - t.position; rel.y = 0f;
+            float d = rel.magnitude;
+            if (d < 20f) return true;
+            var f = t.forward; f.y = 0f;
+            if (d < 90f && Vector3.Angle(f, rel) < 75f) return true;
+        }
+        return false;
     }
 
     /// <summary>Cyclists along the routes: on a cycle path or cycle track beside the road where there is one, else on the

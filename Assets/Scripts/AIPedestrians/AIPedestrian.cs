@@ -135,6 +135,19 @@ public class AIPedestrian : MonoBehaviour
         }
     }
 
+    /// <summary>Moves a map walker to another walk, out of the participants' sight (MapTraffic.WalkOn), walking on from
+    /// <paramref name="progress"/> along it at <paramref name="at"/>.</summary>
+    public void WalkOn(WaypointCircuit circuit, float progress, Vector3 at)
+    {
+        _crossing = null;
+        var dir = circuit.GetRoutePoint(progress + 2f).position - at; dir.y = 0f;
+        if (dir.sqrMagnitude < 1e-4f) dir = transform.forward;
+        transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir.normalized, Vector3.up));
+        _tracker.Init(circuit);
+        _tracker.SetProgress(progress);
+        _velocity = ToSys(transform.forward) * moveSpeed;
+    }
+
     // Speed of the walk clip: humanoid clips store their root speed normalised by the avatar's scale.
     float MeasureWalkClipSpeed()
     {
