@@ -1961,8 +1961,9 @@ public class TrafficCar : MonoBehaviour
             if (past || _edge > 0f || OncomingWithin(start, _onCall ? 10f : 30f)) { _passing = null; _pass = 0f; }
             else return;
         }
-        // (or a van standing at its delivery stop: also from a standstill behind it, an oncoming vehicle gone by)
-        if (_edge > 0f || _blocker == null || LeaderGap > 25f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !(rd.IsRider || rd.Unloading || _onCall)) return;
+        // (or a van standing at its delivery stop, or a bus at its stop: also from a standstill behind it, an oncoming
+        // vehicle gone by)
+        if (_edge > 0f || _blocker == null || LeaderGap > 25f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !(rd.IsRider || rd.Unloading || rd.AtBusStop || _onCall)) return;
         if (rd.IsRider && Speed < 2f) return;
         if (_leaderSpeed > Model.DesiredSpeed - 2f) return;
         float along1 = Vector3.Dot(Flat(_blocker.position - me), f);
@@ -1985,7 +1986,7 @@ public class TrafficCar : MonoBehaviour
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) return;
         }
         _passing = _blocker; _pass = target;
-        if (rd.IsRider) RiderPasses++; else if (_onCall) EmergencyPasses++; else DeliveryPasses++;
+        if (rd.IsRider) RiderPasses++; else if (_onCall) EmergencyPasses++; else if (rd.IsBus) BusPasses++; else DeliveryPasses++;
         if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: {name} passes {_blocker.name} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h, {target:F1} m across");
     }
 
@@ -2263,7 +2264,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed} (cars going round one {BusPasses}), delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2656,13 +2657,16 @@ public class TrafficCar : MonoBehaviour
     float _nextDelivery = -1f;
     System.Random _deliveryRng;
     /// <summary>-debugTraffic: stops of delivery vans, and cars that went round one.</summary>
-    public static int DeliveryStops, DeliveryPasses;
+    public static int DeliveryStops, DeliveryPasses, BusPasses;
     /// <summary>Standing at its delivery stop (not a bus at a bus stop).</summary>
     public bool Unloading => Delivers && !IsBus && _dwellUntil > 0f;
+    /// <summary>A bus standing at its stop, not yet signalling to pull out (its last 3 s there): the traffic behind may go
+    /// round it; once it signals, it is let go first, as Dutch rules ask in built-up areas (RVV 1990, article 50).</summary>
+    public bool AtBusStop => IsBus && _dwellUntil > 0f && Time.time < _dwellUntil - 3f;
 
     /// <summary>The room a car leaves behind a van standing at its delivery stop beyond the usual 2 m: 3 m, to steer out
     /// round it when the other lane is clear.</summary>
-    float RoomToGoRound(TrafficCar o) => o != null && o.Unloading && !IsRider ? 3f : 0f;
+    float RoomToGoRound(TrafficCar o) => o != null && (o.Unloading || o.AtBusStop) && !IsRider ? 3f : 0f;
 
     /// <summary>How long it stands at the stop it reached: a bus 12-31 s, a delivery van 40-120 s.</summary>
     float DwellTime()
