@@ -882,7 +882,7 @@ public class TrafficCar : MonoBehaviour
         for (int i = 0; i < _cars.Count; i++)
         {
             var c = _cars[i];
-            if (c.t == transform || Flat2(c.pos - me) > near2 || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
+            if (c.t == transform || Flat2(c.pos - me) > near2 || Mathf.Abs(c.pos.y - me.y) > 3f || BesideMate(c.tc)) continue;
             _guardCars.Add(c);
             // (its half length and width, and its heading, once per check, not at every sample)
             _guardSize.Add(((c.tc != null ? (c.tc.IsRider ? 1.8f : c.tc.VehicleLength) : 4.5f) / 2f, HalfWidth(c.t), Flat(c.fwd).normalized));
@@ -1107,6 +1107,7 @@ public class TrafficCar : MonoBehaviour
             if (c.t == transform) continue;
             float d2 = Flat2(c.pos - me);
             if (d2 <= 40f * 40f) anyCarClose = true;
+            if (BesideMate(c.tc)) continue;
             // (not a car on a bridge above or a road below)
             if (d2 <= maxRange2 && Vector3.Dot(c.fwd, myFwd) > 0.3f && Mathf.Abs(c.pos.y - me.y) < 3.5f) _nearCars.Add(c);
         }
@@ -1143,7 +1144,7 @@ public class TrafficCar : MonoBehaviour
         for (int i = 0; i < _cars.Count; i++)
         {
             var c = _cars[i];
-            if (c.t == transform || Flat2(c.pos - me) > 40f * 40f || Mathf.Abs(c.pos.y - me.y) > 3.5f) continue;
+            if (c.t == transform || Flat2(c.pos - me) > 40f * 40f || Mathf.Abs(c.pos.y - me.y) > 3.5f || BesideMate(c.tc)) continue;
             float vc = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
             if (vc >= 1f) continue;
             // (also one that gives way to this car: the one giving way then sees the ring and goes on, below; but not one
@@ -1513,6 +1514,11 @@ public class TrafficCar : MonoBehaviour
     }
     /// <summary>The rider this one rides two abreast with (MapTraffic: one in seven on a cycle path).</summary>
     public TrafficCar RidesWith;
+    /// <summary>Its partner riding two abreast, beside it (over 0.75 m across their path, of the 0.9 m it rides out): neither its rules nor its last
+    /// check stop for it. Their bodies, 0.9 m apart, met the check's margin (the rider's 0.35 m and 0.15 m, the other's 0.4
+    /// m): one held by its check for its partner a little ahead beside it, the other keeping level with it, stood 33-57 s in
+    /// Eindhoven. Dropped behind it onto its line, the partner is in its way again.</summary>
+    bool BesideMate(TrafficCar o) => o != null && RidesWith == o && Mathf.Abs(o.LateralRight - LateralRight) > 0.75f;
     bool _outer, _abreast, _redRunner, _redGo; float _redSince = -1f;
     /// <summary>-debugTraffic: checks of riders two abreast that found no room for two (the outer one dropped behind), and
     /// riders who crossed on red.</summary>
