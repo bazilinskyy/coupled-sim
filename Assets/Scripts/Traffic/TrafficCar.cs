@@ -60,7 +60,50 @@ public class TrafficCar : MonoBehaviour
         float r = Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(1e-6f, U()))) * Mathf.Cos(2f * Mathf.PI * U());
         _reactBase = Mathf.Clamp((Heavy ? 1.1f : 0.9f) * Mathf.Exp(0.3f * r), 0.5f, 1.8f);
         _reactRng = new System.Random(rng.Next());
+        _baseHeadway = idm.TimeHeadway; _baseAccel = idm.MaxAcceleration; _baseDecel = idm.ComfortableDeceleration;
     }
+    float _baseHeadway = -1f, _baseAccel, _baseDecel; Weather _wxApplied = (Weather)(-1);
+
+    /// <summary>
+    /// The weather's effect on driving and riding (EnvironmentController.Weather), as a factor on the speed it wants: in
+    /// rain and snow drivers go slower, keep longer gaps and speed up and brake more gently, in fog slower still for what
+    /// they cannot see. Free-flow speeds fall by about 2-4% in light rain and 5-10% in heavy rain, 8-10% in light snow,
+    /// 30-40% in heavy snow (Highway Capacity Manual, chapter 11; Ibrahim and Hall, 1994; Rakha et al., 2008) and 10-12%
+    /// in fog; drivers keep longer gaps in rain, fog and snow (longer time headways in fog in a driving simulator:
+    /// Hoogendoorn et al., 2010), here 10-35% longer. Cyclists ride about as fast in rain (the wish to get out of it and the care on a wet road cancel) and slower
+    /// in snow. Applied to the car-following model's gaps and accelerations once the weather changes (ApplyWeather).
+    /// </summary>
+    float WeatherSpeed()
+    {
+        var env = EnvironmentController.Instance;
+        // (not the participant's autopilot, which keeps the speed the trial set)
+        if (env == null || _automated) return 1f;
+        var w = env.Weather;
+        if (w != _wxApplied) ApplyWeather(w);
+        if (IsRider) return w == Weather.HeavySnow ? 0.75f : w == Weather.LightSnow ? 0.85f : 1f;
+        return WeatherSpeedOf(w);
+    }
+
+    /// <summary>The weather's longer gaps and gentler speeding up and braking (WeatherSpeed), on the driver's own values
+    /// (VaryDriver).</summary>
+    void ApplyWeather(Weather w)
+    {
+        _wxApplied = w;
+        if (IsRider || _baseHeadway < 0f || !(Model is IntelligentDriverModel idm)) return;
+        float h = 1f, a = 1f, b = 1f;
+        switch (w)
+        {
+            case Weather.LightRain: h = 1.1f; b = 0.9f; break;
+            case Weather.HeavyRain: h = 1.2f; a = 0.9f; b = 0.85f; break;
+            case Weather.Fog: h = 1.15f; b = 0.9f; break;
+            case Weather.LightSnow: h = 1.2f; a = 0.8f; b = 0.8f; break;
+            case Weather.HeavySnow: h = 1.35f; a = 0.65f; b = 0.7f; break;
+        }
+        idm.TimeHeadway = _baseHeadway * h; idm.MaxAcceleration = _baseAccel * a; idm.ComfortableDeceleration = _baseDecel * b;
+        if (DebugTraffic && !_weatherLogged) { _weatherLogged = true; Debug.Log($"TrafficDebug: weather {w}: speeds x{WeatherSpeedOf(w):F2}, gaps x{h:F2}, speeding up x{a:F2}, braking x{b:F2}"); }
+    }
+    static bool _weatherLogged;
+    static float WeatherSpeedOf(Weather w) => w == Weather.LightRain ? 0.97f : w == Weather.HeavyRain ? 0.92f : w == Weather.Fog ? 0.88f : w == Weather.LightSnow ? 0.9f : w == Weather.HeavySnow ? 0.65f : 1f;
     float _reactBase, _goAt = -1f;
     bool _reacted;
     System.Random _reactRng;
@@ -431,7 +474,7 @@ public class TrafficCar : MonoBehaviour
         }
         if (Model == null || _circuit == null) return;
         float dt = Time.fixedDeltaTime;
-        Model.DesiredSpeed = Mathf.Min(LimitDesired(), CurveSpeed());
+        Model.DesiredSpeed = Mathf.Min(LimitDesired(), CurveSpeed()) * WeatherSpeed();
         LookForEmergency();
         if (_onCall) Model.DesiredSpeed = Mathf.Min(OnCallSpeed(), CurveSpeed() * 1.1f);
         // (giving way to one: ahead of it the same way slowing to a crawl at the verge; in its way across or towards it,
