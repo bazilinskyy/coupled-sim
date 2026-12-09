@@ -34,6 +34,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public bool MidBlockCrossings = true;
     [Tooltip("Share of the vehicles that are buses (on routes they can drive; trial parameter busShare).")]
     [Range(0f, 0.5f)] public float BusShare = 0.04f;
+    [Tooltip("Delivery and post vans stop now and then in town streets for a minute or two, hazard lights on, and the traffic goes round them (trial parameter deliveries=0 to switch off).")]
+    public bool DeliveryStops = true;
     [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
     public string TrafficPreset = "auto";
     [Tooltip("Scale cars and pedestrians by the city's figures in CROWD (trial parameter crowd=0 to switch off).")]
@@ -178,6 +180,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             case "maxpedestrians": if (F(out var mp)) { MaxPedestrians = Mathf.Max(0, (int)mp); _setMax = true; } return true;
             case "traffic": TrafficPreset = value.Trim().ToLowerInvariant(); return true;
             case "midblock": MidBlockCrossings = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
+            case "deliveries": DeliveryStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
             case "crowd": UseCrowd = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
             case "time":
                 var hm = value.Split(':');
@@ -642,6 +645,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             traffic.SpeedLimitFactor = Mathf.Clamp(v * 3.6f / DesiredSpeedKmh, 0.85f, 1.12f);
             traffic.Speed = Mathf.Max(2f, v * 0.6f);
             traffic.VaryDriver(new System.Random(Seed * 6151 + count));   // (its own draws: the traffic's places stay as they were)
+            // (a delivery, post or panel van, not a minivan: now and then it stops in town to deliver)
+            var model = p.Car.name.ToLowerInvariant();
+            traffic.Delivers = DeliveryStops && (model.Contains("delivery") || (model.Contains("van") && !model.Contains("minivan")));
             car.gameObject.AddComponent<MapRouteRecycler>();
             Cars.Add(traffic);
             count++;

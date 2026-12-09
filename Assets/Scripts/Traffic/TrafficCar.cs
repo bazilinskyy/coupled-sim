@@ -649,6 +649,7 @@ public class TrafficCar : MonoBehaviour
         {
             bool lht = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic;
             if (_dwellUntil > 0f && Time.time >= _dwellUntil - 3f) want = lht ? BlinkerState.Right : BlinkerState.Left;
+            else if (Unloading) want = BlinkerState.Hazard;
             else if (_dwellUntil > 0f || _stopAt - start < 50f) want = lht ? BlinkerState.Left : BlinkerState.Right;
         }
         float reach = Mathf.Max(30f, Speed * 3f);
@@ -1243,7 +1244,7 @@ public class TrafficCar : MonoBehaviour
         float toStop = busStop + offset + 1.5f - VehicleLength / 2f;
         if (busStop < float.MaxValue && _dwellUntil < 0f && toStop < Speed * Speed / 5f - 0.5f) { _servedTo = _stopAt + 5f; _stopAt = -1f; busStop = float.MaxValue; }
         if (busStop < float.MaxValue && _dwellUntil < 0f && toStop < 2f && Speed < 0.3f)
-            _dwellUntil = Time.time + 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+            _dwellUntil = Time.time + DwellTime();
         if (busStop < LookAhead) anyCarClose = true;
         if (!anyCarClose && _nearCars.Count == 0 && _nearAnimals.Count == 0 && _nearPeds.Count == 0 && _nearLights.Count == 0)
             return Leader.None;
@@ -1302,7 +1303,7 @@ public class TrafficCar : MonoBehaviour
         if (sameCar != null && sameAlong <= conflict && sameAlong < step + offset)
         {
             what = $"car {sameCar.name} at {sameAlong:F0} m (same route)";
-            _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
+            _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f - RoomToGoRound(sameCar), sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
         }
         var prevP = _circuit.GetRoutePoint(start).position;
         var prevSeg = _circuit.GetRoutePoint(start - step).position;
@@ -1331,10 +1332,11 @@ public class TrafficCar : MonoBehaviour
                 if (_dwellUntil < 0f && Speed < 0.3f)
                 {
                     if (_stopHeldSince < 0f) _stopHeldSince = Time.time;
-                    else if (Time.time - _stopHeldSince > 4f) _dwellUntil = Time.time + 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+                    else if (Time.time - _stopHeldSince > 4f) _dwellUntil = Time.time + DwellTime();
                 }
                 else _stopHeldSince = -1f;
-                what = _dwellUntil > 0f ? $"at its bus stop for {_dwellUntil - Time.time:F0} s more" : $"bus stop at {busStop + offset:F0} m";
+                string stopKind = IsBus ? "bus stop" : "delivery stop";
+                what = _dwellUntil > 0f ? $"at its {stopKind} for {_dwellUntil - Time.time:F0} s more" : $"{stopKind} at {busStop + offset:F0} m";
                 return Leader.Stationary(Mathf.Max(0.1f, toStop + 2f));
             }
             if (d >= routeEnd - 4f)
@@ -1355,7 +1357,7 @@ public class TrafficCar : MonoBehaviour
             if (along >= sameAlong && sameCar != null)
             {
                 what = $"car {sameCar.name} at {sameAlong:F0} m (same route)";
-                _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f, sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
+                _blocker = sameCar.transform; return Queue(BehindRider(sameAlong - (VehicleLength + sameCar.VehicleLength) / 2f - RoomToGoRound(sameCar), sameCar, sameCar.transform), sameCar.Speed, start, offset, ref what);
             }
 
             if (along <= 42f)
@@ -1394,7 +1396,7 @@ public class TrafficCar : MonoBehaviour
                     float leaderSpeed = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
                     what = $"car {c.name} at {at:F0} m";
                     // (centre to centre: half of each one's length; a participant's car without TrafficCar taken as 4.5 m)
-                    _blocker = c.t; return Queue(BehindRider(at - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f, c.tc, c.t), leaderSpeed, start, offset, ref what);
+                    _blocker = c.t; return Queue(BehindRider(at - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f - RoomToGoRound(c.tc), c.tc, c.t), leaderSpeed, start, offset, ref what);
                 }
             }
             if (YieldToPedestrians)
@@ -1903,15 +1905,19 @@ public class TrafficCar : MonoBehaviour
         if (_passing != null)
         {
             var rel = Flat(_passing.position - me);
-            bool past = Vector3.Dot(rel, f) < -(VehicleLength / 2f + 4f) || !_passing.gameObject.activeInHierarchy || rel.magnitude > 40f;
+            float behind = VehicleLength / 2f + 4f + (_passing.TryGetComponent<TrafficCar>(out var pt) && !pt.IsRider ? pt.VehicleLength / 2f : 0f);
+            bool past = Vector3.Dot(rel, f) < -behind || !_passing.gameObject.activeInHierarchy || rel.magnitude > 40f;
             if (past || _edge > 0f || OncomingWithin(start, 30f)) { _passing = null; _pass = 0f; }
             else return;
         }
-        if (_edge > 0f || _blocker == null || LeaderGap > 25f || Speed < 2f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !rd.IsRider) return;
+        // (or a van standing at its delivery stop: also from a standstill behind it, an oncoming vehicle gone by)
+        if (_edge > 0f || _blocker == null || LeaderGap > 25f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !(rd.IsRider || rd.Unloading)) return;
+        if (rd.IsRider && Speed < 2f) return;
         if (_leaderSpeed > Model.DesiredSpeed - 2f) return;
         float along1 = Vector3.Dot(Flat(_blocker.position - me), f);
         if (!AlongRoute(start, _blocker.position, along1, out float ra, out float racross)) return;
-        float target = racross - _kerbSide * (0.4f + 1.5f + hw + 0.1f);
+        float target = racross - _kerbSide * (rd.IsRider ? 0.4f + 1.5f + hw + 0.1f : rd.VehicleWidth / 2f + 0.6f + hw);
+        if (!rd.IsRider) ra += rd.VehicleLength / 2f;
         if (target * _kerbSide >= 0f) return;   // (beside the cyclist already with room: its path is clear)
         // the pass: to 5 m past the cyclist at the speed it wants over the cyclist's, its own length and 20 m more
         float rel1 = Mathf.Max(2f, Model.DesiredSpeed - _leaderSpeed);
@@ -1926,7 +1932,8 @@ public class TrafficCar : MonoBehaviour
             if (MapTraffic.SeenGroundAt(rp.position + side * (target - _kerbSide * hw)) != MapTraffic.Ground.Road) return;
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) return;
         }
-        _passing = _blocker; _pass = target; RiderPasses++;
+        _passing = _blocker; _pass = target;
+        if (rd.IsRider) RiderPasses++; else DeliveryPasses++;
         if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: {name} passes {_blocker.name} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h, {target:F1} m across");
     }
 
@@ -2204,7 +2211,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed}, delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
             string lowest = null; float lowestH = 0f;
@@ -2556,7 +2563,9 @@ public class TrafficCar : MonoBehaviour
     /// none is within reach, the vehicle is not a bus, or it has waited at that stop.</summary>
     float BusStopAhead(float start)
     {
-        if (!BusStops.Any || IsRider || !IsBus || _circuit == null) return float.MaxValue;
+        if (IsRider || _circuit == null) return float.MaxValue;
+        if (!IsBus) return Delivers ? DeliveryStopAhead(start) : float.MaxValue;
+        if (!BusStops.Any) return float.MaxValue;
         if (start < _lastStart - 20f) { _stopAt = -1f; _scanTo = 0f; _servedTo = -1f; _dwellUntil = -1f; }   // (started again elsewhere)
         _lastStart = start;
         if (_stopAt >= 0f && _dwellUntil > 0f && Time.time >= _dwellUntil) { _servedTo = _stopAt + 5f; _stopAt = -1f; _dwellUntil = -1f; BusStopsServed++; }
@@ -2586,6 +2595,72 @@ public class TrafficCar : MonoBehaviour
             _scanTo = _stopAt >= 0f ? _stopAt + 2f : Mathf.Max(_scanTo, to);
         }
         return _stopAt < 0f ? float.MaxValue : _stopAt - start;
+    }
+
+    /// <summary>A van of the map's traffic delivering (MapTraffic: a delivery van, a post van or a panel van): now and then
+    /// in town it stops in its lane for a minute or two, its hazard lights on, as a parcel or post van does, and the
+    /// traffic behind goes round it when the other lane is clear (UpdateTwoWay), or changes lanes (PastBusAtStop).</summary>
+    public bool Delivers;
+    float _nextDelivery = -1f;
+    System.Random _deliveryRng;
+    /// <summary>-debugTraffic: stops of delivery vans, and cars that went round one.</summary>
+    public static int DeliveryStops, DeliveryPasses;
+    /// <summary>Standing at its delivery stop (not a bus at a bus stop).</summary>
+    public bool Unloading => Delivers && !IsBus && _dwellUntil > 0f;
+
+    /// <summary>The room a car leaves behind a van standing at its delivery stop beyond the usual 2 m: 3 m, to steer out
+    /// round it when the other lane is clear.</summary>
+    float RoomToGoRound(TrafficCar o) => o != null && o.Unloading && !IsRider ? 3f : 0f;
+
+    /// <summary>How long it stands at the stop it reached: a bus 12-31 s, a delivery van 40-120 s.</summary>
+    float DwellTime() => IsBus || _deliveryRng == null ? 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f : 40f + 80f * (float)_deliveryRng.NextDouble();
+
+    /// <summary>A delivery van's next stop, its distance along the route from <paramref name="start"/> (float.MaxValue
+    /// when it has none). After 20-150 s of driving at first and 60-180 s after a stop, it looks every 4 s (one look in
+    /// eight) for a place 40-70 m ahead (DeliverySpot).</summary>
+    float DeliveryStopAhead(float start)
+    {
+        if (_deliveryRng == null) { _deliveryRng = new System.Random(Mathf.Abs(name.GetHashCode())); _nextDelivery = Time.time + 20f + 130f * (float)_deliveryRng.NextDouble(); }
+        if (start < _lastStart - 20f) { _stopAt = -1f; _dwellUntil = -1f; }   // (started again elsewhere)
+        _lastStart = start;
+        if (_stopAt >= 0f && _dwellUntil > 0f && Time.time >= _dwellUntil)
+        { _stopAt = -1f; _dwellUntil = -1f; DeliveryStops++; _nextDelivery = Time.time + 60f + 120f * (float)_deliveryRng.NextDouble(); }
+        if (_stopAt >= 0f && start > _stopAt + 3f) { _stopAt = -1f; _dwellUntil = -1f; }   // (past it)
+        if (_stopAt < 0f && Time.time >= _nextDelivery && Speed > 3f)
+        {
+            _nextDelivery = Time.time + 4f;
+            if (_deliveryRng.NextDouble() < 0.125)
+                for (float d = 40f; d <= 70f && _stopAt < 0f; d += 5f)
+                    if (DeliverySpot(start + d)) { _stopAt = start + d; if (DebugTraffic) Debug.Log($"TrafficDebug: {name} will stop to deliver at {d:F0} m ahead, ({_circuit.GetRoutePoint(start + d).position.x:F0},{_circuit.GetRoutePoint(start + d).position.z:F0})"); }
+        }
+        return _stopAt < 0f ? float.MaxValue : _stopAt - start;
+    }
+
+    /// <summary>Whether a delivery van may stop at <paramref name="at"/> along its route: a street with a limit of 50 km/h
+    /// or less, straight 20 m either way, over 25 m from a junction, a signal, a zebra and a bus stop, with road on the far
+    /// side of its lane for the traffic to go round (another lane, or the other way's), and no other van delivering within
+    /// 60 m.</summary>
+    bool DeliverySpot(float at)
+    {
+        var rp = _circuit.GetRoutePoint(at); var p = rp.position;
+        float kmh = RoadSpeedLimits.At(p);
+        if (kmh <= 0f || kmh > 50f || MapTraffic.JunctionNear(p, 25f) != false) return false;
+        var d0 = Flat(_circuit.GetRoutePoint(at - 20f).direction).normalized; var d1 = Flat(_circuit.GetRoutePoint(at + 20f).direction).normalized;
+        var dir = Flat(rp.direction).normalized;
+        if (Vector3.Angle(d0, dir) > 8f || Vector3.Angle(dir, d1) > 8f) return false;
+        foreach (var l in _activeLights) if (Flat2(l.pos - p) < 25f * 25f) return false;
+        foreach (var z in _zebras) if (Flat2((z.near + z.far) / 2f - p) < 25f * 25f) return false;
+        if (BusStops.Any) { _stopsNear.Clear(); BusStops.Near(p, 25f, _stopsNear); if (_stopsNear.Count > 0) return false; }
+        foreach (var c in _cars) if (c.tc != null && c.tc.Delivers && c.tc._stopAt >= 0f && c.t != transform && Flat2(c.pos - p) < 60f * 60f) return false;
+        bool lht = OsmMap.Current != null && OsmMap.Current.Info.LeftHandTraffic;
+        for (float e = -10f; e <= 10f; e += 5f)
+        {
+            var q = _circuit.GetRoutePoint(at + e); var qd = Flat(q.direction).normalized;
+            var away = Vector3.Cross(Vector3.up, qd) * (lht ? 1f : -1f);   // (away from the kerb)
+            if (MapTraffic.SeenGroundAt(q.position) != MapTraffic.Ground.Road) return false;
+            if (MapTraffic.SeenGroundAt(q.position + away * 3f) != MapTraffic.Ground.Road || MapTraffic.SeenGroundAt(q.position + away * 4.5f) != MapTraffic.Ground.Road) return false;
+        }
+        return true;
     }
 
     /// <summary>-debugTraffic: stops of turning cars giving way to riders.</summary>
