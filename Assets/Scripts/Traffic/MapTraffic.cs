@@ -180,7 +180,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             case "maxpedestrians": if (F(out var mp)) { MaxPedestrians = Mathf.Max(0, (int)mp); _setMax = true; } return true;
             case "traffic": TrafficPreset = value.Trim().ToLowerInvariant(); return true;
             case "midblock": MidBlockCrossings = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
-            case "deliveries": DeliveryStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
+            case "deliveries":
+                DeliveryStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase));
+                if (DeliveryStops && F(out var fl) && fl > 1f) TrafficCar.FirstDeliveryLook = fl;
+                return true;
             case "crowd": UseCrowd = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
             case "time":
                 var hm = value.Split(':');
@@ -412,6 +415,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
         if (AutopilotKmh > 0f) Autopilot();
         if ((!sumoRuns || _forced) && CarsPerKm > 0f) yield return SpawnCars();
+        if (Cars.Any(c => c != null && c.Delivers)) Debug.Log($"MapTraffic: {Cars.Count(c => c != null && c.Delivers)} delivery vans of {Cars.Count} vehicles");
         if (area != null && System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0) StartCoroutine(WatchArea(area));
     }
 

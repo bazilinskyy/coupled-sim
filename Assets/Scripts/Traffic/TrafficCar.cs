@@ -2613,18 +2613,26 @@ public class TrafficCar : MonoBehaviour
     float RoomToGoRound(TrafficCar o) => o != null && o.Unloading && !IsRider ? 3f : 0f;
 
     /// <summary>How long it stands at the stop it reached: a bus 12-31 s, a delivery van 40-120 s.</summary>
-    float DwellTime() => IsBus || _deliveryRng == null ? 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f : 40f + 80f * (float)_deliveryRng.NextDouble();
+    float DwellTime()
+    {
+        if (IsBus || _deliveryRng == null) return 12f + (Mathf.Abs((name + (int)_stopAt).GetHashCode()) % 1900) / 100f;
+        DeliveryStops++;
+        return 40f + 80f * (float)_deliveryRng.NextDouble();
+    }
+    /// <summary>Seconds after the start when the delivery vans first look for a place to stop (trial parameter
+    /// deliveries=N, for tests); below 0, 20-150 s, each its own.</summary>
+    public static float FirstDeliveryLook = -1f;
 
     /// <summary>A delivery van's next stop, its distance along the route from <paramref name="start"/> (float.MaxValue
     /// when it has none). After 20-150 s of driving at first and 60-180 s after a stop, it looks every 4 s (one look in
     /// eight) for a place 40-70 m ahead (DeliverySpot).</summary>
     float DeliveryStopAhead(float start)
     {
-        if (_deliveryRng == null) { _deliveryRng = new System.Random(Mathf.Abs(name.GetHashCode())); _nextDelivery = Time.time + 20f + 130f * (float)_deliveryRng.NextDouble(); }
+        if (_deliveryRng == null) { _deliveryRng = new System.Random(Mathf.Abs(name.GetHashCode())); _nextDelivery = Time.time + (FirstDeliveryLook >= 0f ? FirstDeliveryLook : 20f + 130f * (float)_deliveryRng.NextDouble()); }
         if (start < _lastStart - 20f) { _stopAt = -1f; _dwellUntil = -1f; }   // (started again elsewhere)
         _lastStart = start;
         if (_stopAt >= 0f && _dwellUntil > 0f && Time.time >= _dwellUntil)
-        { _stopAt = -1f; _dwellUntil = -1f; DeliveryStops++; _nextDelivery = Time.time + 60f + 120f * (float)_deliveryRng.NextDouble(); }
+        { _stopAt = -1f; _dwellUntil = -1f; _nextDelivery = Time.time + 60f + 120f * (float)_deliveryRng.NextDouble(); }
         if (_stopAt >= 0f && start > _stopAt + 3f) { _stopAt = -1f; _dwellUntil = -1f; }   // (past it)
         if (_stopAt < 0f && Time.time >= _nextDelivery && Speed > 3f)
         {
