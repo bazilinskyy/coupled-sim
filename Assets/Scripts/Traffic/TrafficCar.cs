@@ -3193,10 +3193,13 @@ public class TrafficCar : MonoBehaviour
         // the riders queued at their light stood across it, the cars waiting behind them for over a minute; with only the
         // riders keeping clear, the cars stood across the path and the riders waited for them)
         float carSame = IsRider ? 0.9f : 0.7f, cycleSame = IsRider ? 0.7f : 0.9f;
+        // (and a metre ahead of its front: a lane's middle just beyond its bumper leaves no room for those in it; in
+        // Eindhoven a car queued with its nose half a metre from a cycle route's line, a cyclist held by its check stood
+        // for it 64 s, and a car behind the cyclist 80 s)
         for (float back = 0f; ; back = Mathf.Min(back + 1f, last))
         {
             bool clear = true;
-            for (float b = front - back; b >= front - back - 2f - VehicleLength - 0.01f && clear; b -= 0.5f)
+            for (float b = front - back + 1f; b >= front - back - 2f - VehicleLength - 0.01f && clear; b -= 0.5f)
             {
                 var rp = _circuit.GetRoutePoint(start - offset + b);
                 if (mt.CrossingLaneNear(rp.position, rp.direction, half, _circuit, out var lane, carSame, cycleSame)) { clear = false; if (back == 0f) _keepOf = lane.name; }
