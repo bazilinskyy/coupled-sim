@@ -2450,7 +2450,7 @@ public class TrafficCar : MonoBehaviour
             // the vehicles the last check has held for more than 10 s (its rules wanted to go on: a deadlock, or a path
             // through something fixed)
             var heldLong = _cars.Where(x => x.tc != null && x.tc._guardSince >= 0f && Time.time - x.tc._guardSince > 10f).Select(x => x.tc).ToList();
-            if (heldLong.Count > 0) Debug.Log($"TrafficDebug: held by the last check for over 10 s: {heldLong.Count}: " + string.Join("; ", heldLong.Take(8).Select(x => $"{x.name} {Time.time - x._guardSince:F0} s short of {x._guardWhat} at ({x.transform.position.x:F0},{x.transform.position.z:F0})")));
+            if (heldLong.Count > 0) Debug.Log($"TrafficDebug: held by the last check for over 10 s: {heldLong.Count}: " + string.Join("; ", heldLong.Take(8).Select(x => $"{x.name} {Time.time - x._guardSince:F0} s short of {x._guardWhat} at ({x.transform.position.x:F1},{x.transform.position.z:F1}){(x.IsRider ? $", {x.LateralRight:F2} m beside its route's line" : "")}{(x._keepBack > 0f ? $", kept {x._keepBack:F0} m back clear of {x._keepOf}" : "")}{HolderKeep(x._guardWhat)}")));
             // the vehicles furthest beside their lanes in the last 10 s (a wide turn: over the line into the next lane)
             var wide = _cars.Where(x => x.tc != null && x.t != null).Select(x => x.tc).OrderByDescending(x => Mathf.Abs(x._maxOff)).Take(6).ToList();
             Debug.Log("TrafficDebug: furthest beside their lanes: " + string.Join("; ", wide.Select(x => $"{x.name} {x._maxOff:F2} m at ({x._maxOffAt.x:F0},{x._maxOffAt.z:F0})")));
@@ -3156,6 +3156,18 @@ public class TrafficCar : MonoBehaviour
     public static Vector3 LightFacing(Transform light) => light.right; // the signal heads in this project shine along their local x axis
 
     static float Flat2(Vector3 v) => v.x * v.x + v.z * v.z;
+
+    /// <summary>-debugTraffic: what the vehicle named holding another back keeps clear of, and where its front is.</summary>
+    static string HolderKeep(string holder)
+    {
+        foreach (var c in _cars)
+            if (c.tc != null && c.tc.name == holder)
+            {
+                var fr = c.pos + Flat(c.fwd).normalized * c.tc.VehicleLength / 2f;
+                return $" (its front at ({fr.x:F1},{fr.z:F1}), heading {Mathf.Atan2(c.fwd.x, c.fwd.z) * Mathf.Rad2Deg:F0}, kept {c.tc._keepBack:F1} m back{(c.tc._keepOf != null ? $" of {c.tc._keepOf}" : "")})";
+            }
+        return "";
+    }
 
     /// <summary>How much further back than <paramref name="gap"/> (from its front, along its path) this car has to stop so
     /// that, standing, its body is clear of other car lanes and cycle routes that cross its path (MapTraffic.CrossingLaneNear); 0 when
