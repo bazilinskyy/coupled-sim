@@ -34,6 +34,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public bool MidBlockCrossings = true;
     [Tooltip("Share of the vehicles that are buses (on routes they can drive; trial parameter busShare).")]
     [Range(0f, 0.5f)] public float BusShare = 0.04f;
+    [Tooltip("Now and then an ambulance or a police car of the traffic drives to a call, blue lights and siren on, and the traffic gives way to it: the first 1-4 min after the start, one at a time for 1.5-3 min, 4-8 min apart. Off unless a trial asks for it: trial parameter emergency=1 (or emergency=N for the first call N s after the start; emergency=0 off).")]
+    public bool EmergencyCalls = false;
+    float _firstCall = -1f;
+    /// <summary>-debugTraffic: calls emergency vehicles were sent on.</summary>
+    public static int CallsSent;
     [Tooltip("Delivery and post vans stop now and then in town streets for a minute or two, hazard lights on, and the traffic goes round them (trial parameter deliveries=0 to switch off).")]
     public bool DeliveryStops = true;
     [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
@@ -180,6 +185,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             case "maxpedestrians": if (F(out var mp)) { MaxPedestrians = Mathf.Max(0, (int)mp); _setMax = true; } return true;
             case "traffic": TrafficPreset = value.Trim().ToLowerInvariant(); return true;
             case "midblock": MidBlockCrossings = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)); return true;
+            case "emergency":
+                if (value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)) EmergencyCalls = false;
+                else { EmergencyCalls = true; if (F(out var fc) && fc > 1f) _firstCall = fc; }
+                return true;
             case "deliveries":
                 DeliveryStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase));
                 if (DeliveryStops && F(out var fl) && fl > 1f) TrafficCar.FirstDeliveryLook = fl;
@@ -416,7 +425,36 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         if (AutopilotKmh > 0f) Autopilot();
         if ((!sumoRuns || _forced) && CarsPerKm > 0f) yield return SpawnCars();
         if (Cars.Any(c => c != null && c.Delivers)) Debug.Log($"MapTraffic: {Cars.Count(c => c != null && c.Delivers)} delivery vans of {Cars.Count} vehicles");
+        if (EmergencyCalls && Cars.Any(c => c != null && c.EmergencyVehicle)) StartCoroutine(SendOnCalls());
         if (area != null && System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0) StartCoroutine(WatchArea(area));
+    }
+
+    /// <summary>
+    /// Emergency calls (EmergencyCalls): now and then one ambulance or police car of the traffic, one 100-600 m from a
+    /// participant if there is one, else the nearest, drives to a call for 1.5-3 min (TrafficCar.OnCall); the first call
+    /// 1-4 min after the start, then one every 4-8 min. Its own draws: the traffic stays as it was.
+    /// </summary>
+    IEnumerator SendOnCalls()
+    {
+        var rng = new System.Random(Seed * 3571 + 7);
+        float R() => (float)rng.NextDouble();
+        yield return new WaitForSeconds(_firstCall >= 0f ? _firstCall : 60f + 180f * R());
+        while (EmergencyCalls)
+        {
+            var players = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+            float Dist(TrafficCar c) => players.Count == 0 ? 0f : players.Min(q => Vector3.Distance(q, c.transform.position));
+            var ready = Cars.Where(c => c != null && c.isActiveAndEnabled && c.EmergencyVehicle && !c.OnCall).ToList();
+            var inRange = ready.Where(c => { float d = Dist(c); return d >= 100f && d <= 600f; }).ToList();
+            var pick = inRange.Count > 0 ? inRange[rng.Next(inRange.Count)] : ready.OrderBy(Dist).FirstOrDefault();
+            if (pick != null)
+            {
+                pick.OnCall = true; CallsSent++;
+                Debug.Log($"MapTraffic: {pick.name} drives to a call, blue lights and siren on, {Dist(pick):F0} m from the nearest participant, at ({pick.transform.position.x:F0},{pick.transform.position.z:F0})");
+                yield return new WaitForSeconds(90f + 90f * R());
+                if (pick != null) pick.OnCall = false;
+            }
+            yield return new WaitForSeconds(240f + 240f * R());
+        }
     }
 
     // -debugTraffic on a map with corridors: the first vehicles that leave its area, and how
@@ -652,6 +690,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // (a delivery, post or panel van, not a minivan: now and then it stops in town to deliver)
             var model = p.Car.name.ToLowerInvariant();
             traffic.Delivers = DeliveryStops && (model.Contains("delivery") || (model.Contains("van") && !model.Contains("minivan")));
+            traffic.EmergencyVehicle = model.Contains("ambulance") || model.Contains("police");
             car.gameObject.AddComponent<MapRouteRecycler>();
             Cars.Add(traffic);
             count++;

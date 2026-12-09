@@ -256,6 +256,19 @@ public static class SoundClips
     public const float EngineBaseHz = 40f;
 
     /// <summary>An electric motor's and inverter's whine (played with pitch proportional to speed).</summary>
+    /// <summary>An emergency vehicle's two-tone siren (EmergencyBeacons): a horn-like tone (a fundamental and its first
+    /// four harmonics) alternating every 0.65 s between 440 and 587 Hz (A4 and D5, the two tones of the European
+    /// two-tone horn), one loop of two cycles.</summary>
+    public static AudioClip Siren() => Cached("siren", () =>
+    {
+        int rate = Rate; float phase = 0f;
+        return Make("siren", Tone(2.6f, t =>
+        {
+            float f = Mathf.Repeat(t, 1.3f) < 0.65f ? 440f : 587f;
+            phase = Mathf.Repeat(phase + 2f * Mathf.PI * f / rate, 2f * Mathf.PI);
+            return Mathf.Sin(phase) + 0.5f * Mathf.Sin(2f * phase) + 0.33f * Mathf.Sin(3f * phase) + 0.25f * Mathf.Sin(4f * phase) + 0.2f * Mathf.Sin(5f * phase);
+        }), true);
+    });
     public static AudioClip Whine() => Cached("whine", () => Make("whine", Tone(2f, t => Mathf.Sin(2f * Mathf.PI * 700f * t) + 0.35f * Mathf.Sin(2f * Mathf.PI * 1400f * t + 0.6f) + 0.15f * Mathf.Sin(2f * Mathf.PI * 4200f * t)), true));
 
     static float[] Tone(float seconds, Func<float, float> f)

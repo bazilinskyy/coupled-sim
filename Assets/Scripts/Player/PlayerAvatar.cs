@@ -23,13 +23,19 @@ public struct AvatarPose : INetSubMessage
     public List<Vector3> LocalPositions;
     public List<Quaternion> LocalRotations;
     public BlinkerState Blinkers;
+    /// <summary>An emergency vehicle's blue lights and siren on (EmergencyBeacons): sent in the blinkers' number, as
+    /// <see cref="BeaconsBit"/>.</summary>
+    public bool Beacons;
+    public const int BeaconsBit = 16;
+    /// <summary>Blinkers and beacons as one number, as sent.</summary>
+    public int PackedBlinkers { get => (int)Blinkers | (Beacons ? BeaconsBit : 0); set { Blinkers = (BlinkerState)(value & (BeaconsBit - 1)); Beacons = (value & BeaconsBit) != 0; } }
     public bool FrontLights;
     public bool StopLights;
     public void DeserializeFrom(BinaryReader reader)
     {
         LocalPositions = reader.ReadListVector3();
         LocalRotations = reader.ReadListQuaternion();
-        Blinkers = (BlinkerState)reader.ReadInt32();
+        PackedBlinkers = reader.ReadInt32();
         FrontLights = reader.ReadBoolean();
         StopLights = reader.ReadBoolean();
     }
@@ -37,7 +43,7 @@ public struct AvatarPose : INetSubMessage
     {
         LocalPositions = reader.ReadListVector3();
         LocalRotations = reader.ReadListQuaternion();
-        Blinkers = (BlinkerState)reader.ReadInt();
+        PackedBlinkers = reader.ReadInt();
         FrontLights = reader.ReadBoolean();
         StopLights = reader.ReadBoolean();
     }
@@ -46,7 +52,7 @@ public struct AvatarPose : INetSubMessage
     {
         writer.Write(LocalPositions);
         writer.Write(LocalRotations);
-        writer.Write((int)Blinkers);
+        writer.Write(PackedBlinkers);
         writer.Write(FrontLights);
         writer.Write(StopLights);
     }
@@ -338,6 +344,7 @@ public class PlayerAvatar : MonoBehaviour
             LocalPositions = _pos,
             LocalRotations = _rot,
             Blinkers = _carBlinkers == null ? BlinkerState.None : _carBlinkers.State,
+            Beacons = TryGetComponent<EmergencyBeacons>(out var eb) && eb.On,
             FrontLights = frontLights == null ? false : frontLights.activeSelf,
             StopLights = stopLights == null ? false : stopLights.activeSelf,
         };
@@ -357,6 +364,8 @@ public class PlayerAvatar : MonoBehaviour
         {
             _carBlinkers.SwitchToState(pose.Blinkers);
         }
+        if (!TryGetComponent<EmergencyBeacons>(out var beacons) && pose.Beacons) beacons = gameObject.AddComponent<EmergencyBeacons>();
+        if (beacons != null) beacons.On = pose.Beacons;
         if (frontLights != null)
         {
             frontLights.SetActive(pose.FrontLights);
