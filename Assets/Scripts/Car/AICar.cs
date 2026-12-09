@@ -160,8 +160,25 @@ public class AICar : MonoBehaviour, IVehicle
             return;
         }
         float vyOwn = theRigidbody.linearVelocity.y - fwd.y * ExternalSpeed;
-        theRigidbody.linearVelocity = fwd * ExternalSpeed + Vector3.up * Mathf.Min(vyOwn, 0.3f);
+        var vel = fwd * ExternalSpeed + Vector3.up * Mathf.Min(vyOwn, 0.3f);
+        // standing: held where it stopped along its length, as by its brakes. With only its speed along it set to nought
+        // each step, a car standing in a queue in Eindhoven rolled back 1 m in 15 s (about 7 cm/s, the physics' own drift
+        // between the steps) into the car stopped behind it. Pulled back to that place along its heading, at most 0.3 m/s
+        // (not sideways, and not an articulated bus: pulling its front section back to its place fought the hinge to the
+        // rear section, and the bus set off askew into a cyclist beside it); a push of over half a metre (a collision)
+        // holds it where the push left it.
+        if (_articulated == null) _articulated = GetComponent<ArticulatedTrailer>() != null;
+        if (Mathf.Abs(ExternalSpeed) < 0.01f && _articulated == false)
+        {
+            var off = transform.position - _holdAt; off.y = 0f;
+            var along = fwd; along.y = 0f;
+            if (!_holding || off.sqrMagnitude > 0.25f || along.sqrMagnitude < 1e-6f) { _holding = true; _holdAt = transform.position; }
+            else { along.Normalize(); vel -= along * Mathf.Clamp(Vector3.Dot(off, along) / Mathf.Max(Time.fixedDeltaTime, 1e-3f) * 0.5f, -0.3f, 0.3f); }
+        }
+        else _holding = false;
+        theRigidbody.linearVelocity = vel;
     }
+    bool _holding; Vector3 _holdAt; bool? _articulated;
 
     /// <summary>The ground a two-wheeler's wheels stand on at <paramref name="at"/>: the highest walkable surface (no
     /// vehicle, not steeper than 45°) from 2 m below to 0.5 m above its present height (a kerb's step, and back onto the
