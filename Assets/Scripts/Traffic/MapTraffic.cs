@@ -41,6 +41,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public static int CallsSent;
     [Tooltip("Delivery and post vans stop now and then in town streets for a minute or two, hazard lights on, and the traffic goes round them (trial parameter deliveries=0 to switch off).")]
     public bool DeliveryStops = true;
+    [Tooltip("One ordinary car in sixteen pulls up at the kerb now and then for 15-60 s, in town where a van may stop to deliver, signalling, and pulls out once nothing comes past it (trial parameter kerbstops=0 to switch off; deliveries=N sets when they first look for a place too).")]
+    public bool KerbStops = true;
     [Tooltip("auto (by the time of day: a weekday's hourly curves, MapTraffic.HourlyFactors; normal without one), normal, quiet, rush, night (trial parameter traffic).")]
     public string TrafficPreset = "auto";
     [Tooltip("Scale cars and pedestrians by the city's figures in CROWD (trial parameter crowd=0 to switch off).")]
@@ -188,6 +190,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             case "emergency":
                 if (value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase)) EmergencyCalls = false;
                 else { EmergencyCalls = true; if (F(out var fc) && fc > 1f) _firstCall = fc; }
+                return true;
+            case "kerbstops":
+                KerbStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase));
                 return true;
             case "deliveries":
                 DeliveryStops = !(value == "0" || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("false", StringComparison.OrdinalIgnoreCase));
@@ -424,7 +429,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
         if (AutopilotKmh > 0f) Autopilot();
         if ((!sumoRuns || _forced) && CarsPerKm > 0f) yield return SpawnCars();
-        if (Cars.Any(c => c != null && c.Delivers)) Debug.Log($"MapTraffic: {Cars.Count(c => c != null && c.Delivers)} delivery vans of {Cars.Count} vehicles");
+        if (Cars.Any(c => c != null && c.Delivers)) Debug.Log($"MapTraffic: {Cars.Count(c => c != null && c.Delivers && !c.DropsOff)} delivery vans and {Cars.Count(c => c != null && c.DropsOff)} cars pulling up at the kerb now and then, of {Cars.Count} vehicles");
         if (EmergencyCalls && Cars.Any(c => c != null && c.EmergencyVehicle)) StartCoroutine(SendOnCalls());
         if (area != null && System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0) StartCoroutine(WatchArea(area));
     }
@@ -691,6 +696,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var model = p.Car.name.ToLowerInvariant();
             traffic.Delivers = DeliveryStops && (model.Contains("delivery") || (model.Contains("van") && !model.Contains("minivan")));
             traffic.EmergencyVehicle = model.Contains("ambulance") || model.Contains("police");
+            // (one ordinary car in sixteen pulls up at the kerb now and then: its own draw, the traffic stays as it was)
+            if (KerbStops && !traffic.Delivers && !traffic.EmergencyVehicle && traffic.VehicleLength < 5.5f && !model.Contains("bus") && !model.Contains("truck")
+                && new System.Random(Seed * 4271 + count).NextDouble() < 1.0 / 16)
+                traffic.Delivers = traffic.DropsOff = true;
             car.gameObject.AddComponent<MapRouteRecycler>();
             Cars.Add(traffic);
             count++;
