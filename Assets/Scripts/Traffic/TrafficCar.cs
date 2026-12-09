@@ -2044,7 +2044,11 @@ public class TrafficCar : MonoBehaviour
     /// </summary>
     Leader Queue(float gap, float leaderSpeed, float start, float offset, ref string what)
     {
-        if (leaderSpeed < 4f && gap > 0.5f)
+        // (not behind a rider riding on, over 1.5 m/s: it follows the rider over the crossing, as drivers do; north of
+        // Eindhoven's centre a car stood 48-89 s before two cycle crossings, held back each time the rider ahead had got
+        // clear, while the next rider joined its lane 4 m ahead)
+        bool riderRidingOn = leaderSpeed > 1.5f && _blocker != null && RiderOf(_blocker.GetComponent<TrafficCar>(), _blocker);
+        if (leaderSpeed < 4f && gap > 0.5f && !riderRidingOn)
         {
             float back = KeepLanesClear(start, offset, gap);
             if (back > 0f)
