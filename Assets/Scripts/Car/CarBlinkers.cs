@@ -7,7 +7,9 @@ public enum BlinkerState
 {
     None,
     Left,
-    Right
+    Right,
+    /// <summary>Both sides at once (a delivery van standing in the road).</summary>
+    Hazard
 }
 //manages car blinkers both light and dashboard indicators
 public class CarBlinkers : MonoBehaviour
@@ -60,6 +62,14 @@ public class CarBlinkers : MonoBehaviour
         TurnOnBlinkers(rightBlinkers, rightBlinkerObjects);
         State = BlinkerState.Right;
     }
+
+    public void StartHazardLights()
+    {
+        Stop();
+        StartCoroutine(Blink(Both(leftBlinkers, rightBlinkers), Both(leftBlinkerObjects, rightBlinkerObjects)));
+        State = BlinkerState.Hazard;
+    }
+    static T[] Both<T>(T[] a, T[] b) => a == null ? b : b == null ? a : System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(a, b));
 
     private void TurnOnBlinkers(MeshRenderer[] blinkerRenderers, GameObject[] blinkerObjects)
     {
@@ -150,6 +160,9 @@ public class CarBlinkers : MonoBehaviour
                 break;
             case BlinkerState.Right:
                 StartRightBlinkers();
+                break;
+            case BlinkerState.Hazard:
+                StartHazardLights();
                 break;
         }
     }
