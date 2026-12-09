@@ -116,9 +116,9 @@ public struct UpdateClientPose : INetMessage
     {
         synchronizer.Sync(ref Pose.LocalPositions);
         synchronizer.Sync(ref Pose.LocalRotations);
-        int blinkers = (int)Pose.Blinkers;
+        int blinkers = Pose.PackedBlinkers;
         synchronizer.Sync(ref blinkers);
-        Pose.Blinkers = (BlinkerState)blinkers;
+        Pose.PackedBlinkers = blinkers;
         synchronizer.Sync(ref Pose.FrontLights);
         synchronizer.Sync(ref Pose.StopLights);
     }
