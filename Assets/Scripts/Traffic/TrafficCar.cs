@@ -1327,7 +1327,11 @@ public class TrafficCar : MonoBehaviour
             var o = c.tc;
             if (o == null || o == this || o._circuit != _circuit || o._tracker == null) continue;
             if (Vector3.Dot(c.fwd, myFwd) < -0.3f) continue;   // (a route that comes back along the same street: oncoming, Conflict's)
-            if (IsRider && o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 0.8f) continue;   // (riding beside it, or past it)
+            // (riding beside it, or past it: their places across the path apart, and their bodies too: a rider dropping in
+            // behind its mate, onto the line the mate had left, stopped seeing it 3 m ahead of it on the same line and rode
+            // into it, in Eindhoven)
+            if (IsRider && o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 0.8f
+                && Mathf.Abs(Vector3.Dot(Flat(c.pos - me), Vector3.Cross(Vector3.up, Flat(myFwd).normalized))) >= 0.65f) continue;
             if (!IsRider && !o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 1.8f) continue;   // (in the lane beside it, overtaking)
             if (Flat2(c.pos - me) > (LookAhead + 10f) * (LookAhead + 10f)) continue;
             float os = o._tracker.ProgressDistance;
@@ -1657,7 +1661,9 @@ public class TrafficCar : MonoBehaviour
         if (abreast) Model.DesiredSpeed *= Mathf.Clamp(1f + 0.3f * ahead, 0.75f, 1.25f);
         else if (_outer) Model.DesiredSpeed *= ahead < 2.5f ? 0.7f : 1f;   // (dropping behind it)
         // (the outer one on the other's line once it is behind it, out again when there is room)
-        _lateralTarget = _outer && !abreast && ahead > 2f ? mate._baseLateral : _baseLateral;
+        // (its whole bicycle behind the other's: with 2 m, about a bicycle's length, the two touched whenever one moved)
+        // (onto the line it rides on now, which may not be its own: it may be drawing up at a light, or going round someone)
+        _lateralTarget = _outer && !abreast && ahead > 2.6f ? mate.LateralRight : _baseLateral;
         LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget, dt * 0.6f);
         return true;
     }
@@ -2367,7 +2373,8 @@ public class TrafficCar : MonoBehaviour
             {
                 var mv = Flat(p - p0);
                 float side = Vector3.Dot(mv, Vector3.Cross(Vector3.up, Flat(c.fwd).normalized)) / dt;
-                if (Mathf.Abs(side) > 0.5f && mv.magnitude < 3f && ++_slides <= 15)
+                // (faster than 1 m/s sideways, and slower than 2 m/s along: in a bend the cars slip by up to 0.7 m/s)
+                if (Mathf.Abs(side) > 1f && c.tc != null && c.tc.Speed < 2f && mv.magnitude < 3f && ++_slides <= 15)
                 {
                     var sb = new System.Text.StringBuilder();
                     foreach (var o in _cars)
