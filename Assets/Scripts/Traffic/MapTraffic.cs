@@ -519,7 +519,6 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         go.transform.SetParent(transform, false);
         go.SetActive(false);   // the circuit caches its points when it wakes up
         var c = go.AddComponent<WaypointCircuit>();
-        c.centripetal = true;
         var items = new Transform[lane.Count];
         for (int i = 0; i < lane.Count; i++)
         {
@@ -1320,6 +1319,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (kerb.Count < 10) continue;
             KeepRideClear(kerb, lht);   // (posts, lamps, trees and walls: a cyclist rode into a street lamp)
             var bikeRoute = MakeCircuit(kerb, Routes.Count + 1000 + index++);
+            bikeRoute.centripetal = true;   // (see WaypointCircuit.centripetal; the cars' lanes keep the uniform spline, which they followed closer)
             bikeRoute.name = "Map cycle route " + index;
             bikeRoute.GetRoutePoint(0f);
             stretchOf[bikeRoute] = (route, from, to, kerb);
@@ -1355,6 +1355,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (!anyCyclePaths || cyclingCountry || apart / Mathf.Max(1, m) > 1.5f)
                 {
                     rr = MakeCircuit(line, Routes.Count + 3000 + raceIndex++);
+                    rr.centripetal = true;
                     rr.name = "Map race route " + raceIndex;
                     rr.GetRoutePoint(0f);
                     if (Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0)
