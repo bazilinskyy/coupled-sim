@@ -2356,6 +2356,7 @@ public class TrafficCar : MonoBehaviour
     }
     internal static readonly bool DebugTraffic = System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0;
     static readonly string DebugCar = System.Array.IndexOf(CommandLine.Args, "-debugCar") is var dci && dci >= 0 && dci + 1 < CommandLine.Args.Length ? CommandLine.Args[dci + 1] : null;
+    static bool _routesDumped;
     static int _overlapFrames, _yieldFrames, _frames; static float _nextReport = 10f;
     /// <summary>-debugTraffic: where each vehicle was the frame before, and how often one slid sideways (a push: its own
     /// steering moves it only along its heading). In Eindhoven a car crawling in a queue slid 2 m sideways at 1.7 m/s
@@ -2477,8 +2478,12 @@ public class TrafficCar : MonoBehaviour
                     && float.TryParse(xz[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
                     && float.TryParse(xz[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz))
                     _stopsFocus = new Vector3(fx, 0f, fz);
-                // (and every route through it, within 12 m: where each one's line runs, every metre, and its heading)
-                if (!float.IsNaN(_stopsFocus.Value.x) && MapTraffic.Current != null)
+            }
+            // (and every route through it, within 12 m, once the cyclists are out (their routes kept): where each one's line
+            // runs, every metre, and its heading)
+            if (!_routesDumped && Time.time > 30f && !float.IsNaN(_stopsFocus.Value.x) && MapTraffic.Current != null)
+            {
+                _routesDumped = true;
                     foreach (var (r, kind) in MapTraffic.Current.Routes.Select(r => (r, "car")).Concat(MapTraffic.Current.CycleRoutes.Select(r => (r, "cycle"))))
                     {
                         if (r == null) continue;
