@@ -2477,6 +2477,20 @@ public class TrafficCar : MonoBehaviour
                     && float.TryParse(xz[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
                     && float.TryParse(xz[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz))
                     _stopsFocus = new Vector3(fx, 0f, fz);
+                // (and every route through it, within 12 m: where each one's line runs, every metre, and its heading)
+                if (!float.IsNaN(_stopsFocus.Value.x) && MapTraffic.Current != null)
+                    foreach (var (r, kind) in MapTraffic.Current.Routes.Select(r => (r, "car")).Concat(MapTraffic.Current.CycleRoutes.Select(r => (r, "cycle"))))
+                    {
+                        if (r == null) continue;
+                        var sb = new System.Text.StringBuilder();
+                        for (float d = 0f; d < r.OpenLength; d += 1f)
+                        {
+                            var rp = r.GetRoutePoint(d);
+                            if (Flat2(rp.position - _stopsFocus.Value) > 12f * 12f) continue;
+                            sb.Append($" {d:F0}:{rp.position.x:F1},{rp.position.z:F1}@{Mathf.Atan2(rp.direction.x, rp.direction.z) * Mathf.Rad2Deg:F0}");
+                        }
+                        if (sb.Length > 0) Debug.Log($"TrafficDebug: {kind} route {r.name} near the focus:{sb}");
+                    }
             }
             if (!float.IsNaN(_stopsFocus.Value.x))
                 foreach (var cc in _cars)
