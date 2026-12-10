@@ -1028,7 +1028,7 @@ public class TrafficCar : MonoBehaviour
                 {
                     best = sd - step; what = c.name; whom = c.t;
                     // (-debugTraffic, the participant's car: where its body met the other's)
-                    if (DebugTraffic && _automated) _guardDetail = $"sample {sd:F1} m at ({pos.x:F1},{pos.z:F1}) heading {Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg:F0}, path point ({rp.position.x:F1},{rp.position.z:F1}) ride {RideOffset(start + sd).magnitude:F2} m, offset ({offset.x:F1},{offset.z:F1}); it at ({c.pos.x:F1},{c.pos.z:F1}) heading {Mathf.Atan2(cf.x, cf.z) * Mathf.Rad2Deg:F0}, {chl * 2f:F2} by {chw * 2f:F2} m; gap {gap:F2} true {trueGap:F2}";
+                    if (DebugTraffic) _guardDetail = $"sample {sd:F1}/{step:F1} me ({me.x:F2},{me.z:F2}) heading {Mathf.Atan2(fwd0.x, fwd0.z) * Mathf.Rad2Deg:F0} lat {LateralRight:F2}; sample {sd:F1} m at ({pos.x:F1},{pos.z:F1}) heading {Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg:F0}, path point ({rp.position.x:F1},{rp.position.z:F1}) ride {RideOffset(start + sd).magnitude:F2} m, offset ({offset.x:F1},{offset.z:F1}); it at ({c.pos.x:F1},{c.pos.z:F1}) heading {Mathf.Atan2(cf.x, cf.z) * Mathf.Rad2Deg:F0}, {chl * 2f:F2} by {chw * 2f:F2} m; gap {gap:F2} true {trueGap:F2}";
                 }
                 break;
             }
@@ -2451,7 +2451,7 @@ public class TrafficCar : MonoBehaviour
             // the vehicles the last check has held for more than 10 s (its rules wanted to go on: a deadlock, or a path
             // through something fixed)
             var heldLong = _cars.Where(x => x.tc != null && x.tc._guardSince >= 0f && Time.time - x.tc._guardSince > 10f).Select(x => x.tc).ToList();
-            if (heldLong.Count > 0) Debug.Log($"TrafficDebug: held by the last check for over 10 s: {heldLong.Count}: " + string.Join("; ", heldLong.Take(8).Select(x => $"{x.name} {Time.time - x._guardSince:F0} s short of {x._guardWhat} at ({x.transform.position.x:F1},{x.transform.position.z:F1}){(x.IsRider ? $", {x.LateralRight:F2} m beside its route's line" : "")}{(x._keepBack > 0f ? $", kept {x._keepBack:F0} m back clear of {x._keepOf}" : "")}{HolderKeep(x._guardWhat)}")));
+            if (heldLong.Count > 0) Debug.Log($"TrafficDebug: held by the last check for over 10 s: {heldLong.Count}: " + string.Join("; ", heldLong.Take(8).Select(x => $"{x.name} {Time.time - x._guardSince:F0} s short of {x._guardWhat} at ({x.transform.position.x:F1},{x.transform.position.z:F1}){(x.IsRider ? $", {x.LateralRight:F2} m beside its route's line" : "")}{(x._keepBack > 0f ? $", kept {x._keepBack:F0} m back clear of {x._keepOf}" : "")}{HolderKeep(x._guardWhat)}{(x._guardDetail != null ? " [" + x._guardDetail + "]" : "")}")));
             // the vehicles furthest beside their lanes in the last 10 s (a wide turn: over the line into the next lane)
             var wide = _cars.Where(x => x.tc != null && x.t != null).Select(x => x.tc).OrderByDescending(x => Mathf.Abs(x._maxOff)).Take(6).ToList();
             Debug.Log("TrafficDebug: furthest beside their lanes: " + string.Join("; ", wide.Select(x => $"{x.name} {x._maxOff:F2} m at ({x._maxOffAt.x:F0},{x._maxOffAt.z:F0})")));
