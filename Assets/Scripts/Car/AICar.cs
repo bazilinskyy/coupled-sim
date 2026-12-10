@@ -230,8 +230,8 @@ public class AICar : MonoBehaviour, IVehicle
             // participant's on the autopilot swung their heading 15-20 degrees from side to side about once a second)
             // (and at least a quarter of a metre past its front: from the middle of a long vehicle 2.5 m is inside its own
             // body, and an 18 m articulated bus aiming there swung from 0.9 m inside its lane to 1.4 m outside it on a bend
-            // at 26 km/h in Eindhoven, into a cyclist; a 4.5 m car's aim is as it was)
-            float near = _trafficCar != null ? Mathf.Max(2.5f, _trafficCar.VehicleLength / 2f + 0.25f) : 2.5f;
+            // at 26 km/h in Eindhoven, into a cyclist; cars and vans up to 6 m aim as they did)
+            float near = _trafficCar != null && _trafficCar.VehicleLength > 6f ? _trafficCar.VehicleLength / 2f + 0.25f : 2.5f;
             var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + near + 0.22f * vNow + 0.45f * Mathf.Max(0f, vNow - 10f));
             aim = ap.position;
             // (a cyclist of the map's traffic riding beside its route's line: its own place across the path, or overtaking; a
