@@ -217,6 +217,7 @@ public class AIPedestrian : MonoBehaviour
         pos += transform.forward * moveSpeed * Time.deltaTime;
         SnapToGround(ref pos);
         transform.position = pos;
+        IgnoreMapVehiclesNear(pos);
     }
 
     void UpdateBehaviourModels(float dt)
@@ -343,6 +344,7 @@ public class AIPedestrian : MonoBehaviour
         if (_crossing == null && OsmMap.Current != null && _velocity.LengthSquared() > 1e-4f) KeepOffCarriageway(ref pos, dt);
         SnapToGround(ref pos);
         transform.position = pos;
+        IgnoreMapVehiclesNear(pos);
 
         // face the walking direction, or the road while waiting
         var look = _velocity.Length() > 0.2f ? new Vector3(_velocity.X, 0, _velocity.Y) : desiredDir;
@@ -523,6 +525,35 @@ public class AIPedestrian : MonoBehaviour
     }
 
     /// <summary>Eight rays at 1 m above the feet, 1.5 m long: each wall hit as a piece of wall 0.8 m long across its normal.</summary>
+    /// <summary>
+    /// Its collider kept from colliding with the bodies of the map's traffic within 2 m (every 0.2 s): it is moved by
+    /// setting its position, so the physics pushed a vehicle it stepped into out of its way, as though the walker were a
+    /// moving wall. In Eindhoven a pedestrian crossing between the cars of a queue pushed a car 2 m sideways (at 1.7 m/s)
+    /// into a cyclist standing beside it, and another cyclist 1 m. Not the participants' vehicles, which still hit walkers.
+    /// </summary>
+    void IgnoreMapVehiclesNear(Vector3 at)
+    {
+        if (Time.time < _nextIgnore) return;
+        _nextIgnore = Time.time + 0.2f;
+        if (_ownCollider == null)
+        {
+            _ownCollider = GetComponentInParent<CharacterController>();
+            if (_ownCollider == null) _ownCollider = GetComponentInChildren<CharacterController>();
+            if (_ownCollider == null) { _nextIgnore = float.MaxValue; return; }
+        }
+        int n = Physics.OverlapSphereNonAlloc(at + Vector3.up, 2f, _nearColliders, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = _nearColliders[i]; var rb = c.attachedRigidbody;
+            if (rb == null || !rb.name.StartsWith("Map ") || rb.GetComponent<AIPedestrian>() != null) continue;
+            if (_ignored.Add(c)) Physics.IgnoreCollision(_ownCollider, c, true);
+        }
+    }
+    float _nextIgnore;
+    Collider _ownCollider;
+    readonly HashSet<Collider> _ignored = new HashSet<Collider>();
+    static readonly Collider[] _nearColliders = new Collider[64];
+
     // the player pedestrians' velocities, from their positions a frame or more apart (shared by all walkers)
     static readonly Dictionary<Transform, (Vector3 pos, float time, Vector3 vel)> _playerMotion = new Dictionary<Transform, (Vector3, float, Vector3)>();
     static Vector3 PlayerVelocity(Transform t)
