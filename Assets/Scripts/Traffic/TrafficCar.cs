@@ -1327,7 +1327,11 @@ public class TrafficCar : MonoBehaviour
             var o = c.tc;
             if (o == null || o == this || o._circuit != _circuit || o._tracker == null) continue;
             if (Vector3.Dot(c.fwd, myFwd) < -0.3f) continue;   // (a route that comes back along the same street: oncoming, Conflict's)
-            if (IsRider && o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 0.8f) continue;   // (riding beside it, or past it)
+            // (riding beside it, or past it: their places across the path apart, and their bodies too: a rider dropping in
+            // behind its mate, onto the line the mate had left, stopped seeing it 3 m ahead of it on the same line and rode
+            // into it, in Eindhoven)
+            if (IsRider && o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 0.8f
+                && Mathf.Abs(Vector3.Dot(Flat(c.pos - me), Vector3.Cross(Vector3.up, Flat(myFwd).normalized))) >= 0.65f) continue;
             if (!IsRider && !o.IsRider && Mathf.Abs(o.LateralRight - LateralRight) >= 1.8f) continue;   // (in the lane beside it, overtaking)
             if (Flat2(c.pos - me) > (LookAhead + 10f) * (LookAhead + 10f)) continue;
             float os = o._tracker.ProgressDistance;
@@ -1657,7 +1661,9 @@ public class TrafficCar : MonoBehaviour
         if (abreast) Model.DesiredSpeed *= Mathf.Clamp(1f + 0.3f * ahead, 0.75f, 1.25f);
         else if (_outer) Model.DesiredSpeed *= ahead < 2.5f ? 0.7f : 1f;   // (dropping behind it)
         // (the outer one on the other's line once it is behind it, out again when there is room)
-        _lateralTarget = _outer && !abreast && ahead > 2f ? mate._baseLateral : _baseLateral;
+        // (its whole bicycle behind the other's: with 2 m, about a bicycle's length, the two touched whenever one moved)
+        // (onto the line it rides on now, which may not be its own: it may be drawing up at a light, or going round someone)
+        _lateralTarget = _outer && !abreast && ahead > 2.6f ? mate.LateralRight : _baseLateral;
         LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget, dt * 0.6f);
         return true;
     }
@@ -2351,9 +2357,42 @@ public class TrafficCar : MonoBehaviour
     internal static readonly bool DebugTraffic = System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0;
     static readonly string DebugCar = System.Array.IndexOf(CommandLine.Args, "-debugCar") is var dci && dci >= 0 && dci + 1 < CommandLine.Args.Length ? CommandLine.Args[dci + 1] : null;
     static int _overlapFrames, _yieldFrames, _frames; static float _nextReport = 10f;
+    /// <summary>-debugTraffic: where each vehicle was the frame before, and how often one slid sideways (a push: its own
+    /// steering moves it only along its heading). In Eindhoven a car crawling in a queue slid 2 m sideways at 1.7 m/s
+    /// into a cyclist standing beside it, with nothing logged of what pushed it.</summary>
+    static readonly Dictionary<Transform, Vector3> _lastPos = new Dictionary<Transform, Vector3>();
+    static int _slides;
+    static void DebugSlides()
+    {
+        float dt = Time.deltaTime; if (dt <= 1e-4f) return;
+        foreach (var c in _cars)
+        {
+            if (c.t == null) continue;
+            var p = c.t.position;
+            if (_lastPos.TryGetValue(c.t, out var p0))
+            {
+                var mv = Flat(p - p0);
+                float side = Vector3.Dot(mv, Vector3.Cross(Vector3.up, Flat(c.fwd).normalized)) / dt;
+                // (faster than 1 m/s sideways, and slower than 2 m/s along: in a bend the cars slip by up to 0.7 m/s)
+                if (Mathf.Abs(side) > 1f && c.tc != null && c.tc.Speed < 2f && mv.magnitude < 3f && ++_slides <= 15)
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var o in _cars)
+                    {
+                        if (o.t == null || o.t == c.t || Flat2(o.pos - p) > 8f * 8f) continue;
+                        float ov = o.t.TryGetComponent<Rigidbody>(out var orb) ? Flat(orb.linearVelocity).magnitude : -1f;
+                        sb.Append($"; {o.name} at ({o.pos.x:F1},{o.pos.z:F1}) heading {Mathf.Atan2(o.fwd.x, o.fwd.z) * Mathf.Rad2Deg:F0}, {ov:F1} m/s, {(o.tc != null ? $"{o.tc.VehicleWidth:F1} by {o.tc.VehicleLength:F1} m" : "")}{(o.tc != null ? " [" + o.tc.LeaderDescription + "]" : "")}");
+                    }
+                    Debug.Log($"TrafficDebug: t={Time.time:F2} {c.name} slid {side:F1} m/s to its {(side > 0f ? "right" : "left")} at ({p.x:F1},{p.z:F1}) heading {Mathf.Atan2(c.fwd.x, c.fwd.z) * Mathf.Rad2Deg:F0}, speed {(c.tc != null ? c.tc.Speed : -1f):F1}; within 8 m{sb}");
+                }
+            }
+            _lastPos[c.t] = p;
+        }
+    }
     static void DebugCount()
     {
         _frames++;
+        DebugSlides();
         for (int i = 0; i < _cars.Count; i++)
         {
             var a = _cars[i].t; if (a == null) continue;
@@ -2380,7 +2419,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed} (cars going round one {BusPasses}), delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), cars pulling up at the kerb {KerbStops} (cars going round one {KerbPasses}, pulling out held back by traffic going past {PullOutWaits}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, riders drawing up beside another at a red light {RidersBunched} (of {BunchTries}; sides without room: not cycle path {BunchNoGround}, fixed {BunchFixed}, taken {BunchTaken}, oncoming {BunchOncoming}), stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, sideways slides {_slides}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed} (cars going round one {BusPasses}), delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), cars pulling up at the kerb {KerbStops} (cars going round one {KerbPasses}, pulling out held back by traffic going past {PullOutWaits}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, riders drawing up beside another at a red light {RidersBunched} (of {BunchTries}; sides without room: not cycle path {BunchNoGround}, fixed {BunchFixed}, taken {BunchTaken}, oncoming {BunchOncoming}), stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone}, walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             if (BunchLog.Count > 0) Debug.Log("TrafficDebug: riders coming up to one standing at a red light: " + string.Join("; ", BunchLog));
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
             var heights = new List<(string kind, float h)>();
