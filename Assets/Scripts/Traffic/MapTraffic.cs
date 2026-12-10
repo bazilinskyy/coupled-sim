@@ -1319,6 +1319,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (kerb.Count < 10) continue;
             KeepRideClear(kerb, lht);   // (posts, lamps, trees and walls: a cyclist rode into a street lamp)
             var bikeRoute = MakeCircuit(kerb, Routes.Count + 1000 + index++);
+            bikeRoute.centripetal = true;   // (see WaypointCircuit.centripetal; the cars' lanes keep the uniform spline, which they followed closer)
             bikeRoute.name = "Map cycle route " + index;
             bikeRoute.GetRoutePoint(0f);
             stretchOf[bikeRoute] = (route, from, to, kerb);
@@ -1354,6 +1355,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (!anyCyclePaths || cyclingCountry || apart / Mathf.Max(1, m) > 1.5f)
                 {
                     rr = MakeCircuit(line, Routes.Count + 3000 + raceIndex++);
+                    rr.centripetal = true;
                     rr.name = "Map race route " + raceIndex;
                     rr.GetRoutePoint(0f);
                     if (Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0)
@@ -1452,7 +1454,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         foreach (var rr in raceLines.Values) if (rr != null && used.Add(rr)) Destroy(rr.gameObject);
         _laneCells = null;   // (built again with the cycle routes)
         Destroy(spawn.gameObject);
-        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({pairs} pairs riding two abreast; {raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points)" : "")}");
+        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({pairs} pairs riding two abreast; {raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points), {RideBendsEased} points eased out of bends under 4 m" : "")}");
     }
 
     List<List<Vector3>> _correctedLanes;
@@ -2519,8 +2521,18 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             for (int k = Math.Max(0, i - 1); k <= Math.Min(med.Length - 1, i + 1); k++) { sum += med[k]; n++; }
             line.Add(pts[i].p + pts[i].side * (sum / n));
         }
-        return Unloop(line);
+        // (and its bends no tighter than a rider takes them, 4 m: offset to the inside of a car route's corner, the points
+        // bunch up and kinks are left that Unloop does not take out; in Eindhoven cycle route 4 turned from -53 to -104 and
+        // back to -15 degrees within 3 m at a junction, riders two abreast there touched, and the queue at its light stood
+        // on the verge)
+        var unlooped = Unloop(line);
+        int before = BendsEased;
+        EaseBends(unlooped, 4f);
+        RideBendsEased += BendsEased - before; BendsEased = before;
+        return unlooped;
     }
+    /// <summary>Riding-line points eased out of bends tighter than 4 m.</summary>
+    public static int RideBendsEased;
 
     /// <summary>
     /// A riding line without the loops it makes at a corner: read square to the route there, the points beside a turn land
