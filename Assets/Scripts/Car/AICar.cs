@@ -228,7 +228,11 @@ public class AICar : MonoBehaviour, IVehicle
             float vNow = Mathf.Max(0f, Vector3.Dot(theRigidbody.linearVelocity, transform.forward));
             // (and over 10 m/s, 0.45 s more of each m/s over: at 70-80 km/h on the A270, 7-8 m ahead, the cars and the
             // participant's on the autopilot swung their heading 15-20 degrees from side to side about once a second)
-            var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + 2.5f + 0.22f * vNow + 0.45f * Mathf.Max(0f, vNow - 10f));
+            // (and at least a quarter of a metre past its front: from the middle of a long vehicle 2.5 m is inside its own
+            // body, and an 18 m articulated bus aiming there swung from 0.9 m inside its lane to 1.4 m outside it on a bend
+            // at 26 km/h in Eindhoven, into a cyclist; cars and vans up to 6 m aim as they did)
+            float near = _trafficCar != null && _trafficCar.VehicleLength > 6f ? _trafficCar.VehicleLength / 2f + 0.25f : 2.5f;
+            var ap = _tracker.Circuit.GetRoutePoint(_tracker.ProgressDistance + near + 0.22f * vNow + 0.45f * Mathf.Max(0f, vNow - 10f));
             aim = ap.position;
             // (a cyclist of the map's traffic riding beside its route's line: its own place across the path, or overtaking; a
             // car of it in the lane beside its route's, overtaking on a motorway)
@@ -256,6 +260,15 @@ public class AICar : MonoBehaviour, IVehicle
         // starts the reckoning again from the heading it has.
         float yaw = rotationAxis.rotation.eulerAngles.y;
         if (!_headingSet || Mathf.Abs(Mathf.DeltaAngle(yaw, _heading)) > 15f) { _heading = yaw; _headingSet = true; }
+        // (standing, it does not turn: the heading it lacked is let go. Stopped in the middle of a turn, an articulated bus
+        // went on turning on the spot at up to 25 degrees a second, its front sliding sideways at up to 3 m/s about its
+        // centre of mass, in Eindhoven)
+        if (v < 0.05f && Mathf.Abs(ExternalSpeed) < 0.05f)
+        {
+            _yawRate = 0f; _heading = yaw;
+            theRigidbody.angularVelocity = Vector3.zero;
+            return;
+        }
         _heading = Mathf.Repeat(_heading + _yawRate * Mathf.Rad2Deg * Time.fixedDeltaTime, 360f);
         float lag = Mathf.DeltaAngle(yaw, _heading) * Mathf.Deg2Rad;
         theRigidbody.angularVelocity = new Vector3(0f, _yawRate + lag / 0.15f, 0f);
