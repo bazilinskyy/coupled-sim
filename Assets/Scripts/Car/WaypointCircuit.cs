@@ -13,6 +13,11 @@ namespace UnityStandardAssets.Utility
     {
         public WaypointList waypointList = new WaypointList();
         public bool smoothRoute = true;
+        /// <summary>The centripetal Catmull-Rom spline through the points instead of the uniform one: where a short segment
+        /// meets a long one, the uniform spline overshoots and kinks (in Eindhoven a cycle route through gently turning
+        /// points 4 m apart, the next one 16 m on, swung from -53 to -104 and back to -15 degrees within 3 m, and riders two
+        /// abreast there touched); the centripetal one never makes a cusp or a loop within a segment.</summary>
+        public bool centripetal;
         private int numPoints;
         private Vector3[] points;
         private float[] distances;
@@ -136,6 +141,22 @@ namespace UnityStandardAssets.Utility
 
         private Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float i)
         {
+            if (centripetal)
+            {
+                // (Barry and Goldman's form, knots spaced by the square root of the distances)
+                float d01 = Mathf.Sqrt(Vector3.Distance(p0, p1)), d12 = Mathf.Sqrt(Vector3.Distance(p1, p2)), d23 = Mathf.Sqrt(Vector3.Distance(p2, p3));
+                if (d12 < 1e-3f) return Vector3.Lerp(p1, p2, i);
+                // (a repeated end point: a straight continuation instead)
+                if (d01 < 1e-3f) { p0 = p1 - (p2 - p1); d01 = d12; }
+                if (d23 < 1e-3f) { p3 = p2 + (p2 - p1); d23 = d12; }
+                float t0 = 0f, t1 = d01, t2 = t1 + d12, t3 = t2 + d23, t = Mathf.Lerp(t1, t2, i);
+                var a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1;
+                var a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2;
+                var a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3;
+                var b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2;
+                var b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3;
+                return (t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2;
+            }
             // comments are no use here... it's the catmull-rom equation.
             // Un-magic this, lord vector!
             return 0.5f *
