@@ -2036,7 +2036,8 @@ public class TrafficCar : MonoBehaviour
         {
             var rel = Flat(_passing.position - me);
             float behind = VehicleLength / 2f + 4f + (_passing.TryGetComponent<TrafficCar>(out var pt) && !pt.IsRider ? pt.VehicleLength / 2f : 0f);
-            bool past = Vector3.Dot(rel, f) < -behind || !_passing.gameObject.activeInHierarchy || rel.magnitude > 40f;
+            // (on a call, the head of a whole queue may be 150 m on)
+            bool past = Vector3.Dot(rel, f) < -behind || !_passing.gameObject.activeInHierarchy || rel.magnitude > (_onCall ? 150f : 40f);
             if (past || _edge > 0f || OncomingWithin(start, _onCall ? 10f : 30f)) { _passing = null; _pass = 0f; }
             else return;
         }
@@ -2045,10 +2046,39 @@ public class TrafficCar : MonoBehaviour
         if (_edge > 0f || _blocker == null || LeaderGap > 25f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !(rd.IsRider || rd.Unloading || rd.AtBusStop || _onCall)) return;
         if (rd.IsRider && Speed < 2f) return;
         if (_leaderSpeed > Model.DesiredSpeed - 2f) return;
-        float along1 = Vector3.Dot(Flat(_blocker.position - me), f);
-        if (!AlongRoute(start, _blocker.position, along1, out float ra, out float racross)) return;
+        // (on a call, behind a queue: past the whole queue, the cars standing or crawling one behind the other its way,
+        // up to twelve, to its head; one car at a time it moved back in behind the next and out again)
+        var passed = rd;
+        float along1 = Vector3.Dot(Flat(rd.transform.position - me), f);
+        if (!AlongRoute(start, rd.transform.position, along1, out float ra, out float racross)) return;
         float target = racross - _kerbSide * (rd.IsRider ? 0.4f + 1.5f + hw + 0.1f : rd.VehicleWidth / 2f + 0.6f + hw);
-        if (!rd.IsRider) ra += rd.VehicleLength / 2f;
+        // (and clear of the one standing furthest out: one merging into the queue from a side road stands at an angle,
+        // and an ambulance going by 2.5 m out stood against its corner)
+        if (_onCall && !rd.IsRider)
+            for (int k = 0; k < 12; k++)
+            {
+                var nb = passed._blocker;
+                if (nb == null || !nb.TryGetComponent<TrafficCar>(out var n) || n == this || n.IsRider || n.Speed > 2f || Vector3.Dot(Flat(nb.forward).normalized, f) < 0.7f) break;
+                float a2 = Vector3.Dot(Flat(nb.position - me), f);
+                if (!AlongRoute(start, nb.position, a2, out float ra2, out float rc2)) break;
+                passed = n; ra = ra2;
+                float t2 = rc2 - _kerbSide * (n.VehicleWidth / 2f + 0.6f + hw);
+                if (t2 * _kerbSide < target * _kerbSide) target = t2;
+            }
+        if (!rd.IsRider) ra += passed.VehicleLength / 2f;
+        if (_onCall)
+        {
+            // (the corners of the first one, at an angle to the way, as far out as they reach)
+            var rf = Flat(rd.transform.forward).normalized; var rr = Vector3.Cross(Vector3.up, rf);
+            foreach (float sl in new[] { -1f, 1f })
+                foreach (float sw in new[] { -1f, 1f })
+                {
+                    var corner = rd.transform.position + rf * sl * rd.VehicleLength / 2f + rr * sw * rd.VehicleWidth / 2f;
+                    if (!AlongRoute(start, corner, Vector3.Dot(Flat(corner - me), f), out _, out float cc)) continue;
+                    float t3 = cc - _kerbSide * (0.6f + hw);
+                    if (t3 * _kerbSide < target * _kerbSide) target = t3;
+                }
+        }
         if (target * _kerbSide >= 0f) return;   // (beside the cyclist already with room: its path is clear)
         // the pass: to 5 m past the cyclist at the speed it wants over the cyclist's, its own length and 20 m more
         float rel1 = Mathf.Max(2f, Model.DesiredSpeed - _leaderSpeed);
@@ -2059,14 +2089,15 @@ public class TrafficCar : MonoBehaviour
         for (float d = 0f; d <= dist; d += 5f)
         {
             var rp = _circuit.GetRoutePoint(start + d); var dd = Flat(rp.direction).normalized;
-            if (Vector3.Angle(d0, dd) > 30f || MapTraffic.JunctionNear(rp.position, 8f) == true) return;
+            // (on a call also into a junction, which it crosses slowly)
+            if (Vector3.Angle(d0, dd) > 30f || (!_onCall && MapTraffic.JunctionNear(rp.position, 8f) == true)) return;
             var side = Vector3.Cross(Vector3.up, dd);
             if (MapTraffic.SeenGroundAt(rp.position + side * (target - _kerbSide * hw)) != MapTraffic.Ground.Road) return;
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) return;
         }
-        _passing = _blocker; _pass = target;
+        _passing = passed.transform; _pass = target;
         if (rd.IsRider) RiderPasses++; else if (_onCall) EmergencyPasses++; else if (rd.IsBus) BusPasses++; else DeliveryPasses++;
-        if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: {name} passes {_blocker.name} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h, {target:F1} m across");
+        if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: {name} passes {passed.name}{(passed != rd ? $" (a queue from {rd.name})" : "")} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h, {target:F1} m across");
     }
 
     /// <summary>VergeRoom for a car of the map's traffic (once a second), 0 for others.</summary>
