@@ -1546,6 +1546,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                     new System.Numerics.Vector3(to.x, 0f, to.z), lht);
                 if (path.Count < 2) continue;
                 var lane = path.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
+                // (up to where it turns back: the quickest way to a point 500 m on went round a street's end loop and
+                // back, a U-turn 3.3 m across that no car can drive, and the cars on it swung 1-5 m off their lane, in
+                // Eindhoven; through traffic does not go round them)
+                int back = TurnsBackAt(lane);
+                if (back >= 0) { lane.RemoveRange(back + 1, lane.Count - back - 1); LocalUTurnsCut++; }
                 float length = 0f; for (int i = 1; i < lane.Count; i++) length += Vector3.Distance(lane[i - 1], lane[i]);
                 if (length < 150f) continue;
                 result.Add(lane);
@@ -1553,8 +1558,28 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 made++;
             }
         }
-        if (result.Count > 0) Debug.Log($"MapTraffic: {result.Count} local routes for the streets near the participants that the through routes leave out");
+        if (result.Count > 0) Debug.Log($"MapTraffic: {result.Count} local routes for the streets near the participants that the through routes leave out{(LocalUTurnsCut > 0 ? $" ({LocalUTurnsCut} ended before they turned back)" : "")}");
         return result;
+    }
+    static int LocalUTurnsCut;
+
+    /// <summary>The first point of a lane after which it turns back (its heading reversed, more than 150 degrees, within
+    /// 25 m along it), or -1.</summary>
+    static int TurnsBackAt(List<Vector3> lane)
+    {
+        for (int i = 0; i + 1 < lane.Count; i++)
+        {
+            var d0 = Flat(lane[i + 1] - lane[i]);
+            if (d0.sqrMagnitude < 1e-4f) continue;
+            float along = 0f;
+            for (int j = i + 1; j + 1 < lane.Count && along < 25f; j++)
+            {
+                along += Flat(lane[j] - lane[j - 1]).magnitude;
+                var d1 = Flat(lane[j + 1] - lane[j]);
+                if (d1.sqrMagnitude > 1e-4f && Vector3.Angle(d0, d1) > 150f) return i;
+            }
+        }
+        return -1;
     }
 
     /// <summary>The participant's car drives itself along the route nearest to it (where it points).</summary>
