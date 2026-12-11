@@ -92,7 +92,9 @@ public class AIPedestrian : MonoBehaviour
     /// <summary>The enabled AI pedestrians (the map's traffic reads those at crossings from it).</summary>
     public static IReadOnlyList<AIPedestrian> Active => _active;
     float _redWait;
-    Vector3 _crossFrom, _crossTo;
+    Vector3 _crossFrom, _crossTo, _waitAt;
+    /// <summary>-debugTraffic: pedestrians who waited a step back from where they reached the kerb, clear of a car lane.</summary>
+    public static int KerbStepsBack;
     SysVector2 _velocity;
     float _speedFactor = 1f; // from PedestrianWaypoint relative to the authored speed
     float _authoredSpeed;
@@ -259,9 +261,10 @@ public class AIPedestrian : MonoBehaviour
             }
             else
             {
-                // wait at the kerb, facing the road
-                desiredDir = _crossTo - transform.position;
-                desiredSpeed = 0f;
+                // wait at the kerb, facing the road (stepping back to the place to wait first)
+                var toWait = _waitAt - transform.position; toWait.y = 0f;
+                if (toWait.sqrMagnitude > 0.15f * 0.15f) { desiredDir = toWait; desiredSpeed = Mathf.Min(desiredSpeed, 0.8f); }
+                else { desiredDir = _crossTo - transform.position; desiredSpeed = 0f; }
             }
             if (_crossingModel != null)
             {
@@ -667,6 +670,23 @@ public class AIPedestrian : MonoBehaviour
                 // cross from wherever we reached the kerb, perpendicular-ish to the far kerb point
                 _crossFrom = transform.position;
                 _crossTo = crossing.FarPoint;
+                // (and waits a step back from the road, 1.6 m or more from a car lane's line, as people wait on the
+                // pavement: where the crossing's trigger reached the lane, one stood at the kerb a hand's breadth from the
+                // cars' path, the first car stood for her and she for the traffic, and the queue behind, with the
+                // participant's car, stood 115 s, in Eindhoven)
+                _waitAt = _crossFrom;
+                var mt = MapTraffic.Current;
+                if (mt != null)
+                {
+                    var back = _crossFrom - _crossTo; back.y = 0f;
+                    if (back.sqrMagnitude > 1e-4f)
+                    {
+                        back.Normalize();
+                        for (int k = 0; k < 8 && mt.CarLaneDistance(_waitAt, 3f) < 1.6f; k++) _waitAt += back * 0.25f;
+                        if (_waitAt != _crossFrom) KerbStepsBack++;
+                        _crossFrom = _waitAt;
+                    }
+                }
                 var profile = Profile;
                 if (crossing.Zebra && crossing.Signal == null) profile.CriticalGap *= 0.85f;   // drivers give way at a zebra, not at a green light
                 _crossingModel.Profile = profile;
