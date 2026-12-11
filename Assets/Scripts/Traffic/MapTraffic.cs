@@ -2710,6 +2710,30 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         return false;
     }
 
+    /// <summary>The distance from <paramref name="p"/> to the nearest car lane's line (not a cycle route's), up to
+    /// <paramref name="within"/> m; <paramref name="within"/> when none is nearer (a pedestrian waiting at the kerb keeps
+    /// clear of the lanes, AIPedestrian).</summary>
+    public float CarLaneDistance(Vector3 p, float within)
+    {
+        CrossingLaneNear(p, Vector3.forward, 0f, null, out _);   // (builds the cells)
+        float best = within;
+        int cx = Mathf.FloorToInt(p.x / 4f), cz = Mathf.FloorToInt(p.z / 4f), reach = Mathf.CeilToInt(within / 4f);
+        for (int x = cx - reach; x <= cx + reach; x++)
+            for (int z = cz - reach; z <= cz + reach; z++)
+            {
+                if (!_laneCells.TryGetValue(((long)x << 32) ^ (uint)z, out var l)) continue;
+                foreach (var (q, qd, route, cycle) in l)
+                {
+                    if (cycle || Mathf.Abs(q.y - p.y) > 3f) continue;
+                    // (from the lane's line, not only its points 2 m apart: across it within a point's metre either way)
+                    var d = Flat(qd).normalized; var r = Flat(p - q);
+                    float along = Mathf.Clamp(Vector3.Dot(r, d), -1f, 1f);
+                    best = Mathf.Min(best, (r - d * along).magnitude);
+                }
+            }
+        return best;
+    }
+
     static float Normal(System.Random rng)
     {
         double u1 = 1.0 - rng.NextDouble(), u2 = rng.NextDouble();
