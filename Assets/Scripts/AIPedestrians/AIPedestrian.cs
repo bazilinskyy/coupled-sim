@@ -670,10 +670,10 @@ public class AIPedestrian : MonoBehaviour
                 // cross from wherever we reached the kerb, perpendicular-ish to the far kerb point
                 _crossFrom = transform.position;
                 _crossTo = crossing.FarPoint;
-                // (and waits a step back from the road, 1.6 m or more from a car lane's line, as people wait on the
-                // pavement: where the crossing's trigger reached the lane, one stood at the kerb a hand's breadth from the
-                // cars' path, the first car stood for her and she for the traffic, and the queue behind, with the
-                // participant's car, stood 115 s, in Eindhoven)
+                // (and waits a step back from the road, 2 m or more from a car lane's line, as people wait on the
+                // pavement: a lorry 3 m wide with its mirrors keeps 0.3 m from a pedestrian, so passes one 1.85 m from its
+                // line; in Eindhoven one waited at the kerb 1.73 m from a lane's line, off the carriageway, the lorry stood
+                // for her and she for the traffic, and the queue behind, with the participant's car, stood 115 s)
                 _waitAt = _crossFrom;
                 var mt = MapTraffic.Current;
                 if (mt != null)
@@ -682,7 +682,7 @@ public class AIPedestrian : MonoBehaviour
                     if (back.sqrMagnitude > 1e-4f)
                     {
                         back.Normalize();
-                        for (int k = 0; k < 8 && mt.CarLaneDistance(_waitAt, 3f) < 1.6f; k++) _waitAt += back * 0.25f;
+                        for (int k = 0; k < 8 && mt.CarLaneDistance(_waitAt, 3f) < 2f; k++) _waitAt += back * 0.25f;
                         if (_waitAt != _crossFrom) KerbStepsBack++;
                         _crossFrom = _waitAt;
                     }
