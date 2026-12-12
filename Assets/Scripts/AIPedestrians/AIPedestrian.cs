@@ -519,7 +519,14 @@ public class AIPedestrian : MonoBehaviour
 
     bool IsWall(Collider c)
     {
-        if (c == null || c.isTrigger || c.attachedRigidbody != null || c.transform.IsChildOf(transform)) return false;
+        if (c == null || c.isTrigger || c.transform.IsChildOf(transform)) return false;
+        // (a participant's vehicle standing or creeping, under 3 m/s, is one too: the walker goes round it, not into it;
+        // moved by setting its position, a walker crossing in front of the participant's car standing for her pushed its
+        // nose aside, 1 m in half a second, and another stepped into its side as it crept past at 1.2 m/s, in Eindhoven;
+        // faster, meeting it is a collision; the map's vehicles do not collide with walkers, IgnoreMapVehiclesNear)
+        var rb = c.attachedRigidbody;
+        if (rb != null) return !rb.isKinematic && rb.mass > 50f && !rb.name.StartsWith("Map ") && rb.linearVelocity.sqrMagnitude < 3f * 3f
+            && rb.GetComponentInParent<AIPedestrian>() == null;
         var nm = c.name;
         if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Kerbs")
             || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Green") || nm.StartsWith("Zebra") || nm.StartsWith("Water") || nm.StartsWith("Crossing")) return false;
