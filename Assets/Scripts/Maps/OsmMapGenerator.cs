@@ -2645,12 +2645,15 @@ public partial class OsmMapGenerator
             var rng = new System.Random(_map.Name.GetHashCode());
             // a trunk that the road's width (estimated from OpenStreetMap) puts in the carriageway stands just beside it,
             // on the verge or pavement, as street trees do
-            int treesMoved = 0;
+            int treesMoved = 0, treesOffCyclePaths = 0;
             V2 OffCarriageway(V2 q)
             {
-                if (!InCarriageway(q, 0.4f, 0.9f, out var edge)) return q;
-                treesMoved++;
-                return edge;
+                if (InCarriageway(q, 0.4f, 0.9f, out var edge)) { treesMoved++; q = edge; }
+                // and off a cycle path, beside it, as the lamps and signs are (the register a little off: a conifer stood
+                // 0.3 m beside a cycle route's line in Eindhoven, and every rider of it stopped short of it)
+                var off = OffCyclePaths(q, roadWays);
+                if (V2.DistanceSquared(off, q) > 1e-4f) treesOffCyclePaths++;
+                return off;
             }
             // the city's tree register, where there is one: every street and park tree it manages, at its height
             var realTrees = MapExtras.Load(DataName, "trees", _proj, out var treeCredit);
@@ -2711,6 +2714,7 @@ public partial class OsmMapGenerator
                 TreeTransforms.Add(tree.transform);
             }
             if (treesMoved > 0) Debug.Log($"OsmMap: {treesMoved} trees moved out of the carriageway to its edge");
+            if (treesOffCyclePaths > 0) Debug.Log($"OsmMap: {treesOffCyclePaths} trees moved off cycle paths to their side");
         }
         PostsOutOfCarriageway(root);
         ObjectsOutOfWater(root, waterIndex);
