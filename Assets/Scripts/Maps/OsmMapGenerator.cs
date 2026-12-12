@@ -2488,6 +2488,17 @@ public partial class OsmMapGenerator
             if (poly.Count < 4 || !poly.Any(Inside)) continue;
             if (realCells != null && poly.Any(RealHere)) continue;
             poly.RemoveAt(poly.Count - 1);
+            if (Terrain != null)
+            {
+                var segs = new List<(Vector2 a, Vector2 b)>(); float low = float.MaxValue;
+                for (int i = 0; i < poly.Count; i++)
+                {
+                    var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                    segs.Add((new Vector2(a.X, a.Y), new Vector2(b.X, b.Y)));
+                    low = Math.Min(low, Terrain.At(a.X, a.Y));
+                }
+                BuildingLifts.Add(segs, low);
+            }
             float height = BuildingHeight(w);
             float minHeight = ParseMetres(w.Tag("min_height"), 0f);
             if (Geometry2D.SignedArea(poly) < 0) poly.Reverse();
@@ -4112,6 +4123,8 @@ public partial class OsmMapGenerator
 
     /// <summary>The map's terrain (null: flat). Ground and ways get finer vertices so the lift follows it.</summary>
     public TerrainHeight Terrain { get; private set; }
+    /// <summary>Each building's one lift onto the terrain (TerrainHeight.Apply lifts building meshes by it).</summary>
+    public readonly BuildingLifts BuildingLifts = new BuildingLifts();
     // (8000: a register with the canopy map's crowns added (Tools/canopy.py) has some 27,000 trees in Eindhoven's corridors;
     // the nearest the centre first, so the TU/e campus, 1.1 km out, has its trees)
     const int MaxRealTrees = 8000;
@@ -4774,6 +4787,7 @@ public partial class OsmMapGenerator
             bool inside = false;
             foreach (var v in b.V) if (Inside(new V2(v.x, v.z))) { inside = true; break; }
             if (!inside) continue;
+            if (Terrain != null) NoteBuildingLift(b.V, b.Walls);
             // older buildings are mostly brick; newer ones get the whole palette
             int pi = (int)((uint)(bi * 2654435761u) % (uint)palette.Length);
             float top = 0f; float mx = 0f, mz = 0f; int nb = 0;
@@ -5097,6 +5111,23 @@ public partial class OsmMapGenerator
     }
 
     // like AddTriangles for walls, with the ground floor texture's UVs (3 m per bay, one storey tall)
+    /// <summary>A real building's lift (BuildingLifts): the lowest ground under its walls' feet (those under 0.5 m; all its
+    /// walls' corners for one without any on the ground).</summary>
+    void NoteBuildingLift(Vector3[] v, int[] walls)
+    {
+        var segs = new List<(Vector2 a, Vector2 b)>(); float low = float.MaxValue;
+        for (int pass = 0; pass < 2 && segs.Count == 0; pass++)
+            for (int i = 0; i + 2 < walls.Length; i += 3)
+                for (int k = 0; k < 3; k++)
+                {
+                    var p = v[walls[i + k]]; var q = v[walls[i + (k + 1) % 3]];
+                    if (pass == 0 && (p.y > 0.5f || q.y > 0.5f)) continue;
+                    segs.Add((new Vector2(p.x, p.z), new Vector2(q.x, q.z)));
+                    low = Math.Min(low, Math.Min(Terrain.At(p.x, p.z), Terrain.At(q.x, q.z)));
+                }
+        BuildingLifts.Add(segs, low);
+    }
+
     static void AddTrianglesGround(MeshBuilder mb, Vector3[] v, int[] tris, float storey)
     {
         for (int i = 0; i + 2 < tris.Length; i += 3)
