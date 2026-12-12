@@ -2591,10 +2591,15 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var d = line[Math.Min(i + 1, line.Count - 1)] - line[Math.Max(i - 1, 0)]; d.y = 0f;
             side.Add(d.sqrMagnitude > 1e-6f ? Vector3.Cross(Vector3.up, d.normalized) * (lht ? -1f : 1f) : Vector3.zero);
         }
+        // (where the line runs on paving or grass already, a path the ground map does not know: only what stands there
+        // counts; else no move cleared the ground, and riders on three lines in Eindhoven stood at a conifer 0.3 m from
+        // theirs, across the grass)
+        bool onBare = false;
+        bool Bare(Vector3 p) { var g = SeenGround(p); return g == Ground.Pavement || g == Ground.Green; }
         bool Blocked(Vector3 p)
         {
             var g = SeenGround(p);
-            if (g == Ground.Pavement || g == Ground.Green) return true;
+            if (!onBare && (g == Ground.Pavement || g == Ground.Green)) return true;
             if (FixedNear(p, Clearance, PostClearance)) return true;
             int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, WallClearance, _near, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
@@ -2612,6 +2617,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // (this point, and halfway to the next one)
             var a = line[i]; var b = line[Math.Min(i + 1, line.Count - 1)];
             int steps = Math.Max(1, Mathf.CeilToInt(Vector3.Distance(a, b) / 0.5f));
+            // (the point and those either side of it, 4 m away: a line cutting a pavement's corner is still moved off it)
+            onBare = Bare(line[Math.Max(i - 1, 0)]) && Bare(a) && Bare(line[Math.Min(i + 1, line.Count - 1)]);
             bool blocked = false;
             for (int k = 0; k < steps && !blocked; k++) blocked = Blocked(Vector3.Lerp(a, b, k / (float)steps));
             if (!blocked) continue;
