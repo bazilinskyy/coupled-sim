@@ -2595,7 +2595,7 @@ public partial class OsmMapGenerator
         var realLamps = MapExtras.Load(DataName, "lamps", _proj, out var lampCredit);
         // a pole that the road's width (estimated from OpenStreetMap) puts in the carriageway stands at its edge, as
         // trees do (traffic cars held by poles stopped and the cars behind them ran into them)
-        int lampsMoved = 0, lampsOffCyclePaths = 0;
+        int lampsMoved = 0, lampsOffCyclePaths = 0; LampPartsLeftOpen = 0;
         V2 PoleOffCarriageway(V2 q)
         {
             if (InCarriageway(q, 0.3f, 0.6f, out var edge)) { lampsMoved++; q = edge; }
@@ -2620,6 +2620,7 @@ public partial class OsmMapGenerator
                 go.name = "StreetLamp (register)";
                 CullWhenSmall(go, 0.008f);
                 go.transform.localScale *= Mathf.Clamp(r.Float("height", lampHeight) / lampHeight, 0.4f, 2.2f);
+                PoleOnlySolid(go);
                 n++;
             }
             RealDataCredits.Add($"{n} street lights: {lampCredit}");
@@ -2633,7 +2634,9 @@ public partial class OsmMapGenerator
                 var go = UnityEngine.Object.Instantiate(_assets.StreetLamp, p, Quaternion.Euler(0, yaw, 0), props);
                 go.name = "StreetLamp";
                 CullWhenSmall(go, 0.008f);
+                PoleOnlySolid(go);
             }
+        if (LampPartsLeftOpen > 0) Debug.Log($"OsmMap: {LampPartsLeftOpen} lamp arms and heads left without a collider (the poles keep theirs)");
         if (lampsMoved > 0) Debug.Log($"OsmMap: {lampsMoved} street lamps moved out of the carriageway to its edge");
         if (lampsOffCyclePaths > 0) Debug.Log($"OsmMap: {lampsOffCyclePaths} street lamps moved off cycle paths to their side");
         Debug.Log($"OsmMap: {lamps.Count} street lamps along the streets (every 25 m), {lamps.Count(l => new Vector2(l.p.x, l.p.z).magnitude < 150f)} within 150 m of the centre, {realLamps?.Count ?? -1} from a register");
@@ -3929,6 +3932,26 @@ public partial class OsmMapGenerator
         float d = Mathf.Sqrt(dx * dx + dz * dz);
         return 1f - Mathf.SmoothStep(0f, 1f, d / 1500f);
     }
+
+    /// <summary>The lamp's parts that start above 1 m (its arm and head) left without a collider; only its pole stands in the
+    /// way. A register lamp is scaled to its real height, so a 4 m one held its head about 1 m over the carriageway at a
+    /// lorry's height: in Eindhoven every vehicle of a route of vans and lorries was held by a row of them in an underpass,
+    /// was freed through each and drove up to 1.3 m off its lane round them.</summary>
+    static void PoleOnlySolid(GameObject go)
+    {
+        float baseY = go.transform.position.y;
+        foreach (var b in go.GetComponentsInChildren<BoxCollider>())
+        {
+            float low = float.MaxValue;
+            for (int k = 0; k < 8; k++)
+            {
+                var corner = b.center + Vector3.Scale(b.size / 2f, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                low = Mathf.Min(low, b.transform.TransformPoint(corner).y);
+            }
+            if (low > baseY + 1f) { b.enabled = false; LampPartsLeftOpen++; }
+        }
+    }
+    public static int LampPartsLeftOpen;
 
     static void CullWhenSmall(GameObject go, float screenFraction)
     {
