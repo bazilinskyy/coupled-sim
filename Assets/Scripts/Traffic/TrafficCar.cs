@@ -959,26 +959,35 @@ public class TrafficCar : MonoBehaviour
     public static int RiderDodges;
 
     /// <summary>
-    /// A rider held for 1.5 s by something fixed beside its line (a tree, a post) moves across its path away from it, as far
-    /// as it takes to pass it 0.9 m from its middle (at most 1.2 m), where nothing else fixed stands, until it is 1 m past it
-    /// (or 15 s). A rider waited for good 0.1 m short of a conifer a metre and a half beside its line in Eindhoven, the
-    /// riders behind it for a minute, and the cars behind them.
+    /// A rider held for 1.5 s by something fixed beside its line (a tree, a post: no more than 3 m across, ahead of it within
+    /// 6 m) moves across its path away from it, as far as it takes to pass it with its margin and 10 cm (at most 1.5 m),
+    /// where nothing else fixed stands, until it is 1 m past it (or 15 s). A rider waited for good 0.1 m short of a conifer
+    /// a metre and a half beside its line in Eindhoven, the riders behind it for a minute, and the cars behind them.
     /// </summary>
     void DodgeFixed()
     {
-        if (_circuit == null || _tracker == null) return;
-        float s0 = _tracker.ProgressDistance;
-        var rp = _circuit.GetRoutePoint(s0); var d = Flat(rp.direction);
+        if (_circuit == null || _tracker == null || _fixedCol == null) return;
+        var b = _fixedCol.bounds;
+        if (b.extents.x > 1.5f || b.extents.z > 1.5f) return;   // (a wall, a building: not something to go round)
+        var fwd = Flat(transform.forward).normalized;
+        float along = Vector3.Dot(Flat(b.center - transform.position), fwd);
+        if (along <= 0f || along > 6f) return;
+        // (across the path where it stands, not where the rider is: the path bends)
+        float s0 = _tracker.ProgressDistance, sIt = s0 + along;
+        var rp = _circuit.GetRoutePoint(sIt); var d = Flat(rp.direction);
         if (d.sqrMagnitude < 1e-6f) return;
         var right = Vector3.Cross(Vector3.up, d.normalized);
-        float latMe = Vector3.Dot(Flat(transform.position - rp.position), right), latIt = Vector3.Dot(Flat(_fixedAt - rp.position), right);
-        float need = 0.9f - Mathf.Abs(latIt - latMe);
+        var rp0 = _circuit.GetRoutePoint(s0); var d0 = Flat(rp0.direction);
+        float latMe = d0.sqrMagnitude < 1e-6f ? LateralRight : Vector3.Dot(Flat(transform.position - rp0.position), Vector3.Cross(Vector3.up, d0.normalized));
+        float latIt = Vector3.Dot(Flat(b.center - rp.position), right);
+        float halfIt = Mathf.Abs(b.extents.x * right.x) + Mathf.Abs(b.extents.z * right.z);
+        float need = halfIt + 0.35f + FixedSide + 0.1f - Mathf.Abs(latIt - latMe);   // (the last check's half width for a rider)
         if (need <= 0.02f) return;
-        float dodge = Mathf.Min(1.2f, need + 0.1f) * (latIt > latMe ? -1f : 1f);
+        float dodge = Mathf.Min(1.5f, need) * (latIt > latMe ? -1f : 1f);
         for (float a = 1f; a <= 6f; a += 1f)
             if (MapTraffic.FixedNear(RidePoint(s0 + a, latMe + dodge), 0.45f, 0.45f)) return;
-        _dodge = dodge + (latMe - LateralRight); _dodgeOf = _fixedAt; _dodgeUntil = Time.time + 15f; RiderDodges++;
-        if (DebugTraffic && RiderDodges <= 20) Debug.Log($"TrafficDebug: {name} moves {_dodge:F2} m across its path round {_guardWhat} at ({_fixedAt.x:F1},{_fixedAt.z:F1}), from ({transform.position.x:F1},{transform.position.z:F1})");
+        _dodge = dodge + (latMe - LateralRight); _dodgeOf = b.center; _dodgeUntil = Time.time + 15f; RiderDodges++;
+        if (DebugTraffic && RiderDodges <= 20) Debug.Log($"TrafficDebug: {name} moves {_dodge:F2} m across its path round {_guardWhat} at ({b.center.x:F1},{b.center.z:F1}), {along:F1} m ahead, from ({transform.position.x:F1},{transform.position.z:F1})");
     }
 
     /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed), 0 once it is past it.</summary>
@@ -1126,15 +1135,19 @@ public class TrafficCar : MonoBehaviour
             // (every 0.5 m over the first 3 m, then every metre; a hit found to 1/8 m between the last clear sample and it)
             bool HitAt(float sd, out string fw)
             {
-                var pos = _circuit.GetRoutePoint(start + sd).position + RideOffset(start + sd) + offset * Mathf.Clamp01(1f - sd / 6f);
-                var back = _circuit.GetRoutePoint(start + Mathf.Max(0f, sd - 0.5f)).position + RideOffset(start + Mathf.Max(0f, sd - 0.5f)) + offset * Mathf.Clamp01(1f - Mathf.Max(0f, sd - 0.5f) / 6f);
+                // (a rider moving across round something fixed, DodgeFixed: its path takes it over within 2.5 m, as it steers;
+                // seen where it stands for 6 m, it stood as long against the tree as before)
+                float fade = _dodgeOf != null ? 2.5f : 6f;
+                var pos = _circuit.GetRoutePoint(start + sd).position + RideOffset(start + sd) + offset * Mathf.Clamp01(1f - sd / fade);
+                var back = _circuit.GetRoutePoint(start + Mathf.Max(0f, sd - 0.5f)).position + RideOffset(start + Mathf.Max(0f, sd - 0.5f)) + offset * Mathf.Clamp01(1f - Mathf.Max(0f, sd - 0.5f) / fade);
                 var dir = Flat(pos - back);
                 var f = dir.sqrMagnitude > 1e-6f ? dir.normalized : fwd0;
-                // (along the path, and over the first 2 m also straight on: a car slow in a tight turn cuts inside its path)
+                // (along the path, and over the first 2 m also straight on: a car slow in a tight turn cuts inside its path; not
+                // a rider moving across round something fixed, which steers off straight on)
                 if (FixedAt(pos + f * 0.15f, f, hl + 0.15f, hw + fs, out fw, out _, nowCollider)) return true;
                 var fm = (fwd0 + f).normalized;
-                if (sd <= 3f && fm.sqrMagnitude > 0.5f && FixedAt(pos + fm * 0.15f, fm, hl + 0.15f, hw + fs, out fw, out _, nowCollider)) return true;
-                if (sd <= 2f && FixedAt(me + fwd0 * (sd + 0.15f), fwd0, hl + 0.15f, hw + fs, out fw, out _, nowCollider)) return true;
+                if (_dodgeOf == null && sd <= 3f && fm.sqrMagnitude > 0.5f && FixedAt(pos + fm * 0.15f, fm, hl + 0.15f, hw + fs, out fw, out _, nowCollider)) return true;
+                if (_dodgeOf == null && sd <= 2f && FixedAt(me + fwd0 * (sd + 0.15f), fwd0, hl + 0.15f, hw + fs, out fw, out _, nowCollider)) return true;
                 // (the one within its margin now: only touching it, 2 cm, counts)
                 if (nowCollider != null && Overlaps(pos + f * 0.15f, f, hl + 0.15f, hw + 0.02f, nowCollider)) { fw = nowName; return true; }
                 return false;
@@ -1214,7 +1227,7 @@ public class TrafficCar : MonoBehaviour
         return side;
     }
     /// <summary>Where the last thing FixedAt found stands (-debugTraffic's guard lines).</summary>
-    Vector3 _fixedAt;
+    Vector3 _fixedAt; Collider _fixedCol;
     bool FixedAt(Vector3 p, Vector3 f, float hl, float hw, out string what, out Collider which, Collider ignore = null)
     {
         what = null; which = null;
@@ -1231,7 +1244,7 @@ public class TrafficCar : MonoBehaviour
             if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;
             if (c.GetComponentInParent<PlayerAvatar>() != null || c.GetComponentInParent<AnimalAgent>() != null) continue;
-            what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm; which = c; _fixedAt = c.bounds.center;
+            what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm; which = c; _fixedAt = c.bounds.center; _fixedCol = c;
             return true;
         }
         return false;
