@@ -114,6 +114,10 @@ public class OsmMap : MonoBehaviour
         if (Generator != null && Generator.SkylineReach > 0f)
             foreach (var cam in Camera.allCameras)
                 if (cam.farClipPlane < Generator.SkylineReach && cam.farClipPlane > 100f) cam.farClipPlane = Generator.SkylineReach;
+        // and to the land on the horizon (Boulder's mountains)
+        if (Generator != null && Generator.HorizonReach > 0f)
+            foreach (var cam in Camera.allCameras)
+                if (cam.farClipPlane < Generator.HorizonReach && cam.farClipPlane > 100f) cam.farClipPlane = Generator.HorizonReach;
         // and, from high up, over the far ground towards the horizon: far enough that what is left under the horizon is
         // under a quarter of a degree (a drone 30 m up sees 7.5 km; at eye level nothing changes)
         if (Generator != null && Generator.FarGroundReach > 0f)

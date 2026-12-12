@@ -259,6 +259,7 @@ public sealed class TerrainHeight
         void Collect(Transform t)
         {
             if (gen.EmittedMeshes.Contains(t.gameObject)) return;
+            if (t.name == "Horizon land") return;   // (at its own heights: OsmMapGenerator.EmitHorizon)
             if (t != root && t.GetComponents<Component>().Length > 1)
             {
                 // how high above the surface under it the flat map placed it (on the pavement, the road, the ground)
