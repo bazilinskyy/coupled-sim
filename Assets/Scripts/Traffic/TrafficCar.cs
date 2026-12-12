@@ -294,13 +294,17 @@ public class TrafficCar : MonoBehaviour
     /// (<paramref name="lowest"/>: the lowest rank of those between them that give way, t included; not of those standing
     /// for a body in their path: a car giving way to the participant's car, which stood for that car's body in its way,
     /// never went on, the participant's rank being lower, and both stood for good).</summary>
+    Transform _guardWhomLast; float _guardWhomAt = -10f;
     static bool WaitsFor(TrafficCar t, Transform target, out int lowest)
     {
         lowest = int.MaxValue;
         for (int i = 0; i < 8 && t != null; i++)
         {
             if (t._conflictWith != null && t._blocker == t._conflictWith) lowest = Mathf.Min(lowest, t._rank);
-            var b = t._blocker;
+            // (or, with no vehicle ahead by the rules, the one the last check held it for within the last second: it
+            // stands, so the check is not run every step; in Eindhoven a car with a free road stood 0 m short of one that
+            // had nosed into its path and gave way to it, the two for good)
+            var b = t._blocker != null ? t._blocker : Time.time - t._guardWhomAt < 1f ? t._guardWhomLast : null;
             if (b == null) return false;
             if (b == target) return true;
             if (!b.TryGetComponent(out t)) return false;
@@ -545,7 +549,7 @@ public class TrafficCar : MonoBehaviour
                     // (held by a vehicle: that one is what it waits for, so a ring of vehicles waiting for each other, one of
                     // them giving way to this one, is seen and broken: the one giving way goes on; a car that had right of
                     // way at a junction stood for good against one waiting for it)
-                    if (guardWhom != null) _blocker = guardWhom;
+                    if (guardWhom != null) { _blocker = guardWhom; _guardWhomLast = guardWhom; _guardWhomAt = Time.time; }
                     _guardHeldByFixed = guardWhom == null && guardWhat != null && !guardWhat.StartsWith("a pedestrian");
                     if (_guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 3f) _squeezeUntil = Time.time + 4f;
                     if (IsRider && guardWhom != null && _guardSince >= 0f && Time.time - _guardSince > 4f && guardWhom.TryGetComponent<TrafficCar>(out var gv) && gv.Speed < 0.1f)
