@@ -291,7 +291,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // SUMO gets a few seconds to connect; its traffic takes precedence unless asked otherwise
         var sumo = FindAnyObjectByType<SumoBridge>();
         float t0 = Time.time;
-        while (sumo != null && sumo.isActiveAndEnabled && Time.time - t0 < 4f && !(sumo.Status ?? "").StartsWith("connected")) yield return null;
+        // (not once it has failed: without SUMO installed the map's traffic came 4 s late, in sight of the participants)
+        bool SumoFailed(string s) => s.StartsWith("could not") || s.StartsWith("configuration not found") || s.StartsWith("error");
+        while (sumo != null && sumo.isActiveAndEnabled && Time.time - t0 < 4f && !(sumo.Status ?? "").StartsWith("connected") && !SumoFailed(sumo.Status ?? "")) yield return null;
         bool sumoRuns = sumo != null && sumo.isActiveAndEnabled && (sumo.Status ?? "").StartsWith("connected");
         _signPosts = null; RideMoves = 0; Loops = 0; LoopPoints = 0;   // (this map's)
         ApplyDensities();
@@ -703,7 +705,6 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             car.gameObject.AddComponent<MapRouteRecycler>();
             Cars.Add(traffic);
             count++;
-            if (count % 10 == 0) yield return null;
         }
         Destroy(spawn.gameObject);
         if (keptOff > 0 || busesPlaced > 0) Debug.Log($"MapTraffic: {keptOff} trucks or buses swapped for vehicles that turn tighter (their routes bend tighter than they can), {moved} of them placed on other routes instead{(owed.Count > 0 ? $", {owed.Count} on none" : "")}; {busesPlaced} buses in all");
@@ -998,7 +999,6 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             float along = 0f;
             for (int j = 1; j <= k; j++) along += Vector3.Distance(loop[j - 1], loop[j]);
             if (Place(Circuit(loop, loop, "Map crossing walk"), along, at)) { crossers++; if (zebra) atZebras++; if (midLoops.Contains(loop)) atMid++; }
-            if (count % 10 == 0) yield return null;
         }
         foreach (var (line, i) in places)
         {
@@ -1051,7 +1051,6 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                     else lead.Side = 0f;
                 }
             }
-            if (count % 10 == 0) yield return null;
         }
         // the places a walker may walk on to (WalkOn): every 10 m of every stretch, its circuit made when first used
         foreach (var st in stretches)
@@ -1446,7 +1445,6 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                     count++; pairs++;
                 }
             }
-            if (count % 10 == 0) yield return null;
         }
         // (the cycle routes without a cyclist)
         int withCyclists = used.Count;
