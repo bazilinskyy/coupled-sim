@@ -551,6 +551,13 @@ public class TrafficCar : MonoBehaviour
                     // way at a junction stood for good against one waiting for it)
                     if (guardWhom != null) { _blocker = guardWhom; _guardWhomLast = guardWhom; _guardWhomAt = Time.time; }
                     _guardHeldByFixed = guardWhom == null && guardWhat != null && !guardWhat.StartsWith("a pedestrian");
+                    if (_guardHeldByFixed)
+                    {
+                        // (the last check is not run while it stands: held since it was last held within a second)
+                        if (_fixedHoldSince < 0f || Time.time - _fixedHoldAt > 1f) _fixedHoldSince = Time.time;
+                        _fixedHoldAt = Time.time;
+                        if (IsRider && Time.time - _fixedHoldSince > 1.5f && _dodgeOf == null) DodgeFixed();
+                    }
                     if (_guardHeldByFixed && _guardSince >= 0f && Time.time - _guardSince > 3f) _squeezeUntil = Time.time + 4f;
                     if (IsRider && guardWhom != null && _guardSince >= 0f && Time.time - _guardSince > 4f && guardWhom.TryGetComponent<TrafficCar>(out var gv) && gv.Speed < 0.1f)
                     { if (!SqueezingPast) RiderSqueezes++; _squeezePastUntil = Time.time + 4f; }
@@ -945,6 +952,43 @@ public class TrafficCar : MonoBehaviour
     /// <summary>Room (m) the last check keeps beside a vehicle's sides from what stands fixed (a parked car, a tree, a
     /// wall): drivers squeeze past a parked car slowly, not with their mirror on it.</summary>
     const float FixedSide = 0.15f;
+
+    float _fixedHoldSince = -1f, _fixedHoldAt = -10f;
+    float _dodge, _dodgeUntil; Vector3? _dodgeOf;
+    /// <summary>-debugTraffic: riders that moved across their path round something fixed that held them.</summary>
+    public static int RiderDodges;
+
+    /// <summary>
+    /// A rider held for 1.5 s by something fixed beside its line (a tree, a post) moves across its path away from it, as far
+    /// as it takes to pass it 0.9 m from its middle (at most 1.2 m), where nothing else fixed stands, until it is 1 m past it
+    /// (or 15 s). A rider waited for good 0.1 m short of a conifer a metre and a half beside its line in Eindhoven, the
+    /// riders behind it for a minute, and the cars behind them.
+    /// </summary>
+    void DodgeFixed()
+    {
+        if (_circuit == null || _tracker == null) return;
+        float s0 = _tracker.ProgressDistance;
+        var rp = _circuit.GetRoutePoint(s0); var d = Flat(rp.direction);
+        if (d.sqrMagnitude < 1e-6f) return;
+        var right = Vector3.Cross(Vector3.up, d.normalized);
+        float latMe = Vector3.Dot(Flat(transform.position - rp.position), right), latIt = Vector3.Dot(Flat(_fixedAt - rp.position), right);
+        float need = 0.9f - Mathf.Abs(latIt - latMe);
+        if (need <= 0.02f) return;
+        float dodge = Mathf.Min(1.2f, need + 0.1f) * (latIt > latMe ? -1f : 1f);
+        for (float a = 1f; a <= 6f; a += 1f)
+            if (MapTraffic.FixedNear(RidePoint(s0 + a, latMe + dodge), 0.45f, 0.45f)) return;
+        _dodge = dodge + (latMe - LateralRight); _dodgeOf = _fixedAt; _dodgeUntil = Time.time + 15f; RiderDodges++;
+        if (DebugTraffic && RiderDodges <= 20) Debug.Log($"TrafficDebug: {name} moves {_dodge:F2} m across its path round {_guardWhat} at ({_fixedAt.x:F1},{_fixedAt.z:F1}), from ({transform.position.x:F1},{transform.position.z:F1})");
+    }
+
+    /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed), 0 once it is past it.</summary>
+    float Dodge()
+    {
+        if (_dodgeOf == null) return 0f;
+        if (Time.time > _dodgeUntil || Vector3.Dot(Flat(_dodgeOf.Value - transform.position), Flat(transform.forward).normalized) < -1f)
+        { _dodgeOf = null; _dodge = 0f; return 0f; }
+        return _dodge;
+    }
     /// <summary>Physics steps in which the last check slowed a vehicle (-debugTraffic reports them).</summary>
     public static int GuardFrames;
     static readonly HashSet<string> _guardLogged = new HashSet<string>();
@@ -1690,7 +1734,7 @@ public class TrafficCar : MonoBehaviour
         // (its whole bicycle behind the other's: with 2 m, about a bicycle's length, the two touched whenever one moved)
         // (onto the line it rides on now, which may not be its own: it may be drawing up at a light, or going round someone)
         _lateralTarget = _outer && !abreast && ahead > 2.6f ? mate.LateralRight : _baseLateral;
-        LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget, dt * 0.6f);
+        LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget + Dodge(), dt * 0.6f);
         return true;
     }
 
@@ -1764,7 +1808,7 @@ public class TrafficCar : MonoBehaviour
             }
             else BunchAtRed(start, me, fwd);
         }
-        LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget, dt * 0.6f);
+        LateralRight = Mathf.MoveTowards(LateralRight, _lateralTarget + Dodge(), dt * 0.6f);
     }
 
     /// <summary>Standing in a riders' queue at a red light (at the line, or behind one who is).</summary>
@@ -2447,7 +2491,7 @@ public class TrafficCar : MonoBehaviour
         if (Time.time >= _nextReport)
         {
             _nextReport += 10f;
-            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, sideways slides {_slides}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, riders squeezing past a standing vehicle {RiderSqueezes}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed} (cars going round one {BusPasses}), delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), cars pulling up at the kerb {KerbStops} (cars going round one {KerbPasses}, pulling out held back by traffic going past {PullOutWaits}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, riders drawing up beside another at a red light {RidersBunched} (of {BunchTries}; sides without room: not cycle path {BunchNoGround}, fixed {BunchFixed}, taken {BunchTaken}, oncoming {BunchOncoming}), stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone} ({AIPedestrian.KerbStepsBack} waited a step back from a car lane), walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
+            Debug.Log($"TrafficDebug: t={Time.time:F0} s, {_frames} frames, car-overlap frames {_overlapFrames}, sideways slides {_slides}, yielding car-frames {_yieldFrames}, freed from obstacles {Freed}, stops kept clear of crossing lanes {KeptClear}, rings of waiting vehicles broken {RingsBroken}, steps slowed by the last check {GuardFrames}, deadlocks broken by backing up {Reversals}, riders squeezing past a standing vehicle {RiderSqueezes}, riders moving across round something fixed {RiderDodges}, overtakes by cyclists {Overtakes} ({OvertakesForgone} checks without room), lane changes to overtake {LaneChanges} ({TownLaneChanges} in town; back {LaneReturns}, {LaneReturnsForced} of them before the lane ended), merges giving way {MergeYields}, stops giving way by the junction's rules {PriorityYields} (looks for a gap after waiting over 20 s {ImpatientLooks}) ({RiderPriorityYields} of riders outside built-up areas), buses waited at stops {BusStopsServed} (cars going round one {BusPasses}), delivery stops of vans {DeliveryStops} (cars going round one {DeliveryPasses}), cars pulling up at the kerb {KerbStops} (cars going round one {KerbPasses}, pulling out held back by traffic going past {PullOutWaits}), emergency calls {MapTraffic.CallsSent} (vehicles giving way {EmergencyGiveWays}, passes {EmergencyPasses}, crossings on red {EmergencyRedCrossings}), stops of turning cars giving way to riders {RiderYields}, moves off from standing after the driver's reaction {MoveOffs} ({SlowMoveOffs} slow), cars going on past a rider waiting for them {RidersPassedWaiting}, riders two abreast dropping into single file {SingleFile}, riders crossing on red {RedRuns}, riders drawing up beside another at a red light {RidersBunched} (of {BunchTries}; sides without room: not cycle path {BunchNoGround}, fixed {BunchFixed}, taken {BunchTaken}, oncoming {BunchOncoming}), stops giving way at zebras {ZebraYields} ({ZebraWaits} pedestrian-refreshes at one, {ZebraNear} car-looks near one, {ZebraLooks} looks over one with a pedestrian at it, {ZebraTooLate} too late to stop), roads crossed by pedestrians {AIPedestrian.CrossingsDone} ({AIPedestrian.KerbStepsBack} waited a step back from a car lane), walkers who walked on at the end of their pavement out of sight {MapTraffic.WalkedOn} ({MapTraffic.TurnedInSight} turned in sight), oncoming passed edging to the verge {EdgedPasses}, cyclists passed {RiderPasses}, moving car samples {LaneSamples} ({LaneOff05} over 0.5 m and {LaneOff10} over 1 m off their lane), lane points eased out of too tight bends {MapTraffic.BendsEased}, cyclists moved back near the participants {MapRouteRecycler.KeptNear}, moved on past something fixed {MapRouteRecycler.MovedOn}, standoffs left out of sight {MapRouteRecycler.OtherWay}, restarted beyond a taken route start {MapRouteRecycler.FurtherStarts}, signal stage changes {TrafficLightsManager.Changes} ({TrafficLightsManager.GapOuts} at a gap, {TrafficLightsManager.MaxOuts} at the maximum green, {TrafficLightsManager.ReturnsToMain} back to the main road)");
             if (LaneOffBy.Count > 0) Debug.Log("TrafficDebug: samples over 0.5 m off their lane by route: " + string.Join("; ", LaneOffBy.OrderByDescending(kv => kv.Value.n).Take(8).Select(kv => $"{kv.Key} {kv.Value.n} (up to {kv.Value.max:F1} m, at ({kv.Value.at.x:F0},{kv.Value.at.z:F0}))")));
             if (BunchLog.Count > 0) Debug.Log("TrafficDebug: riders coming up to one standing at a red light: " + string.Join("; ", BunchLog));
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
