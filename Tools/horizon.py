@@ -20,6 +20,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from terrain_height import MAPS, ROOT, TERRARIUM_CREDIT, centre, terrarium_sampler  # noqa: E402
 
 
+def despike(H, k=4):
+    """Each height kept within 4 robust deviations (and at least 80 m) of the median of the 9 x 9 around it (bearings
+    wrapping round): the tiles have glitches, as a spike of 880 m beside a pit of 320 m on the plains 7.6 km east of
+    Boulder, which stood on the horizon like a needle; the mountains' peaks stay."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    n_r, n_a = H.shape
+    P = np.concatenate([H[:, -k:], H, H[:, :k]], 1)
+    P = np.pad(P, ((k, k), (0, 0)), mode="edge")
+    W = sliding_window_view(P, (2 * k + 1, 2 * k + 1)).reshape(n_r, n_a, -1)
+    m = np.median(W, -1)
+    mad = np.median(np.abs(W - m[..., None]), -1)
+    x = np.maximum(80.0, 4 * 1.4826 * mad)
+    out = np.clip(H, m - x, m + x)
+    print("despiked %d heights (at most %.0f m)" % (int((np.abs(out - H) > 1).sum()), float(np.abs(out - H).max())))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("map")
@@ -42,6 +59,7 @@ def main():
     print("%s: %d bearings x %d rings, %.0f m to %.0f km, zoom %d" % (a.map, a.bearings, len(radii), a.inner, a.radius / 1000, a.zoom))
     H = terrarium_sampler(lats, lons, z=a.zoom)
     H = np.maximum(H, 0.0)   # (the tiles give the seabed: sea level)
+    H = despike(H)
     h0 = float(terrarium_sampler(np.array([lat0]), np.array([lon0]), z=min(15, a.zoom + 4))[0])
     H = H - h0
     path = os.path.join(MAPS, a.map + ".horizon.bin.gz")
