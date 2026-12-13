@@ -2181,7 +2181,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var c = _near[i];
             if (c.attachedRigidbody != null) continue;
             var nm = c.name;
-            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
+            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;   // (a surface under it)
             what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm;
             return true;
@@ -2202,7 +2202,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var c = _near[i];
             if (c.attachedRigidbody != null) continue;
             var nm = c.name;
-            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
+            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.3f) continue;
             return false;
         }
@@ -2989,7 +2989,7 @@ public class MapRouteRecycler : MonoBehaviour
         {
             if (c.attachedRigidbody != null || c.transform.IsChildOf(transform)) continue;
             var nm = c.name;
-            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
+            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < rp.position.y + 0.4f) continue;
             return false;
         }
