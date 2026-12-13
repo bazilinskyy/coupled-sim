@@ -998,6 +998,9 @@ public partial class OsmMapGenerator
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
         r.sharedMaterial = mat;
+        // (paint has no thickness: the markings lie a few cm over the surface they are painted on, and their shadow on it
+        // drew a dark rim along each stripe, so a zebra in Eindhoven looked like slabs laid on the road)
+        if (name.StartsWith("Road markings") || name.StartsWith("Cycle lanes") || name == "Zebra crossings" || name == "Stop lines") r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         if (collider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
         go.isStatic = true;
         _emitted.Add(go);
