@@ -78,9 +78,11 @@ public partial class OsmMapGenerator
         var chunks = new Dictionary<long, (MeshBuilder mb, List<Vector3> n)>();
         var taken = new HashSet<long>();   // (one shrub a 1.5 m cell)
         Physics.SyncTransforms();
+        float centre = Aerial != null ? Aerial.HalfSize : 500f;
         int tried = 0, offPatch = 0, nearWay = 0, notGrass = 0;
         var hitNames = new Dictionary<string, int>();
-        // along each car road outside the map's square (the corridors), every 2 m on both sides, a few tries at a random
+        // along each car road in the corridors (beyond the aerial photo's square, the city's centre: HalfSize is the whole
+        // map's, corridors and all), every 2 m on both sides, a few tries at a random
         // distance beyond the verge; the patches' noise decides
         foreach (var road in Roads)
         {
@@ -96,7 +98,7 @@ public partial class OsmMapGenerator
                 for (float s = R() * 2f; s < len; s += 2f)
                 {
                     var on = a + dir * s;
-                    if (Math.Max(Math.Abs(on.X), Math.Abs(on.Y)) < HalfSize || Area.Depth(on) < 0f) continue;
+                    if (Math.Max(Math.Abs(on.X), Math.Abs(on.Y)) < centre || Area.Depth(on) < 0f) continue;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         // nearer the road more often (the land beside a highway is seen from it)
