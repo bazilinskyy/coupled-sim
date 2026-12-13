@@ -1793,6 +1793,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 path = racer ? RideLine(bestR, bestD, end, 3f, OsmMap.Current.Info.LeftHandTraffic, false, RaceOnRoadUpToKmh, 1.0f)
                     : RideLine(bestR, bestD, end, 3f, OsmMap.Current.Info.LeftHandTraffic, !moped);
                 KeepRideClear(path, OsmMap.Current.Info.LeftHandTraffic);
+                TreesOffLanes(new[] { path }, 0.4f);   // (the participant's own riding line too: one rode into a trunk on De Zaale)
                 if (Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0 && _signPosts != null)
                 {
                     // the sign posts nearest the riding line (its first 150 m), on the ground
