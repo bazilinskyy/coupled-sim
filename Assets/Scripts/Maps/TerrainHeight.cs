@@ -240,6 +240,13 @@ public sealed class TerrainHeight
 
     const float ClearCell = 2f;
 
+    /// <summary>Part of the map's buildings (under its "Buildings" object: walls, roofs, cornices, passages, lettering).</summary>
+    static bool InBuildings(Transform t)
+    {
+        for (var a = t; a != null; a = a.parent) if (a.name == "Buildings") return true;
+        return false;
+    }
+
     /// <summary>Lifts a map built flat onto the terrain.</summary>
     public void Apply(Transform root, OsmMapGenerator gen)
     {
@@ -320,6 +327,8 @@ public sealed class TerrainHeight
                     // (on a map with corridors also the parks and grass, just above the ground: under the roads through them)
                     bool ground = t.name == "Ground" || t.name.StartsWith("Ground ") || (clearance != null && t.name == "Green areas");
                     float extra = ground ? -GroundDrop : 0f;
+                    // a building as one piece, by its own lift (BuildingLifts): by the terrain under each vertex its walls bent
+                    bool building = InBuildings(t);
                     int layer = 0;
                     int bl = t.name.LastIndexOf(" bridge L", StringComparison.Ordinal);
                     if (bl >= 0) int.TryParse(t.name.Substring(bl + 9), out layer);
@@ -329,7 +338,7 @@ public sealed class TerrainHeight
                         float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
                         w.y += surroundings ? Min - 0.5f
                             : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f)
-                            : Lift(w.x, w.z, layer) + extra;
+                            : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra;
                         if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         var lifted = w2l.MultiplyPoint3x4(w);
@@ -355,7 +364,7 @@ public sealed class TerrainHeight
         foreach (var (t, offset, onSurface) in things)
         {
             var p = t.position;
-            float lifted = p.y + Lift(p.x, p.z, 0);
+            float lifted = p.y + ((InBuildings(t) ? gen.BuildingLifts.At(p.x, p.z) : null) ?? Lift(p.x, p.z, 0));
             var s1 = onSurface ? SurfaceNear(p, lifted - offset) : null;
             t.position = new Vector3(p.x, s1.HasValue ? s1.Value + offset : lifted, p.z);
             objects++;
