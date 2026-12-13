@@ -760,6 +760,33 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         // the stretches: every 2 m along each line, moved clear (up to 1 m aside) or cut
         var stretches = new List<List<Vector3>>();
+        // (cut where the line turns back on itself, and only those that lead somewhere: walkers walk each there and back,
+        // and on a pavement's outline round a small island in Eindhoven, 32 m within 10, they paced to and fro on the spot
+        // as if walking in circles)
+        void AddStretch(List<Vector3> pts)
+        {
+            int from = 0;
+            for (int k = 1; k + 1 <= pts.Count; k++)
+            {
+                bool cut = k + 1 == pts.Count;
+                if (!cut)
+                {
+                    var d0 = Flat(pts[k] - pts[k - 1]); var d1 = Flat(pts[k + 1] - pts[k]);
+                    cut = d0.sqrMagnitude > 1e-4f && d1.sqrMagnitude > 1e-4f && Vector3.Angle(d0, d1) > 120f;
+                }
+                if (!cut) continue;
+                int to = k + 1;
+                if (to - from >= 15)
+                {
+                    var piece = pts.GetRange(from, to - from);
+                    float len = 0f, ext = 0f;
+                    for (int a = 1; a < piece.Count; a++) len += Flat(piece[a] - piece[a - 1]).magnitude;
+                    for (int a = 0; a < piece.Count; a += 2) for (int b = a + 2; b < piece.Count; b += 2) ext = Mathf.Max(ext, Flat(piece[a] - piece[b]).magnitude);
+                    if (ext >= 0.55f * len) stretches.Add(piece);
+                }
+                from = k;
+            }
+        }
         foreach (var line in gen.Pavements)
         {
             if (line == null || line.Count < 2 || gen.CrossingLines.Contains(line)) continue;
@@ -796,10 +823,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                     // (and the way there from the last point clear too: a tree between two clear points)
                     if (ok.HasValue && cur.Count > 0 && !Clear((cur[cur.Count - 1] + ok.Value) / 2f)) ok = null;
                     if (ok.HasValue) cur.Add(ok.Value);
-                    else { if (cur.Count >= 15) stretches.Add(cur); cur = new List<Vector3>(); }
+                    else { AddStretch(cur); cur = new List<Vector3>(); }
                 }
             }
-            if (cur.Count >= 15) stretches.Add(cur);
+            AddStretch(cur);
         }
         // places: along each stretch at the density, the nearest to the participants first
         var places = new List<(List<Vector3> line, int i)>();
