@@ -4,7 +4,7 @@ using UnityEngine;
 using V2 = System.Numerics.Vector2;
 
 /// <summary>
-/// Shrubs on the grass along a map's corridors (the highways out of its centre): clumps of low bushes, 0.5-2.2 m tall,
+/// Shrubs on the grass along a map's corridors (the highways out of its centre): clumps of low bushes, 0.5-2.5 m tall,
 /// beyond the mown verges, from 8 m off a road's edge out to 90 m, in patches (a noise of some 40 m) as they grow on
 /// fields, embankments and along ditches. The canopy map the trees come from (PlaceTrees, Tools/canopy.py) has only what
 /// reaches 3 m: below that the land was bare, and the drive along Boulder's US 36 ran between flat green fields with
@@ -82,7 +82,7 @@ public partial class OsmMapGenerator
         int tried = 0, offPatch = 0, nearWay = 0, notGrass = 0;
         var hitNames = new Dictionary<string, int>();
         // along each car road in the corridors (beyond the aerial photo's square, the city's centre: HalfSize is the whole
-        // map's, corridors and all), every 2 m on both sides, a few tries at a random
+        // map's, corridors and all), every 2 m on both sides, three tries at a random
         // distance beyond the verge; the patches' noise decides
         foreach (var road in Roads)
         {
@@ -100,13 +100,14 @@ public partial class OsmMapGenerator
                     var on = a + dir * s;
                     if (Math.Max(Math.Abs(on.X), Math.Abs(on.Y)) < centre || Area.Depth(on) < 0f) continue;
                     for (int side = -1; side <= 1; side += 2)
+                    for (int tryAt = 0; tryAt < 3; tryAt++)
                     {
                         // nearer the road more often (the land beside a highway is seen from it)
                         float d = road.Width / 2f + ShrubNear + (ShrubFar - ShrubNear) * R() * R();
                         var q = on + right * (side * d) + dir * ((R() - 0.5f) * 2f);
                         tried++;
                         float patch = Mathf.PerlinNoise(ox + q.X / 40f, oz + q.Y / 40f) * 0.75f + Mathf.PerlinNoise(ox + q.X / 9f, oz + q.Y / 9f) * 0.25f;
-                        if (R() > Mathf.Clamp01((patch - 0.5f) / 0.22f) * 0.55f) { offPatch++; continue; }
+                        if (R() > Mathf.Clamp01((patch - 0.38f) / 0.25f) * 0.7f) { offPatch++; continue; }
                         long cell = Key(Mathf.FloorToInt(q.X / 1.5f), Mathf.FloorToInt(q.Y / 1.5f));
                         if (taken.Contains(cell) || !Clear(q) || NearTree(q)) { nearWay++; continue; }
                         // on grass (not paving, water, a building, a bridge deck, a car park)
@@ -116,8 +117,8 @@ public partial class OsmMapGenerator
                         taken.Add(cell);
                         float pick = R(); int kind = 0;
                         for (float acc = kinds[0]; kind < 3 && pick > acc; acc += kinds[++kind]) { }
-                        // most low, a few taller (a lognormal-ish spread: 0.5-2.2 m)
-                        float h = Mathf.Clamp(0.55f + 1.6f * R() * R() * (patch + 0.3f), 0.45f, 2.2f);
+                        // most low, a few taller (a lognormal-ish spread: 0.5-2.5 m)
+                        float h = Mathf.Clamp(0.6f + 2.0f * R() * R() * (patch + 0.3f), 0.5f, 2.5f);
                         var p = new Vector3(q.X, hit.point.y, q.Y);
                         long ck = Key(Mathf.FloorToInt(q.X / ShrubChunk), Mathf.FloorToInt(q.Y / ShrubChunk));
                         if (!chunks.TryGetValue(ck, out var chunk)) chunks[ck] = chunk = (new MeshBuilder(), new List<Vector3>());
