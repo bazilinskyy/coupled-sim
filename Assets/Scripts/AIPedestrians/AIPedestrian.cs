@@ -644,8 +644,8 @@ public class AIPedestrian : MonoBehaviour
     }
 
     /// <summary>
-    /// Whether the pedestrian's own way goes over the road at this crossing: a point of its route in the next 40 m beyond
-    /// the middle of the road, within 10 m of the crossing's line. A pedestrian of the map's crowd walking along the
+    /// Whether the pedestrian's own way goes over the road at this crossing now: a point of its route in the next 40 m beyond
+    /// the middle of the road, within 10 m of the crossing's line, before the route has led 5 m along the pavement away from it. A pedestrian of the map's crowd walking along the
     /// pavement past a crossing walks on: crossing anyway, it then walked back over the carriageway, away from the crossing,
     /// to the next point of its way on the first side (people all over the roads in Ho Chi Minh City).
     /// </summary>
@@ -657,10 +657,18 @@ public class AIPedestrian : MonoBehaviour
         across /= width;
         var side = Vector3.Cross(Vector3.up, across);
         var c = _tracker.Circuit;
+        // (not when the way first leads along the pavement away from the crossing, to cross back later: a walker over the
+        // road and back, arriving at the far kerb in the trigger of the crossing back, crossed straight back without its
+        // walk along the far side, over and over: in Eindhoven's rush hour two walkers kept a zebra busy, the main road's
+        // cars giving way to them, and the queue reached back 400 m)
+        float nearest = float.MaxValue;
         for (float s = 0f; s <= 40f; s += 1f)
         {
             var q = c.GetRoutePoint(_tracker.ProgressDistance + s).position - near; q.y = 0f;
-            if (Vector3.Dot(q, across) > width * 0.6f && Mathf.Abs(Vector3.Dot(q, side)) < 10f) return true;
+            float off = Mathf.Abs(Vector3.Dot(q, side));
+            if (Vector3.Dot(q, across) > width * 0.6f && off < 10f) return true;
+            nearest = Mathf.Min(nearest, off);
+            if (off > nearest + 5f) return false;
         }
         return false;
     }
