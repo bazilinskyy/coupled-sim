@@ -156,10 +156,13 @@ namespace UnityStandardAssets.Utility
                 {
                     nextProjection = Time.time + 0.25f;
                     float bestD = progressDistance, bestE = (progressPoint.position - transform.position).sqrMagnitude;
+                    // (not onto the route where it runs the other way: on a walker's stretch there and back the way back
+                    // lies on the way there, and the nearest point was often on it, 25 m on: the walker turned every 9 m on a
+                    // stretch of 33, or, its progress jumping on four times a second, spun on the spot by a junction in Eindhoven)
                     for (float d = 1f; d <= 25f; d += 1f)
                     {
                         float e = (circuit.GetRoutePosition(progressDistance + d) - transform.position).sqrMagnitude;
-                        if (e < bestE) { bestE = e; bestD = progressDistance + d; }
+                        if (e < bestE && Vector3.Dot(circuit.GetRoutePoint(progressDistance + d).direction, progressPoint.direction) > -0.5f) { bestE = e; bestD = progressDistance + d; }
                     }
                     progressDistance = bestD;
                 }
