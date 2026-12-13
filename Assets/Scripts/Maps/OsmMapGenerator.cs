@@ -2745,6 +2745,7 @@ public partial class OsmMapGenerator
             var n = hit.collider.name;
             return !(n == "Green areas" || n == "BGT green areas");
         });
+        EmitShrubs(world);
         GroundShoulders(world, waterIndex);
     }
 
