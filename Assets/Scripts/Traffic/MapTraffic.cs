@@ -641,6 +641,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         var spawn = new GameObject("Map traffic spawn point").transform;
         int count = 0;
         var placed = new List<Vector3>();   // (routes share lanes: no car placed within 10 m of another)
+        var placedLane = new List<(Vector3 pos, Vector3 dir)>();
+        float laneSpacing = CarsPerKm > 0f ? Mathf.Clamp(1000f / CarsPerKm * 0.8f, 10f, 200f) : 10f;
         // the places along every route at its density; with more than MaxCars of them (a long map, a map with corridors,
         // or a high density: rush hour), those nearest the participants are taken, so the density holds where they are
         // and not only on average over all the routes
@@ -667,12 +669,16 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var rp = route.GetRoutePoint(d);
             if (players.Any(p => (p - rp.position).sqrMagnitude < 15f * 15f)) continue;
             if (placed.Any(q => (q - rp.position).sqrMagnitude < 10f * 10f)) continue;
+            // (nor within the density's spacing of one in the same lane going the same way: the density is per lane, and
+            // routes share lanes; placed by each route's own length, De Zaale on the TU/e campus, which 15 routes share,
+            // had a car every 10 m from the start, and its rush hour stood still within half a minute)
+            if (placedLane.Any(q => SameLaneWithin(q.pos, q.dir, rp.position, rp.direction, laneSpacing))) continue;
             // (not on an animal: a car was placed over a cat)
             if (AnimalAgent.All.Any(an => an != null && (an.transform.position - rp.position).sqrMagnitude < 5f * 5f)) continue;
             // (nor against a parked car, a wall or a post: one placed by a parked car stayed stuck to it)
             if (FixedBeside(rp.position, Flat(rp.direction), 0.3f)) continue;
             if (VehicleAt(rp.position, rp.direction, 3.5f, 1.4f)) continue;
-            placed.Add(rp.position);
+            placed.Add(rp.position); placedLane.Add((rp.position, rp.direction));
             var pos = rp.position;
             if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
             var dir = rp.direction; dir.y = 0;
@@ -1396,6 +1402,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         var spawn = new GameObject("Map cyclists spawn point").transform;
         int count = 0, pairs = 0;
         var placed = Cars.Select(c => c.transform.position).ToList();   // (6 m from every car and cyclist placed)
+        var placedLane = new List<(Vector3 pos, Vector3 dir)>();   // (the cyclists placed, for their density per lane)
+        float bikeSpacing = perKm > 0f ? Mathf.Clamp(1000f / perKm * 0.8f, 6f, 200f) : 6f;
         var participants = Participants();
         var used = new HashSet<WaypointCircuit>();
         foreach (var (bikeRoute, i, d, at) in places.OrderBy(x => Near(x.at)))
@@ -1414,13 +1422,15 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
             var rp = ride.GetRoutePoint(rd);
             if (placed.Any(q => (q - rp.position).sqrMagnitude < 6f * 6f)) continue;
+            // (and the density per lane, as the cars': the routes they ride share paths and roads)
+            if (placedLane.Any(q => SameLaneWithin(q.pos, q.dir, rp.position, rp.direction, bikeSpacing))) continue;
             if (InParticipantsWay(rp.position, participants)) continue;
             if (VehicleAt(rp.position, rp.direction, 1.4f, 0.8f)) continue;
             if (AnimalAgent.All.Any(an => an != null && (an.transform.position - rp.position).sqrMagnitude < 3f * 3f)) continue;
             // (its bicycle clear of what stands beside its line: placed on a bend of a campus path, a cyclist stood 15 s with its
             // front wheel 15-30 cm into a hedge, in Eindhoven)
             if (!RiderClear(rp.position, rp.direction)) continue;
-            placed.Add(rp.position);
+            placed.Add(rp.position); placedLane.Add((rp.position, rp.direction));
             // (the lanes a car keeps clear of, built again with it: the cyclists come over some seconds while the cars drive,
             // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
             if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; }
@@ -2694,6 +2704,16 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+    /// <summary>Whether b lies within `spacing` of a along a's lane (under 2 m beside its line, heading within 40 degrees of
+    /// its way).</summary>
+    static bool SameLaneWithin(Vector3 a, Vector3 aDir, Vector3 b, Vector3 bDir, float spacing)
+    {
+        var d = Flat(b - a); var f = Flat(aDir);
+        if (d.sqrMagnitude > spacing * spacing || f.sqrMagnitude < 1e-6f) return false;
+        f.Normalize();
+        if (Vector3.Dot(f, Flat(bDir).normalized) < 0.77f) return false;
+        return Mathf.Abs(Vector3.Cross(f, d).y) < 2f;
+    }
 
     static List<Vector3> SmoothMoved(List<Vector3> lane) =>
         CoupledSim.Maps.MapRoutes.Smooth(lane.Select(q => new System.Numerics.Vector3(q.x, q.y, q.z)).ToList(), 2.5f).Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
