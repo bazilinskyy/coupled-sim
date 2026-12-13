@@ -898,7 +898,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 foreach (var dir in new[] { 1f, -1f })
                 {
                     var leg = new List<Vector3> { start };
-                    int n = 10 + rng.Next(16);
+                    int n = 16 + rng.Next(15);   // (16-30 m: 15 m and more on each side)
                     for (int k = 1; k <= n && PavedAt(start + side * dir * k, out var w); k++) leg.Add(w);
                     if (best == null || leg.Count > best.Count) best = leg;
                 }
@@ -987,7 +987,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 }
                 if (on1 && on2 && s1 == s2) { sameSide++; continue; }
                 if (!on1 || !on2) kerbLegs++;
-                if (l1.Count < 6 || l2.Count < 6) { tooShort++; continue; }
+                // (each side's walk 15 m and more: on one of 5 m by the kerb (6 points a metre apart) a walker was back at
+                // the zebra every 8 s, and the main road's cars gave way to it again and again)
+                float LegLength(List<Vector3> l) { float t = 0f; for (int j = 1; j < l.Count; j++) t += Flat(l[j] - l[j - 1]).magnitude; return t; }
+                if (l1.Count < 6 || l2.Count < 6 || LegLength(l1) < 15f || LegLength(l2) < 15f) { tooShort++; continue; }
                 var loop = new List<Vector3>(); var onPave = new List<int>();
                 foreach (var q in l1) { onPave.Add(loop.Count); loop.Add(q); }
                 loop.Add(near); loop.Add(far);
