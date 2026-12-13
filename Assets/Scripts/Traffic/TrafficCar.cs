@@ -1241,7 +1241,9 @@ public class TrafficCar : MonoBehaviour
             if (c.attachedRigidbody != null && (!c.attachedRigidbody.isKinematic || !c.attachedRigidbody.name.StartsWith("Rear section")
                 || (TryGetComponent<ArticulatedTrailer>(out var own) && own.Trailer != null && c.transform.IsChildOf(own.Trailer)))) continue;
             var nm = c.name;
-            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Water")) continue;
+            // (a bridge's deck is the road's surface, not a wall: where a deck rose steeply from the road onto it, 0.4 m within
+            // a car's length, as over a creek path on Boulder's US 36 (the elevation model's gap under it), the drivers stopped at it for good)
+            if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;
             if (c.GetComponentInParent<PlayerAvatar>() != null || c.GetComponentInParent<AnimalAgent>() != null) continue;
             what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm; which = c; _fixedAt = c.bounds.center; _fixedCol = c;
