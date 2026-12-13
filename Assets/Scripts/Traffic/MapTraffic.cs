@@ -404,6 +404,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         BuildJunctions(gen.Roads);
         _correctedLanes = lanes;
         foreach (var lane in lanes) { EaseBends(lane); Routes.Add(MakeCircuit(lane, Routes.Count)); }
+        TreesOffLanes(lanes, 1.05f);
         RoadSpeedLimits.Build(gen.Roads);
         RoadLanes.Build(gen.Roads);
         BusStops.Build(gen.BusStopPoints);
@@ -1396,7 +1397,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             placed.Add(rp.position);
             // (the lanes a car keeps clear of, built again with it: the cyclists come over some seconds while the cars drive,
             // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
-            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; }
+            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { ride.Waypoints.Where(w => w != null).Select(w => w.position).ToList() }, 0.4f); }
             var pos = rp.position;
             if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
             var dir = rp.direction; dir.y = 0;
@@ -2675,6 +2676,88 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     Dictionary<long, List<(Vector3 p, Vector3 dir, WaypointCircuit route, bool cycle)>> _laneCells;
     /// <summary>The cycle routes that have cyclists.</summary>
     public readonly List<WaypointCircuit> CycleRoutes = new List<WaypointCircuit>();
+
+    /// <summary>Street trees moved off the traffic's lanes, and those hidden (still in one after the move).</summary>
+    public static int TreesMovedOffLanes, TreesHiddenInLanes;
+    Dictionary<(int, int), List<(Transform t, CapsuleCollider c)>> _treeCells;
+    /// <summary>
+    /// The trunks of the street trees clear of these lanes' vehicles (half a body's width, `half`, and the traffic's 0.15 m
+    /// beside it): moved straight off the lane to that distance, or hidden where that puts them in another lane. The map
+    /// moves trees out of the carriageway by OpenStreetMap's width of the road, and the register's trees stand where the
+    /// city measured them; where the lanes run wider, a trunk (its collider 0.5 m round, scaled with the tree up to twice
+    /// that) stood in a car's way: in Eindhoven's rush hour a car stopped 0.0 m short of one for good, and the main road's
+    /// traffic queued behind it 450 m back.
+    /// </summary>
+    void TreesOffLanes(IEnumerable<List<Vector3>> lanes, float half)
+    {
+        var gen = OsmMap.Current != null ? OsmMap.Current.Generator : null;
+        if (gen == null) return;
+        const float cell = 4f;
+        (int, int) Key(Vector3 q) => (Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.z / cell));
+        if (_treeCells == null)
+        {
+            _treeCells = new Dictionary<(int, int), List<(Transform, CapsuleCollider)>>();
+            foreach (var t in gen.TreeTransforms)
+            {
+                if (t == null) continue;
+                var c = t.GetComponentInChildren<CapsuleCollider>();
+                if (c == null || c.isTrigger) continue;
+                var k = Key(t.position);
+                if (!_treeCells.TryGetValue(k, out var l)) _treeCells[k] = l = new List<(Transform, CapsuleCollider)>();
+                l.Add((t, c));
+            }
+        }
+        // the trunk's middle and its collider's reach about it, flat
+        float Reach(CapsuleCollider c, out Vector3 mid) { mid = c.transform.TransformPoint(c.center); var ls = c.transform.lossyScale; return Mathf.Min(1.2f, c.radius * Mathf.Max(Mathf.Abs(ls.x), Mathf.Abs(ls.z))); }
+        int moved = 0, hidden = 0;
+        var lanesList = lanes.Where(l => l != null && l.Count > 1).ToList();
+        foreach (var pass in new[] { 0, 1 })
+            foreach (var lane in lanesList)
+                for (int i = 0; i + 1 < lane.Count; i++)
+                {
+                    Vector3 a = lane[i], b = lane[i + 1];
+                    var ab = b - a; ab.y = 0f; float len = ab.magnitude;
+                    if (len < 1e-3f) continue;
+                    var dir = ab / len; var side = new Vector3(dir.z, 0f, -dir.x);
+                    // (how far the lane turns over some 5 m either way, and to which side: a vehicle turning keeps inside the
+                    // line, its body sweeping further in; in Eindhoven a car turning right stopped for good 0.0 m short of a
+                    // trunk 1.95 m inside the lane's line)
+                    var dIn = Flat(lane[Mathf.Min(i + 1, lane.Count - 1)] - lane[Mathf.Max(0, i - 2)]);
+                    var dOut = Flat(lane[Mathf.Min(i + 4, lane.Count - 1)] - lane[Mathf.Min(i + 1, lane.Count - 1)]);
+                    float turn = dIn.sqrMagnitude > 1e-4f && dOut.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(dIn, dOut, Vector3.up) : 0f;
+                    int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - 4f) / cell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x) + 4f) / cell);
+                    int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - 4f) / cell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z) + 4f) / cell);
+                    for (int cx = x0; cx <= x1; cx++)
+                        for (int cz = z0; cz <= z1; cz++)
+                        {
+                            if (!_treeCells.TryGetValue((cx, cz), out var list)) continue;
+                            foreach (var (t, c) in list)
+                            {
+                                if (t == null || !t.gameObject.activeSelf || Mathf.Abs(t.position.y - a.y) > 3f) continue;
+                                float r = Reach(c, out var mid);
+                                // (from the segment's nearest point, its ends included: a trunk by the outside of a bend lies
+                                // beyond the ends of both segments there)
+                                var am = mid - a; am.y = 0f;
+                                float u = Mathf.Clamp(Vector3.Dot(am, dir), 0f, len);
+                                var away = am - dir * u; float dist = away.magnitude, need = half + 0.15f + r + 0.2f;
+                                // (more on the inside of a bend: up to 1 m at 45 degrees and more; turning right, positive, the
+                                // inside is on the right, the side vector's way)
+                                if (Mathf.Abs(turn) > 5f && Vector3.Dot(am, side) * turn > 0f) need += Mathf.Clamp01(Mathf.Abs(turn) / 45f);
+                                if (dist >= need) continue;
+                                if (pass == 0)
+                                {
+                                    var push = dist > 0.05f ? away / dist : (Vector3.Dot(am, side) >= 0f ? side : -side);
+                                    t.position += push * (need + 0.05f - dist);
+                                    moved++;
+                                }
+                                else { t.gameObject.SetActive(false); hidden++; }
+                            }
+                        }
+                }
+        if (moved + hidden > 0) Physics.SyncTransforms();
+        TreesMovedOffLanes += moved; TreesHiddenInLanes += hidden;
+        if (half > 0.9f) Debug.Log($"MapTraffic: {moved} street trees moved off the car lanes, {hidden} hidden (still in a lane after the move)");
+    }
 
     /// <summary>Whether a car lane (another route) or a cycle route that crosses the direction <paramref name="dir"/> (at
     /// more than 45°) runs where a car's body (<paramref name="halfWidth"/> to either side of p) would overlap it: within
