@@ -1890,6 +1890,7 @@ public partial class OsmMapGenerator
         }
 
         EmitFarGround(world, h, gy, !_data.Ways.Any(w => w.Tag("building") != null));
+        EmitHorizon(world);
 
         var green = new MeshBuilder();
         var waterMb = new MeshBuilder();
