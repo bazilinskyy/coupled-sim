@@ -78,7 +78,8 @@ public partial class OsmMapGenerator
         var chunks = new Dictionary<long, (MeshBuilder mb, List<Vector3> n)>();
         var taken = new HashSet<long>();   // (one shrub a 1.5 m cell)
         Physics.SyncTransforms();
-        int tried = 0;
+        int tried = 0, offPatch = 0, nearWay = 0, notGrass = 0;
+        var hitNames = new Dictionary<string, int>();
         // along each car road outside the map's square (the corridors), every 2 m on both sides, a few tries at a random
         // distance beyond the verge; the patches' noise decides
         foreach (var road in Roads)
@@ -103,13 +104,13 @@ public partial class OsmMapGenerator
                         var q = on + right * (side * d) + dir * ((R() - 0.5f) * 2f);
                         tried++;
                         float patch = Mathf.PerlinNoise(ox + q.X / 40f, oz + q.Y / 40f) * 0.75f + Mathf.PerlinNoise(ox + q.X / 9f, oz + q.Y / 9f) * 0.25f;
-                        if (R() > Mathf.Clamp01((patch - 0.5f) / 0.22f) * 0.55f) continue;
+                        if (R() > Mathf.Clamp01((patch - 0.5f) / 0.22f) * 0.55f) { offPatch++; continue; }
                         long cell = Key(Mathf.FloorToInt(q.X / 1.5f), Mathf.FloorToInt(q.Y / 1.5f));
-                        if (taken.Contains(cell) || !Clear(q) || NearTree(q)) continue;
+                        if (taken.Contains(cell) || !Clear(q) || NearTree(q)) { nearWay++; continue; }
                         // on grass (not paving, water, a building, a bridge deck, a car park)
-                        if (!Physics.Raycast(new Vector3(q.X, 60f, q.Y), Vector3.down, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        if (!Physics.Raycast(new Vector3(q.X, 60f, q.Y), Vector3.down, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore)) { notGrass++; hitNames["(nothing)"] = hitNames.TryGetValue("(nothing)", out var c0) ? c0 + 1 : 1; continue; }
                         var nm = hit.collider.name;
-                        if (!(nm == "Ground grass" || nm == "Ground lawn" || nm == "Green areas" || nm == "BGT green areas")) continue;
+                        if (!(nm == "Ground grass" || nm == "Ground lawn" || nm == "Green areas" || nm == "BGT green areas")) { notGrass++; hitNames[nm] = hitNames.TryGetValue(nm, out var c1) ? c1 + 1 : 1; continue; }
                         taken.Add(cell);
                         float pick = R(); int kind = 0;
                         for (float acc = kinds[0]; kind < 3 && pick > acc; acc += kinds[++kind]) { }
@@ -124,7 +125,8 @@ public partial class OsmMapGenerator
                 }
             }
         }
-        if (chunks.Count == 0) return;
+        string why = $"{tried} places tried, {offPatch} off the patches, {nearWay} near a way or tree, {notGrass} not on grass ({string.Join(", ", System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(hitNames, kv => kv.Value), 4))})";
+        if (chunks.Count == 0) { Debug.Log($"OsmMap: no shrubs along the corridors ({why})"); return; }
         var mat = ShrubMaterial();
         var root = new GameObject("Shrubs").transform;
         root.SetParent(parent, false);
@@ -141,7 +143,7 @@ public partial class OsmMapGenerator
             lod.SetLODs(new[] { new LOD(0.25f, new Renderer[] { r }) });
             lod.RecalculateBounds();
         }
-        Debug.Log($"OsmMap: {ShrubCount} shrubs along the corridors in {chunks.Count} chunks ({tried} places tried{(dryWest ? ", the dry West's kinds" : "")})");
+        Debug.Log($"OsmMap: {ShrubCount} shrubs along the corridors in {chunks.Count} chunks ({why}{(dryWest ? "; the dry West's kinds" : "")})");
     }
 
     /// <summary>One shrub at <paramref name="p"/> (its foot, on the ground), <paramref name="h"/> m tall: five cards
