@@ -10,9 +10,10 @@ using UnityEngine.Rendering;
 /// map out to 80 km as one distant mesh, so the view ends in the hills and mountains that are there (Boulder lies at the
 /// foot of the Flatirons and the Front Range; its map ended in flat grass to a level horizon). Rings round the map centre,
 /// each lower by the Earth's curvature (refraction taken off); near the map it stays under the far ground, so only what
-/// rises well above the ground beyond the map shows: it comes up from 300 m outside the map's ground (the area's
-/// corridors on a map with an area) to its full height 1.5 km out, and stands 15 m low within 6 km, where the far ground
-/// and the fields lie flat at the map's edge height. Coloured by height (prairie, foothills, forest, alpine meadows,
+/// rises well above the ground beyond the map shows: it comes up from 150 m outside the map's ground (the area's
+/// corridors on a map with an area) to its full height 600 m out, and stands 15 m low within 6 km; the fields and the far
+/// ground sink under it from 600 m out (<see cref="HorizonSink"/>): in the scene's fog, ground a few kilometres off is
+/// pale, and from a drone the plains along a corridor lay like a lake. Coloured by height (prairie, foothills, forest, alpine meadows,
 /// rock, snow above 3,700 m), in patches of woods and open land and with bare rock on the steepest faces, without colliders or shadows, in its own aerial perspective (CoupledSim/HorizonLand): the
 /// scene's fog is far too thick for land 20-80 km away. <c>-noHorizon</c> leaves it out.
 /// </summary>
@@ -58,7 +59,7 @@ public partial class OsmMapGenerator
                 var p = new Vector2((float)cx + Mathf.Sin(b) * rr, (float)cz + Mathf.Cos(b) * rr);
                 float h = H[k * nA + i % nA];
                 float o = OutsideMap(p);
-                float up = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(300f, 1500f, o));
+                float up = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(150f, 600f, o));
                 float sink = 15f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1500f, 6000f, o)));
                 float y = Mathf.Lerp(low, Mathf.Max(low, h - drop - sink), up);
                 mb.V.Add(new Vector3(p.x, y, p.y));
