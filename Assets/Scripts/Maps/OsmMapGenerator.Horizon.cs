@@ -21,6 +21,9 @@ public partial class OsmMapGenerator
     /// <summary>How far the land on the horizon reaches (m; 0 without it): the cameras see that far.</summary>
     public float HorizonReach { get; private set; }
 
+    /// <summary>Metres outside the map's own ground (its area's boxes and corridors, else its square); negative inside.</summary>
+    float OutsideMap(Vector2 p) => Area != null ? -Area.Depth(new System.Numerics.Vector2(p.x, p.y)) : Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y)) - HalfSize;
+
     void EmitHorizon(Transform world)
     {
         if (MapExtras.Disabled || string.IsNullOrEmpty(_map.Name) || Array.IndexOf(CommandLine.Args, "-noHorizon") >= 0) return;
@@ -44,8 +47,6 @@ public partial class OsmMapGenerator
         if (nA < 8 || nR < 2) return;
         _proj.ToLocal(lat0, lon0, out var cx, out var cz);
         float low = (Terrain != null ? Terrain.Min : 0f) - 60f;
-        // metres outside the map's own ground (its area's boxes and corridors, else its square)
-        float Outside(Vector2 p) => Area != null ? -Area.Depth(new System.Numerics.Vector2(p.x, p.y)) : Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y)) - HalfSize;
         var mb = new MeshBuilder();
         for (int k = 0; k < nR; k++)
         {
@@ -56,7 +57,7 @@ public partial class OsmMapGenerator
                 float b = (i % nA) * 2f * Mathf.PI / nA;
                 var p = new Vector2((float)cx + Mathf.Sin(b) * rr, (float)cz + Mathf.Cos(b) * rr);
                 float h = H[k * nA + i % nA];
-                float o = Outside(p);
+                float o = OutsideMap(p);
                 float up = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(300f, 1500f, o));
                 float sink = 15f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1500f, 6000f, o)));
                 float y = Mathf.Lerp(low, Mathf.Max(low, h - drop - sink), up);
