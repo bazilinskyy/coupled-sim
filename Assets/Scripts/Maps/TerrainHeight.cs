@@ -310,6 +310,7 @@ public sealed class TerrainHeight
                 }
             }
         }
+        int sunk = 0, flat = 0;
         void Visit(Transform t)
         {
             if (gen.EmittedMeshes.Contains(t.gameObject))
@@ -324,6 +325,7 @@ public sealed class TerrainHeight
                     bool surroundings = t.name.StartsWith("Surroundings");
                     // the far ground beyond: from the height of the map's edge down to that level within 1.5 km
                     bool farGround = t.name == "Far ground";
+                    bool beyondMap = t.name == "Ground beyond the map";
                     // the ground a little under the streets: its 10 m tiles cut corners on slopes the streets follow more closely
                     // (on a map with corridors also the parks and grass, just above the ground: under the roads through them)
                     bool ground = t.name == "Ground" || t.name.StartsWith("Ground ") || (clearance != null && t.name == "Green areas");
@@ -337,9 +339,11 @@ public sealed class TerrainHeight
                     {
                         var w = l2w.MultiplyPoint3x4(v[i]);
                         float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
+                        if ((farGround || beyondMap) && gen.HorizonSink(w.x, w.z) > 1f) sunk++;
+                        if (farGround || beyondMap) flat++;
                         w.y += surroundings ? Min - 0.5f
-                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f)
-                            : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra;
+                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
+                            : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
                         if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         var lifted = w2l.MultiplyPoint3x4(w);
@@ -358,6 +362,7 @@ public sealed class TerrainHeight
             for (int i = 0; i < t.childCount; i++) Visit(t.GetChild(i));
         }
         Visit(root);
+        if (gen.HorizonReach > 0f) Debug.Log($"TerrainHeight: {sunk} of {flat} vertices of the flat ground around the map under the land on the horizon");
         // placed objects (anything with more than a Transform: trees, lamps, signs, props, parked cars) moved as a whole:
         // onto the lifted surface that was under them (the ground follows the terrain in 10 m tiles, so the terrain's
         // own height at an object's foot can be off it by a fraction of a metre on slopes), else by the terrain there
