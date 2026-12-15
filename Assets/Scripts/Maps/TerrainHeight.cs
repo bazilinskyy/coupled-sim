@@ -310,6 +310,7 @@ public sealed class TerrainHeight
                 }
             }
         }
+        int sunk = 0, flat = 0;
         void Visit(Transform t)
         {
             if (gen.EmittedMeshes.Contains(t.gameObject))
@@ -338,6 +339,8 @@ public sealed class TerrainHeight
                     {
                         var w = l2w.MultiplyPoint3x4(v[i]);
                         float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
+                        if ((farGround || beyondMap) && gen.HorizonSink(w.x, w.z) > 1f) sunk++;
+                        if (farGround || beyondMap) flat++;
                         w.y += surroundings ? Min - 0.5f
                             : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
@@ -359,6 +362,7 @@ public sealed class TerrainHeight
             for (int i = 0; i < t.childCount; i++) Visit(t.GetChild(i));
         }
         Visit(root);
+        if (gen.HorizonReach > 0f) Debug.Log($"TerrainHeight: {sunk} of {flat} vertices of the flat ground around the map under the land on the horizon");
         // placed objects (anything with more than a Transform: trees, lamps, signs, props, parked cars) moved as a whole:
         // onto the lifted surface that was under them (the ground follows the terrain in 10 m tiles, so the terrain's
         // own height at an object's foot can be off it by a fraction of a metre on slopes), else by the terrain there
