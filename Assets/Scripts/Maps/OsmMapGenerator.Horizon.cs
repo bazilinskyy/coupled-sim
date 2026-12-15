@@ -13,7 +13,7 @@ using UnityEngine.Rendering;
 /// rises well above the ground beyond the map shows: it comes up from 300 m outside the map's ground (the area's
 /// corridors on a map with an area) to its full height 1.5 km out, and stands 15 m low within 6 km, where the far ground
 /// and the fields lie flat at the map's edge height. Coloured by height (prairie, foothills, forest, alpine meadows,
-/// rock, snow above 3,700 m), without colliders or shadows, in its own aerial perspective (CoupledSim/HorizonLand): the
+/// rock, snow above 3,700 m), in patches of woods and open land and with bare rock on the steepest faces, without colliders or shadows, in its own aerial perspective (CoupledSim/HorizonLand): the
 /// scene's fog is far too thick for land 20-80 km away. <c>-noHorizon</c> leaves it out.
 /// </summary>
 public partial class OsmMapGenerator
@@ -76,19 +76,12 @@ public partial class OsmMapGenerator
         var shader = Resources.Load<Shader>("Shaders/HorizonLand");
         if (shader == null) { Debug.LogWarning("OsmMap: no CoupledSim/HorizonLand shader"); return; }
         var mat = new Material(shader) { name = "Horizon land" };
-        mat.SetTexture("_BaseMap", Tex("horizon_land", 64, (x, y, rng) =>
+        // (the colours by height, eased from one belt into the next so a gentle slope shows no contour stripes: the left half
+        // the open land of each belt, the right half its woods or rock; the shader mixes the two in patches and by slope)
+        mat.SetTexture("_BaseMap", Tex("horizon_land_belts", 64, (x, y, rng) =>
         {
             float elev = 1000f + (y + 0.5f) / 64f * 4000f;
-            double v = rng.NextDouble();
-            Color Pick(float e)
-            {
-                if (e < 1750f) return v < 0.4 ? new Color(0.5f, 0.48f, 0.32f) : new Color(0.36f, 0.4f, 0.24f);   // prairie: dry and green grass
-                if (e < 2050f) return v < 0.45 ? new Color(0.43f, 0.42f, 0.29f) : new Color(0.21f, 0.27f, 0.16f);   // foothills: meadows and pines
-                if (e < 3350f) return v < 0.15 ? new Color(0.27f, 0.3f, 0.19f) : new Color(0.16f, 0.21f, 0.13f);   // forest
-                if (e < 3700f) return v < 0.5 ? new Color(0.41f, 0.41f, 0.3f) : new Color(0.46f, 0.44f, 0.4f);   // alpine meadows and rock
-                return v < (e < 4000f ? 0.18 : 0.4) ? new Color(0.88f, 0.9f, 0.93f) : new Color(0.47f, 0.45f, 0.42f);   // rock and snow
-            }
-            return Noise(Pick(elev + ((float)rng.NextDouble() - 0.5f) * 120f), rng, 0.12f);
+            return x < 32 ? Belt(elev, HorizonOpen) : Belt(elev, HorizonWoods);
         }));
         mat.SetFloat("_HazeDistance", 40000f);
         var go = new GameObject("Horizon land");
@@ -101,5 +94,22 @@ public partial class OsmMapGenerator
         HorizonReach = radii[nR - 1] + 1000f;
         RealDataCredits.Add($"land on the horizon to {radii[nR - 1] / 1000f:F0} km: {credit}");
         Debug.Log($"OsmMap: land on the horizon, {nA} bearings x {nR} rings to {radii[nR - 1] / 1000f:F0} km ({h0:F0} m above sea level at the centre)");
+    }
+
+    // the belts of a mountain range by height above sea level (the Front Range's: prairie, foothills with meadows and
+    // ponderosa pines, forest, alpine tundra, rock and snow), each at the middle of its belt
+    static readonly float[] HorizonBelts = { 1600f, 1900f, 2700f, 3520f, 3900f };
+    static readonly Color[] HorizonOpen =
+        { new Color(0.5f, 0.47f, 0.31f), new Color(0.47f, 0.43f, 0.3f), new Color(0.3f, 0.31f, 0.21f), new Color(0.44f, 0.42f, 0.33f), new Color(0.86f, 0.88f, 0.92f) };
+    static readonly Color[] HorizonWoods =
+        { new Color(0.36f, 0.4f, 0.24f), new Color(0.2f, 0.26f, 0.15f), new Color(0.15f, 0.2f, 0.12f), new Color(0.3f, 0.31f, 0.24f), new Color(0.47f, 0.45f, 0.42f) };
+
+    /// <summary>The colour of a belt at a height (m above sea level), eased between the belts' middles.</summary>
+    static Color Belt(float elev, Color[] colours)
+    {
+        if (elev <= HorizonBelts[0]) return colours[0];
+        for (int k = 0; k + 1 < HorizonBelts.Length; k++)
+            if (elev < HorizonBelts[k + 1]) return Color.Lerp(colours[k], colours[k + 1], Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(HorizonBelts[k], HorizonBelts[k + 1], elev)));
+        return colours[colours.Length - 1];
     }
 }
