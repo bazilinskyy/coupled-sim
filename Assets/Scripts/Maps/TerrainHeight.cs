@@ -338,7 +338,7 @@ public sealed class TerrainHeight
                         var w = l2w.MultiplyPoint3x4(v[i]);
                         float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
                         w.y += surroundings ? Min - 0.5f
-                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f)
+                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f - gen.FarGroundSink(w.x, w.z))
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra;
                         if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));

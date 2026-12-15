@@ -100,9 +100,9 @@ public partial class OsmMapGenerator
     // ponderosa pines, forest, alpine tundra, rock and snow), each at the middle of its belt
     static readonly float[] HorizonBelts = { 1600f, 1900f, 2700f, 3520f, 3900f };
     static readonly Color[] HorizonOpen =
-        { new Color(0.5f, 0.47f, 0.31f), new Color(0.47f, 0.43f, 0.3f), new Color(0.3f, 0.31f, 0.21f), new Color(0.44f, 0.42f, 0.33f), new Color(0.86f, 0.88f, 0.92f) };
+        { new Color(0.42f, 0.43f, 0.28f), new Color(0.45f, 0.42f, 0.29f), new Color(0.3f, 0.31f, 0.21f), new Color(0.44f, 0.42f, 0.33f), new Color(0.86f, 0.88f, 0.92f) };
     static readonly Color[] HorizonWoods =
-        { new Color(0.36f, 0.4f, 0.24f), new Color(0.2f, 0.26f, 0.15f), new Color(0.15f, 0.2f, 0.12f), new Color(0.3f, 0.31f, 0.24f), new Color(0.47f, 0.45f, 0.42f) };
+        { new Color(0.31f, 0.39f, 0.22f), new Color(0.2f, 0.26f, 0.15f), new Color(0.15f, 0.2f, 0.12f), new Color(0.3f, 0.31f, 0.24f), new Color(0.47f, 0.45f, 0.42f) };
 
     /// <summary>The colour of a belt at a height (m above sea level), eased between the belts' middles.</summary>
     static Color Belt(float elev, Color[] colours)

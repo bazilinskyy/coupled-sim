@@ -3948,10 +3948,22 @@ public partial class OsmMapGenerator
     public float FarGroundFollow(float x, float z)
     {
         if (!_fgFollows) return 0f;
-        float dx = Mathf.Max(0f, Mathf.Max(_fgX0 - x, x - _fgX1)), dz = Mathf.Max(0f, Mathf.Max(_fgZ0 - z, z - _fgZ1));
-        float d = Mathf.Sqrt(dx * dx + dz * dz);
-        return 1f - Mathf.SmoothStep(0f, 1f, d / 1500f);
+        return 1f - Mathf.SmoothStep(0f, 1f, FarGroundOut(x, z) / 1500f);
     }
+
+    /// <summary>How far a scene point lies outside the far ground's hole (m; 0 inside).</summary>
+    float FarGroundOut(float x, float z)
+    {
+        float dx = Mathf.Max(0f, Mathf.Max(_fgX0 - x, x - _fgX1)), dz = Mathf.Max(0f, Mathf.Max(_fgZ0 - z, z - _fgZ1));
+        return Mathf.Sqrt(dx * dx + dz * dz);
+    }
+
+    /// <summary>How far the far ground sinks at a scene point (TerrainHeight.Apply) where the land on the horizon goes on
+    /// beyond it: 300 m from 1.5 to 2.5 km out, under that land. Flat at the map's lowest height, the far ground covered the
+    /// land lower than that (the plains east of Boulder) and lay in the scene's fog as a pale lake, the land poking through
+    /// it in patches.</summary>
+    public float FarGroundSink(float x, float z) =>
+        HorizonReach > 0f && _fgFollows ? 300f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1500f, 2500f, FarGroundOut(x, z))) : 0f;
 
     /// <summary>The lamp's parts that start above 1 m (its arm and head) left without a collider; only its pole stands in the
     /// way. A register lamp is scaled to its real height, so a 4 m one held its head about 1 m over the carriageway at a

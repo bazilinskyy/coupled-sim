@@ -65,13 +65,13 @@ Shader "CoupledSim/HorizonLand"
                 float fine = saturate(1.0 - d / 12000.0);
                 // patches of woods and open land, a few hundred metres across; more woods on the slopes
                 float patches = Noise(w / 900.0) * 0.65 + (Noise(w / 260.0 + 17.3) - 0.5) * 0.35 * fine + 0.175;
-                float steep = saturate((0.93 - n.y) / 0.2);
-                float woods = saturate((patches - 0.45) * 3.0 + steep * 0.4);
+                float steep = saturate((0.97 - n.y) / 0.15);
+                float woods = saturate((patches - 0.4) * 2.5 + steep * 0.7);
                 half3 open = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, float2(0.25, i.uv.y)).rgb;
                 half3 trees = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, float2(0.75, i.uv.y)).rgb;
                 half3 albedo = lerp(open, trees, woods);
                 // bare rock on the steepest faces
-                float rock = saturate((0.8 - n.y) / 0.15) * (0.6 + 0.4 * Noise(w / 180.0 + 3.7));
+                float rock = saturate((0.86 - n.y) / 0.1) * (0.6 + 0.4 * Noise(w / 180.0 + 3.7));
                 albedo = lerp(albedo, half3(0.5, 0.43, 0.36), rock * 0.85);
                 // and a mottle near by
                 albedo *= 0.92 + 0.16 * lerp(0.5, Noise(w / 70.0 + 5.1), fine);
