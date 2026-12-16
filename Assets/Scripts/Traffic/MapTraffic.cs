@@ -404,7 +404,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         BuildJunctions(gen.Roads);
         _correctedLanes = lanes;
         foreach (var lane in lanes) { EaseBends(lane); Routes.Add(MakeCircuit(lane, Routes.Count)); }
-        TreesOffLanes(lanes, 1.05f);
+        TreesOffLanes(Routes.Select(DrivenLine), 1.05f);
         RoadSpeedLimits.Build(gen.Roads);
         RoadLanes.Build(gen.Roads);
         BusStops.Build(gen.BusStopPoints);
@@ -1437,7 +1437,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             placed.Add(rp.position); placedLane.Add((rp.position, rp.direction));
             // (the lanes a car keeps clear of, built again with it: the cyclists come over some seconds while the cars drive,
             // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
-            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { ride.Waypoints.Where(w => w != null).Select(w => w.position).ToList() }, 0.4f); }
+            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { DrivenLine(ride) }, 0.4f); }
             var pos = rp.position;
             if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
             var dir = rp.direction; dir.y = 0;
@@ -2740,6 +2740,18 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     const float TreeCell = 4f;
     static (int, int) TreeKey(Vector3 q) => (Mathf.FloorToInt(q.x / TreeCell), Mathf.FloorToInt(q.z / TreeCell));
 
+    /// <summary>The line a route's vehicles follow: its spline every 2 m (between its points it bends away from the straight
+    /// lines through them: a trunk 0.9 m beside a car's way north of De Zaale had stood clear of those).</summary>
+    static List<Vector3> DrivenLine(WaypointCircuit c)
+    {
+        var line = new List<Vector3>();
+        if (c == null) return line;
+        float len = c.OpenLength > 0f ? c.OpenLength : c.Length;
+        for (float d = 0f; d < len; d += 2f) line.Add(c.GetRoutePoint(d).position);
+        if (len > 0f) line.Add(c.GetRoutePoint(len).position);
+        return line;
+    }
+
     /// <summary>How much nearer than it may (m; 0 or less: clear) a trunk (its middle, its collider's reach) stands to a
     /// lane's piece, and the way straight off the piece's line through it.</summary>
     static float TreeLack(in TreeSeg g, Vector3 mid, float r, out Vector3 away)
@@ -2753,6 +2765,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // (more on the inside of a bend: up to 1 m at 45 degrees and more; turning right, positive, the inside is on the
         // right, the side vector's way)
         if (Mathf.Abs(g.Turn) > 5f && Vector3.Dot(am, g.Side) * g.Turn > 0f) need += Mathf.Clamp01(Mathf.Abs(g.Turn) / 45f);
+        // (and a car's on the outside, where its front corner swings out: 0.8 m at 45 degrees; one turning right on the TU/e
+        // campus stopped 2.4 m short of a trunk 1.95 m outside its line)
+        else if (g.Half > 0.9f && Mathf.Abs(g.Turn) > 5f) need += 0.8f * Mathf.Clamp01(Mathf.Abs(g.Turn) / 45f);
         away = dist > 0.05f ? away / dist : (Vector3.Dot(am, g.Side) >= 0f ? g.Side : -g.Side);
         return need - dist;
     }
