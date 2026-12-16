@@ -79,5 +79,42 @@ namespace CoupledSim.Tests
             gen = Build(HouseXml("<tag k=\"building\" v=\"house\"/>", 0.0003, 0.0004));   // (33 m deep)
             Assert.AreEqual(0, Field(gen, "PitchedRoofs"), "a 'house' 33 m deep is no house");
         }
+
+        // a footprint in metres (x east, z north) from the same corner in Boulder
+        static string FootprintXml(string tags, params (float x, float z)[] pts)
+        {
+            const double lat0 = 40.0155, lon0 = -105.270, perLat = 1.0 / 111320.0, perLon = 1.0 / (111320.0 * 0.76604444);
+            var sb = new System.Text.StringBuilder("<osm><bounds minlat=\"40.0145\" minlon=\"-105.2715\" maxlat=\"40.0165\" maxlon=\"-105.2685\"/>");
+            for (int i = 0; i < pts.Length; i++)
+                sb.Append(FormattableString.Invariant($"<node id=\"{i + 1}\" lat=\"{lat0 + pts[i].z * perLat}\" lon=\"{lon0 + pts[i].x * perLon}\"/>"));
+            sb.Append("<way id=\"10\">");
+            for (int i = 0; i < pts.Length; i++) sb.Append($"<nd ref=\"{i + 1}\"/>");
+            sb.Append($"<nd ref=\"1\"/>{tags}</way></osm>");
+            return sb.ToString();
+        }
+
+        [Test]
+        public void LShapedHouseGetsCrossingGabledRoofs()
+        {
+            // 16 m along the south, 8 m deep, and a wing 8 m wide 16 m up the west side
+            var gen = Build(FootprintXml("<tag k=\"building\" v=\"house\"/><tag k=\"building:levels\" v=\"1\"/>",
+                (0f, 0f), (16f, 0f), (16f, 8f), (8f, 8f), (8f, 16f), (0f, 16f)));
+            Assert.AreEqual(1, Field(gen, "PitchedRoofs"), "a pitched roof on the L");
+            var b = TileRoofs();
+            Assert.Greater(b.size.x, 15f, "over the whole south part");
+            Assert.Greater(b.size.z, 15f, "and the whole wing");
+            // one floor: walls 4 m; each part 8 m deep, its ridge 40 degrees over 4 m higher
+            Assert.AreEqual(4f, b.min.y, 0.3f, "the eaves on the walls");
+            Assert.AreEqual(4f + 4f * Mathf.Tan(40f * Mathf.Deg2Rad), b.max.y, 0.4f, "both ridges as high");
+        }
+
+        [Test]
+        public void StepTooNarrowForARoofKeepsItFlat()
+        {
+            // a 1.5 m step out of a 10 by 8 m house: a part too narrow for a roof of its own
+            var gen = Build(FootprintXml("<tag k=\"building\" v=\"house\"/>",
+                (0f, 0f), (10f, 0f), (10f, 8f), (5f, 8f), (5f, 9.5f), (0f, 9.5f)));
+            Assert.AreEqual(0, Field(gen, "PitchedRoofs"));
+        }
     }
 }
