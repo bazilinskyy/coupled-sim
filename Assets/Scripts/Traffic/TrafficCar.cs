@@ -2228,13 +2228,15 @@ public class TrafficCar : MonoBehaviour
         return false;
     }
 
-    /// <summary>How far (m, up to 0.9) it can move towards its verge here and over the next 16 m: the ground under its
+    /// <summary>How far (m, up to 0.9) it can move towards its verge here and over the next 16 m (every 4 m): the ground under its
     /// outer wheels carriageway, paving, grass or bare (not a cycle path, nor a pavement), nothing fixed (a post, a tree,
     /// a wall, a parked car) within 0.1 m of its side.</summary>
     float VergeRoom(float start)
     {
         float room = 0.9f;
-        for (float d = 0f; d <= 16f && room > 0f; d += 8f)
+        // (every 4 m: a car's body checked at points 8 m apart missed a trunk between them, and a car edging over for an
+        // oncoming one on De Zaale stood against it, the traffic queued behind)
+        for (float d = 0f; d <= 16f && room > 0f; d += 4f)
         {
             var rp = _circuit.GetRoutePoint(start + d); var dd = Flat(rp.direction).normalized;
             var side = Vector3.Cross(Vector3.up, dd) * _kerbSide;
