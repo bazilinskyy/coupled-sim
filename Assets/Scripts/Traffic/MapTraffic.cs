@@ -2730,7 +2730,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
     /// <summary>Street trees moved off the traffic's lanes, and those hidden (still in one after the move).</summary>
     public static int TreesMovedOffLanes, TreesHiddenInLanes;
-    Dictionary<(int, int), List<(Transform t, CapsuleCollider c)>> _treeCells;
+    Dictionary<(int, int), List<(Transform t, Collider c)>> _treeCells;
     /// <summary>A piece of a lane whose vehicles a trunk keeps clear of: its ends, its direction and length, how far the
     /// lane turns there (degrees, positive to the right) and the vehicles' half width.</summary>
     struct TreeSeg { public Vector3 A, Dir, Side; public float Len, Turn, Half; }
@@ -2787,14 +2787,15 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     }
 
     /// <summary>
-    /// The trunks of the street trees clear of these lanes' vehicles (half a body's width, `half`, and the traffic's 0.15 m
+    /// The trunks of the street trees (and the poles of the street lamps) clear of these lanes' vehicles (half a body's width, `half`, and the traffic's 0.15 m
     /// beside it): moved straight off the lane to that distance, or across it to its other side where that puts them in
     /// another lane cleared before, or hidden where both do. The map moves trees out of the carriageway by OpenStreetMap's
     /// width of the road, and the register's trees stand where the city measured them; where the lanes run wider, a trunk
     /// (its collider 0.5 m round, scaled with the tree up to twice that) stood in a car's way: in Eindhoven's rush hour a car
     /// stopped 0.0 m short of one for good, and the main road's traffic queued behind it 450 m back. Each cycle route is
     /// cleared when its first cyclists come, after the car lanes: a trunk moved off a cycle path beside De Zaale stood 0.6 m
-    /// from a car's line, and one moved off a car lane stood on a cycle route's line, each holding a queue.
+    /// from a car's line, and one moved off a car lane stood on a cycle route's line, each holding a queue; riders were held
+    /// 10 s by register lamps 0.7-1 m beside a cycle route's line.
     /// </summary>
     void TreesOffLanes(IEnumerable<List<Vector3>> lanes, float half)
     {
@@ -2802,20 +2803,24 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         if (gen == null) return;
         if (_treeCells == null)
         {
-            _treeCells = new Dictionary<(int, int), List<(Transform, CapsuleCollider)>>();
-            foreach (var t in gen.TreeTransforms)
+            _treeCells = new Dictionary<(int, int), List<(Transform, Collider)>>();
+            // (the trees by their trunks; the lamps by their poles, the only part of them with a collider low down)
+            foreach (var (t, c) in gen.TreeTransforms.Where(t => t != null).Select(t => (t, (Collider)t.GetComponentInChildren<CapsuleCollider>()))
+                .Concat(gen.LampTransforms.Where(t => t != null).Select(t => (t, t.GetComponentsInChildren<Collider>().FirstOrDefault(x => x.enabled && !x.isTrigger)))))
             {
-                if (t == null) continue;
-                var c = t.GetComponentInChildren<CapsuleCollider>();
                 if (c == null || c.isTrigger) continue;
                 var k = TreeKey(t.position);
-                if (!_treeCells.TryGetValue(k, out var l)) _treeCells[k] = l = new List<(Transform, CapsuleCollider)>();
+                if (!_treeCells.TryGetValue(k, out var l)) _treeCells[k] = l = new List<(Transform, Collider)>();
                 l.Add((t, c));
             }
         }
         if (_treeSegCells == null) _treeSegCells = new Dictionary<(int, int), List<TreeSeg>>();
         // the trunk's middle and its collider's reach about it, flat
-        float Reach(CapsuleCollider c, out Vector3 mid) { mid = c.transform.TransformPoint(c.center); var ls = c.transform.lossyScale; return Mathf.Min(1.2f, c.radius * Mathf.Max(Mathf.Abs(ls.x), Mathf.Abs(ls.z))); }
+        float Reach(Collider c, out Vector3 mid)
+        {
+            if (c is CapsuleCollider cc) { mid = cc.transform.TransformPoint(cc.center); var ls = cc.transform.lossyScale; return Mathf.Min(1.2f, cc.radius * Mathf.Max(Mathf.Abs(ls.x), Mathf.Abs(ls.z))); }
+            var b = c.bounds; mid = b.center; return Mathf.Min(1.2f, Mathf.Max(b.extents.x, b.extents.z));
+        }
         // this call's lanes in pieces, each also in the cells it passes (with 4 m round it: a trunk's reach and the margin)
         var segs = new List<TreeSeg>();
         foreach (var lane in lanes.Where(l => l != null && l.Count > 1))
@@ -2844,7 +2849,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
         int moved = 0, hidden = 0;
         // the trees near this call's lanes (found once: a moved trunk stays in its old cell, within a few metres)
-        var near = new HashSet<(Transform t, CapsuleCollider c)>();
+        var near = new HashSet<(Transform t, Collider c)>();
         foreach (var g in segs)
         {
             var b = g.A + g.Dir * g.Len;
@@ -2893,7 +2898,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         if (moved + hidden > 0) Physics.SyncTransforms();
         TreesMovedOffLanes += moved; TreesHiddenInLanes += hidden;
-        if (half > 0.9f || TrafficCar.DebugTraffic) Debug.Log($"MapTraffic: {moved} street trees moved off {(half > 0.9f ? "the car lanes" : "a cycle route")}, {hidden} hidden (in a lane however moved)");
+        if (half > 0.9f || TrafficCar.DebugTraffic) Debug.Log($"MapTraffic: {moved} street trees and lamps moved off {(half > 0.9f ? "the car lanes" : "a cycle route")}, {hidden} hidden (in a lane however moved)");
     }
 
     /// <summary>Whether a car lane (another route) or a cycle route that crosses the direction <paramref name="dir"/> (at

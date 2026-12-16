@@ -63,6 +63,8 @@ public partial class OsmMapGenerator
     public readonly List<Road> Roads = new List<Road>();
     /// <summary>The trees placed (they sway in the wind: TreeSway).</summary>
     public readonly List<Transform> TreeTransforms = new List<Transform>();
+    /// <summary>The street lamps (their poles: MapTraffic keeps them off the traffic's lines, as the trees).</summary>
+    public readonly List<Transform> LampTransforms = new List<Transform>();
     public readonly List<List<Vector3>> CyclePaths = new List<List<Vector3>>();
     public readonly List<List<Vector3>> Pavements = new List<List<Vector3>>();
     /// <summary>The pavement lines that cross a road (footway=crossing): walked along, but no place to start on.</summary>
@@ -2636,6 +2638,7 @@ public partial class OsmMapGenerator
                 CullWhenSmall(go, 0.008f);
                 go.transform.localScale *= Mathf.Clamp(r.Float("height", lampHeight) / lampHeight, 0.4f, 2.2f);
                 PoleOnlySolid(go);
+                LampTransforms.Add(go.transform);
                 n++;
             }
             RealDataCredits.Add($"{n} street lights: {lampCredit}");
@@ -2650,6 +2653,7 @@ public partial class OsmMapGenerator
                 go.name = "StreetLamp";
                 CullWhenSmall(go, 0.008f);
                 PoleOnlySolid(go);
+                LampTransforms.Add(go.transform);
             }
         if (LampPartsLeftOpen > 0) Debug.Log($"OsmMap: {LampPartsLeftOpen} lamp arms and heads left without a collider (the poles keep theirs)");
         if (lampsMoved > 0) Debug.Log($"OsmMap: {lampsMoved} street lamps moved out of the carriageway to its edge");
