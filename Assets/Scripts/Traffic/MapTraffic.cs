@@ -404,7 +404,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         BuildJunctions(gen.Roads);
         _correctedLanes = lanes;
         foreach (var lane in lanes) { EaseBends(lane); Routes.Add(MakeCircuit(lane, Routes.Count)); }
-        TreesOffLanes(lanes, 1.05f);
+        TreesOffLanes(Routes.Select(DrivenLine), 1.05f);
         RoadSpeedLimits.Build(gen.Roads);
         RoadLanes.Build(gen.Roads);
         BusStops.Build(gen.BusStopPoints);
@@ -1437,7 +1437,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             placed.Add(rp.position); placedLane.Add((rp.position, rp.direction));
             // (the lanes a car keeps clear of, built again with it: the cyclists come over some seconds while the cars drive,
             // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
-            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { ride.Waypoints.Where(w => w != null).Select(w => w.position).ToList() }, 0.4f); }
+            if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { DrivenLine(ride) }, 0.4f); }
             var pos = rp.position;
             if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
             var dir = rp.direction; dir.y = 0;
@@ -2730,84 +2730,175 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
     /// <summary>Street trees moved off the traffic's lanes, and those hidden (still in one after the move).</summary>
     public static int TreesMovedOffLanes, TreesHiddenInLanes;
-    Dictionary<(int, int), List<(Transform t, CapsuleCollider c)>> _treeCells;
+    Dictionary<(int, int), List<(Transform t, Collider c)>> _treeCells;
+    /// <summary>A piece of a lane whose vehicles a trunk keeps clear of: its ends, its direction and length, how far the
+    /// lane turns there (degrees, positive to the right) and the vehicles' half width.</summary>
+    struct TreeSeg { public Vector3 A, Dir, Side; public float Len, Turn, Half; }
+    // (every lane cleared so far, in 4 m cells: the car lanes when the traffic is built, each cycle route when its first
+    // cyclists come, the participant's riding line)
+    Dictionary<(int, int), List<TreeSeg>> _treeSegCells;
+    const float TreeCell = 4f;
+    static (int, int) TreeKey(Vector3 q) => (Mathf.FloorToInt(q.x / TreeCell), Mathf.FloorToInt(q.z / TreeCell));
+
+    /// <summary>The line a route's vehicles follow: its spline every 2 m (between its points it bends away from the straight
+    /// lines through them: a trunk 0.9 m beside a car's way north of De Zaale had stood clear of those).</summary>
+    static List<Vector3> DrivenLine(WaypointCircuit c)
+    {
+        var line = new List<Vector3>();
+        if (c == null) return line;
+        float len = c.OpenLength > 0f ? c.OpenLength : c.Length;
+        for (float d = 0f; d < len; d += 2f) line.Add(c.GetRoutePoint(d).position);
+        if (len > 0f) line.Add(c.GetRoutePoint(len).position);
+        return line;
+    }
+
+    /// <summary>How much nearer than it may (m; 0 or less: clear) a trunk (its middle, its collider's reach) stands to a
+    /// lane's piece, and the way straight off the piece's line through it.</summary>
+    static float TreeLack(in TreeSeg g, Vector3 mid, float r, out Vector3 away)
+    {
+        var am = mid - g.A; am.y = 0f;
+        // (from the piece's nearest point, its ends included: a trunk by the outside of a bend lies beyond the ends of both
+        // pieces there)
+        float u = Mathf.Clamp(Vector3.Dot(am, g.Dir), 0f, g.Len);
+        away = am - g.Dir * u; float dist = away.magnitude;
+        float need = g.Half + 0.15f + r + 0.2f;
+        // (more on the inside of a bend: up to 1 m at 45 degrees and more; turning right, positive, the inside is on the
+        // right, the side vector's way)
+        if (Mathf.Abs(g.Turn) > 5f && Vector3.Dot(am, g.Side) * g.Turn > 0f) need += Mathf.Clamp01(Mathf.Abs(g.Turn) / 45f);
+        // (and a car's on the outside, where its front corner swings out: 0.8 m at 45 degrees; one turning right on the TU/e
+        // campus stopped 2.4 m short of a trunk 1.95 m outside its line)
+        else if (g.Half > 0.9f && Mathf.Abs(g.Turn) > 5f) need += 0.8f * Mathf.Clamp01(Mathf.Abs(g.Turn) / 45f);
+        away = dist > 0.05f ? away / dist : (Vector3.Dot(am, g.Side) >= 0f ? g.Side : -g.Side);
+        return need - dist;
+    }
+
+    /// <summary>The most a trunk lacks against any lane cleared so far, near it.</summary>
+    float TreeWorstLack(Vector3 mid, float r, float y)
+    {
+        float worst = float.NegativeInfinity;
+        var k = TreeKey(mid);
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (!_treeSegCells.TryGetValue((k.Item1 + dx, k.Item2 + dz), out var list)) continue;
+                foreach (var g in list) if (Mathf.Abs(g.A.y - y) <= 3f) worst = Mathf.Max(worst, TreeLack(g, mid, r, out _));
+            }
+        return worst;
+    }
+
     /// <summary>
-    /// The trunks of the street trees clear of these lanes' vehicles (half a body's width, `half`, and the traffic's 0.15 m
-    /// beside it): moved straight off the lane to that distance, or hidden where that puts them in another lane. The map
-    /// moves trees out of the carriageway by OpenStreetMap's width of the road, and the register's trees stand where the
-    /// city measured them; where the lanes run wider, a trunk (its collider 0.5 m round, scaled with the tree up to twice
-    /// that) stood in a car's way: in Eindhoven's rush hour a car stopped 0.0 m short of one for good, and the main road's
-    /// traffic queued behind it 450 m back.
+    /// The trunks of the street trees (and the poles of the street lamps) clear of these lanes' vehicles (half a body's width, `half`, and the traffic's 0.15 m
+    /// beside it): moved straight off the lane to that distance, or across it to its other side where that puts them in
+    /// another lane cleared before, or hidden where both do. The map moves trees out of the carriageway by OpenStreetMap's
+    /// width of the road, and the register's trees stand where the city measured them; where the lanes run wider, a trunk
+    /// (its collider 0.5 m round, scaled with the tree up to twice that) stood in a car's way: in Eindhoven's rush hour a car
+    /// stopped 0.0 m short of one for good, and the main road's traffic queued behind it 450 m back. Each cycle route is
+    /// cleared when its first cyclists come, after the car lanes: a trunk moved off a cycle path beside De Zaale stood 0.6 m
+    /// from a car's line, and one moved off a car lane stood on a cycle route's line, each holding a queue; riders were held
+    /// 10 s by register lamps 0.7-1 m beside a cycle route's line.
     /// </summary>
     void TreesOffLanes(IEnumerable<List<Vector3>> lanes, float half)
     {
         var gen = OsmMap.Current != null ? OsmMap.Current.Generator : null;
         if (gen == null) return;
-        const float cell = 4f;
-        (int, int) Key(Vector3 q) => (Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.z / cell));
         if (_treeCells == null)
         {
-            _treeCells = new Dictionary<(int, int), List<(Transform, CapsuleCollider)>>();
-            foreach (var t in gen.TreeTransforms)
+            _treeCells = new Dictionary<(int, int), List<(Transform, Collider)>>();
+            // (the trees by their trunks; the lamps by their poles, the only part of them with a collider low down)
+            foreach (var (t, c) in gen.TreeTransforms.Where(t => t != null).Select(t => (t, (Collider)t.GetComponentInChildren<CapsuleCollider>()))
+                .Concat(gen.LampTransforms.Where(t => t != null).Select(t => (t, t.GetComponentsInChildren<Collider>().FirstOrDefault(x => x.enabled && !x.isTrigger)))))
             {
-                if (t == null) continue;
-                var c = t.GetComponentInChildren<CapsuleCollider>();
                 if (c == null || c.isTrigger) continue;
-                var k = Key(t.position);
-                if (!_treeCells.TryGetValue(k, out var l)) _treeCells[k] = l = new List<(Transform, CapsuleCollider)>();
+                var k = TreeKey(t.position);
+                if (!_treeCells.TryGetValue(k, out var l)) _treeCells[k] = l = new List<(Transform, Collider)>();
                 l.Add((t, c));
             }
         }
+        if (_treeSegCells == null) _treeSegCells = new Dictionary<(int, int), List<TreeSeg>>();
         // the trunk's middle and its collider's reach about it, flat
-        float Reach(CapsuleCollider c, out Vector3 mid) { mid = c.transform.TransformPoint(c.center); var ls = c.transform.lossyScale; return Mathf.Min(1.2f, c.radius * Mathf.Max(Mathf.Abs(ls.x), Mathf.Abs(ls.z))); }
+        float Reach(Collider c, out Vector3 mid)
+        {
+            if (c is CapsuleCollider cc) { mid = cc.transform.TransformPoint(cc.center); var ls = cc.transform.lossyScale; return Mathf.Min(1.2f, cc.radius * Mathf.Max(Mathf.Abs(ls.x), Mathf.Abs(ls.z))); }
+            var b = c.bounds; mid = b.center; return Mathf.Min(1.2f, Mathf.Max(b.extents.x, b.extents.z));
+        }
+        // this call's lanes in pieces, each also in the cells it passes (with 4 m round it: a trunk's reach and the margin)
+        var segs = new List<TreeSeg>();
+        foreach (var lane in lanes.Where(l => l != null && l.Count > 1))
+            for (int i = 0; i + 1 < lane.Count; i++)
+            {
+                Vector3 a = lane[i], b = lane[i + 1];
+                var ab = b - a; ab.y = 0f; float len = ab.magnitude;
+                if (len < 1e-3f) continue;
+                var dir = ab / len;
+                // (how far the lane turns over some 5 m either way, and to which side: a vehicle turning keeps inside the
+                // line, its body sweeping further in; in Eindhoven a car turning right stopped for good 0.0 m short of a
+                // trunk 1.95 m inside the lane's line)
+                var dIn = Flat(lane[Mathf.Min(i + 1, lane.Count - 1)] - lane[Mathf.Max(0, i - 2)]);
+                var dOut = Flat(lane[Mathf.Min(i + 4, lane.Count - 1)] - lane[Mathf.Min(i + 1, lane.Count - 1)]);
+                float turn = dIn.sqrMagnitude > 1e-4f && dOut.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(dIn, dOut, Vector3.up) : 0f;
+                var g = new TreeSeg { A = a, Dir = dir, Side = new Vector3(dir.z, 0f, -dir.x), Len = len, Turn = turn, Half = half };
+                segs.Add(g);
+                int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - 4f) / TreeCell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x) + 4f) / TreeCell);
+                int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - 4f) / TreeCell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z) + 4f) / TreeCell);
+                for (int cx = x0; cx <= x1; cx++)
+                    for (int cz = z0; cz <= z1; cz++)
+                    {
+                        if (!_treeSegCells.TryGetValue((cx, cz), out var l)) _treeSegCells[(cx, cz)] = l = new List<TreeSeg>();
+                        l.Add(g);
+                    }
+            }
         int moved = 0, hidden = 0;
-        var lanesList = lanes.Where(l => l != null && l.Count > 1).ToList();
-        foreach (var pass in new[] { 0, 1 })
-            foreach (var lane in lanesList)
-                for (int i = 0; i + 1 < lane.Count; i++)
-                {
-                    Vector3 a = lane[i], b = lane[i + 1];
-                    var ab = b - a; ab.y = 0f; float len = ab.magnitude;
-                    if (len < 1e-3f) continue;
-                    var dir = ab / len; var side = new Vector3(dir.z, 0f, -dir.x);
-                    // (how far the lane turns over some 5 m either way, and to which side: a vehicle turning keeps inside the
-                    // line, its body sweeping further in; in Eindhoven a car turning right stopped for good 0.0 m short of a
-                    // trunk 1.95 m inside the lane's line)
-                    var dIn = Flat(lane[Mathf.Min(i + 1, lane.Count - 1)] - lane[Mathf.Max(0, i - 2)]);
-                    var dOut = Flat(lane[Mathf.Min(i + 4, lane.Count - 1)] - lane[Mathf.Min(i + 1, lane.Count - 1)]);
-                    float turn = dIn.sqrMagnitude > 1e-4f && dOut.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(dIn, dOut, Vector3.up) : 0f;
-                    int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - 4f) / cell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x) + 4f) / cell);
-                    int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - 4f) / cell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z) + 4f) / cell);
-                    for (int cx = x0; cx <= x1; cx++)
-                        for (int cz = z0; cz <= z1; cz++)
-                        {
-                            if (!_treeCells.TryGetValue((cx, cz), out var list)) continue;
-                            foreach (var (t, c) in list)
+        // the trees near this call's lanes (found once: a moved trunk stays in its old cell, within a few metres)
+        var near = new HashSet<(Transform t, Collider c)>();
+        foreach (var g in segs)
+        {
+            var b = g.A + g.Dir * g.Len;
+            int x0 = Mathf.FloorToInt((Mathf.Min(g.A.x, b.x) - 4f) / TreeCell), x1 = Mathf.FloorToInt((Mathf.Max(g.A.x, b.x) + 4f) / TreeCell);
+            int z0 = Mathf.FloorToInt((Mathf.Min(g.A.z, b.z) - 4f) / TreeCell), z1 = Mathf.FloorToInt((Mathf.Max(g.A.z, b.z) + 4f) / TreeCell);
+            for (int cx = x0; cx <= x1; cx++)
+                for (int cz = z0; cz <= z1; cz++)
+                    if (_treeCells.TryGetValue((cx, cz), out var list))
+                        foreach (var tc in list) if (tc.t != null && tc.t.gameObject.activeSelf && Mathf.Abs(tc.t.position.y - g.A.y) <= 3f) near.Add(tc);
+        }
+        foreach (var (t, c) in near)
+        {
+            // off each of this call's pieces it stands too near, in turn, checking the place against every lane cleared so far
+            for (int step = 0; step < 4 && t.gameObject.activeSelf; step++)
+            {
+                float r = Reach(c, out var mid);
+                float lack = float.NegativeInfinity; Vector3 away = Vector3.zero; TreeSeg worst = default;
+                var k = TreeKey(mid);
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++)
+                        if (_treeSegCells.TryGetValue((k.Item1 + dx, k.Item2 + dz), out var list))
+                            foreach (var g in list)
                             {
-                                if (t == null || !t.gameObject.activeSelf || Mathf.Abs(t.position.y - a.y) > 3f) continue;
-                                float r = Reach(c, out var mid);
-                                // (from the segment's nearest point, its ends included: a trunk by the outside of a bend lies
-                                // beyond the ends of both segments there)
-                                var am = mid - a; am.y = 0f;
-                                float u = Mathf.Clamp(Vector3.Dot(am, dir), 0f, len);
-                                var away = am - dir * u; float dist = away.magnitude, need = half + 0.15f + r + 0.2f;
-                                // (more on the inside of a bend: up to 1 m at 45 degrees and more; turning right, positive, the
-                                // inside is on the right, the side vector's way)
-                                if (Mathf.Abs(turn) > 5f && Vector3.Dot(am, side) * turn > 0f) need += Mathf.Clamp01(Mathf.Abs(turn) / 45f);
-                                if (dist >= need) continue;
-                                if (pass == 0)
-                                {
-                                    var push = dist > 0.05f ? away / dist : (Vector3.Dot(am, side) >= 0f ? side : -side);
-                                    t.position += push * (need + 0.05f - dist);
-                                    moved++;
-                                }
-                                else { t.gameObject.SetActive(false); hidden++; }
+                                if (Mathf.Abs(g.A.y - t.position.y) > 3f) continue;
+                                float l = TreeLack(g, mid, r, out var aw);
+                                if (l > lack) { lack = l; away = aw; worst = g; }
                             }
-                        }
-                }
+                if (lack <= 0f) break;
+                // straight off that lane; else across it to its other side (as far beyond its line as it must be)
+                var tryOff = away * (lack + 0.05f);
+                var am = Flat(mid - worst.A); float u = Mathf.Clamp(Vector3.Dot(am, worst.Dir), 0f, worst.Len);
+                var across = -away * (2f * (am - worst.Dir * u).magnitude + lack + 0.05f);
+                var p0 = t.position;
+                t.position = p0 + tryOff;
+                if (TreeWorstLack(mid + tryOff, r, t.position.y) <= 0f) { moved++; break; }
+                t.position = p0 + across;
+                if (TreeWorstLack(mid + across, r, t.position.y) <= 0f) { moved++; break; }
+                t.position = p0 + tryOff;
+                if (step == 3) { t.gameObject.SetActive(false); hidden++; }
+            }
+            if (t.gameObject.activeSelf)
+            {
+                float r = Reach(c, out var mid);
+                if (TreeWorstLack(mid, r, t.position.y) > 0f) { t.gameObject.SetActive(false); hidden++; }
+            }
+        }
         if (moved + hidden > 0) Physics.SyncTransforms();
         TreesMovedOffLanes += moved; TreesHiddenInLanes += hidden;
-        if (half > 0.9f) Debug.Log($"MapTraffic: {moved} street trees moved off the car lanes, {hidden} hidden (still in a lane after the move)");
+        if (half > 0.9f || TrafficCar.DebugTraffic) Debug.Log($"MapTraffic: {moved} street trees and lamps moved off {(half > 0.9f ? "the car lanes" : "a cycle route")}, {hidden} hidden (in a lane however moved)");
     }
 
     /// <summary>Whether a car lane (another route) or a cycle route that crosses the direction <paramref name="dir"/> (at

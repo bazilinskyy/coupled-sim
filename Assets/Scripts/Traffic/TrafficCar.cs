@@ -2074,6 +2074,14 @@ public class TrafficCar : MonoBehaviour
 
     // ---- two-way roads: making room for oncoming traffic on a narrow road, and passing cyclists
     float _edge, _pass, _nextTwoWay, _roomAt = -10f, _room; int _kerbSide = 1; Transform _passing;
+    /// <summary>-debugTraffic: the first of the standing queue a standing vehicle is in (following the vehicles it waits
+    /// for, up to 60).</summary>
+    static TrafficCar QueueHead(TrafficCar x, HashSet<Transform> standing)
+    {
+        for (int i = 0; i < 60 && x._blocker != null && standing.Contains(x._blocker) && x._blocker.TryGetComponent<TrafficCar>(out var b) && b != x; i++) x = b;
+        return x;
+    }
+
     /// <summary>-debugTraffic: oncoming vehicles passed edging towards the verge, and cyclists passed.</summary>
     public static int EdgedPasses, RiderPasses;
 
@@ -2220,13 +2228,15 @@ public class TrafficCar : MonoBehaviour
         return false;
     }
 
-    /// <summary>How far (m, up to 0.9) it can move towards its verge here and over the next 16 m: the ground under its
+    /// <summary>How far (m, up to 0.9) it can move towards its verge here and over the next 16 m (every 4 m): the ground under its
     /// outer wheels carriageway, paving, grass or bare (not a cycle path, nor a pavement), nothing fixed (a post, a tree,
     /// a wall, a parked car) within 0.1 m of its side.</summary>
     float VergeRoom(float start)
     {
         float room = 0.9f;
-        for (float d = 0f; d <= 16f && room > 0f; d += 8f)
+        // (every 4 m: a car's body checked at points 8 m apart missed a trunk between them, and a car edging over for an
+        // oncoming one on De Zaale stood against it, the traffic queued behind)
+        for (float d = 0f; d <= 16f && room > 0f; d += 4f)
         {
             var rp = _circuit.GetRoutePoint(start + d); var dd = Flat(rp.direction).normalized;
             var side = Vector3.Cross(Vector3.up, dd) * _kerbSide;
@@ -2535,6 +2545,13 @@ public class TrafficCar : MonoBehaviour
             int il = 0, ir = 0;
             foreach (var x in _cars) if (x.tc != null && x.tc._blinkers != null) { if (x.tc._blinkers.State == BlinkerState.Left) il++; else if (x.tc._blinkers.State == BlinkerState.Right) ir++; }
             Debug.Log($"TrafficDebug: indicating now: {il} left, {ir} right; pedestrians {_pedestrians.Count}, animals {_animals.Count}");
+            // the queues: vehicles standing, and what the first of each waits for (one not standing behind another standing)
+            var standing = _cars.Where(x => x.tc != null && x.t != null && x.tc.Speed < 0.5f).Select(x => x.tc).ToList();
+            var standingSet = new HashSet<Transform>(standing.Select(x => x.transform));
+            var heads = standing.Where(x => x._blocker == null || !standingSet.Contains(x._blocker)).ToList();
+            Debug.Log($"TrafficDebug: standing {standing.Count} ({standing.Count(x => x.IsRider)} riders), queue heads {heads.Count}: "
+                + string.Join("; ", heads.Select(x => (x, n: standing.Count(y => QueueHead(y, standingSet) == x))).OrderByDescending(q => q.n).Take(8)
+                    .Select(q => $"{q.n} behind {q.x.name} at ({q.x.transform.position.x:F0},{q.x.transform.position.z:F0}): {q.x.LeaderDescription}")));
             // the vehicles the last check has held for more than 10 s (its rules wanted to go on: a deadlock, or a path
             // through something fixed)
             var heldLong = _cars.Where(x => x.tc != null && x.tc._guardSince >= 0f && Time.time - x.tc._guardSince > 10f).Select(x => x.tc).ToList();
