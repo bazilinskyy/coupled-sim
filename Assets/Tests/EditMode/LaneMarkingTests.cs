@@ -69,6 +69,16 @@ namespace CoupledSim.Tests
             Assert.AreEqual(left, l, "left");
         }
 
+        [TestCase("paving_stones", "Netherlands", "Bricks")]
+        [TestCase("paving_stones", "Peru", "Cobblestones")]
+        [TestCase("bricks", "Peru", "Bricks")]
+        [TestCase("sett", "Belgium", "Cobblestones")]
+        [TestCase(null, "Peru", "Asphalt")]
+        public void RoadSurfaces(string surface, string country, string expected)
+        {
+            Assert.AreEqual(expected, Gen.GetMethod("Surface").Invoke(null, new object[] { surface, country }).ToString());
+        }
+
         [TestCase("Acer palmatum", "deciduous")]
         [TestCase("Phoenix canariensis", "palm")]
         [TestCase("Cabbage palm", "palm")]
