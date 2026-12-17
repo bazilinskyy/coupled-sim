@@ -19,20 +19,31 @@ public partial class OsmMapGenerator
 
     static readonly string[] Conifers = { "pinus", "picea", "abies", "taxus", "thuja", "larix", "pseudotsuga", "metasequoia", "taxodium",
         "chamaecyparis", "cupressus", "juniperus", "cedrus", "sequoia", "sequoiadendron", "tsuga", "cryptomeria", "araucaria", "cupressocyparis", "xcupressocyparis" };
-    static readonly string[] Palms = { "phoenix", "washingtonia", "trachycarpus", "chamaerops", "livistona", "syagrus", "butia", "archontophoenix", "howea", "cocos", "roystonea", "sabal", "arecaceae" };
+    static readonly string[] Palms = { "phoenix", "washingtonia", "trachycarpus", "chamaerops", "livistona", "syagrus", "butia", "archontophoenix", "howea", "cocos", "roystonea", "sabal", "arecaceae",
+        "cordyline" };   // (a cabbage tree: a tuft of long leaves on a bare stem, as a palm)
+    /// <summary>Broadleaved trees that keep their leaves through the winter (genus, or genus and species): the street trees
+    /// of mild climates (Sydney's brush boxes and figs, Wellington's pōhutukawa, the Mediterranean's holm oaks and olives),
+    /// which stood bare in June with the deciduous ones.</summary>
+    static readonly string[] EvergreenBroadleaves = { "eucalyptus", "corymbia", "angophora", "lophostemon", "tristaniopsis", "waterhousea",
+        "syzygium", "acmena", "melaleuca", "callistemon", "flindersia", "cupaniopsis", "elaeocarpus", "banksia", "grevillea robusta",
+        "brachychiton", "harpephyllum", "ficus", "metrosideros", "myoporum", "pseudopanax", "pittosporum", "corynocarpus", "vitex lucens",
+        "knightia", "alectryon", "quercus ilex", "quercus suber", "quercus virginiana", "quercus agrifolia", "magnolia grandiflora",
+        "ligustrum lucidum", "olea", "laurus", "ceratonia", "schinus", "cinnamomum", "camphora", "arbutus", "ilex", "prunus laurocerasus",
+        "eriobotrya", "citrus", "nerium", "casuarina", "allocasuarina", "acacia", "agonis", "lagunaria", "photinia" };
     static readonly System.Text.RegularExpressions.Regex PalmWordRegex = new System.Text.RegularExpressions.Regex(@"\bpalms?\b", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    /// <summary>"conifer", "palm" or "deciduous" from a species name or OSM tags.</summary>
-    public static string TreeKind(string species, string leafType = null)
+    /// <summary>"conifer", "palm", "evergreen" (broadleaved, in leaf all year) or "deciduous" from a species name or OSM tags.</summary>
+    public static string TreeKind(string species, string leafType = null, string leafCycle = null)
     {
         if (leafType == "needleleaved") return "conifer";
-        if (string.IsNullOrEmpty(species)) return "deciduous";
+        if (string.IsNullOrEmpty(species)) return leafCycle == "evergreen" ? "evergreen" : "deciduous";
         var s = species.ToLowerInvariant();
         // the genus (the first word) or a common name with the word palm (not "Acer palmatum")
         foreach (var g in Palms) if (s.StartsWith(g) || s.Contains(" " + g)) return "palm";
         if (PalmWordRegex.IsMatch(s)) return "palm";
         foreach (var g in Conifers) if (s.StartsWith(g) || s.Contains("(" + g)) return "conifer";
-        return "deciduous";
+        foreach (var g in EvergreenBroadleaves) if (s.StartsWith(g) || s.Contains("(" + g)) return "evergreen";
+        return leafCycle == "evergreen" ? "evergreen" : "deciduous";
     }
 
     void TreeMaterials()
