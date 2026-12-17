@@ -5237,11 +5237,18 @@ public partial class OsmMapGenerator
 
     public enum RoadSurface { Asphalt, Bricks, Cobblestones, Gravel }
 
-    static RoadSurface SurfaceOf(OsmWay w)
+    RoadSurface SurfaceOf(OsmWay w) => Surface(w.Tag("surface"), _map.Country);
+
+    /// <summary>A road's surface from its surface tag. Paving stones are red brick (klinkers) in the Netherlands and
+    /// Belgium, where streets are paved with them; elsewhere they are grey stone or concrete, drawn as setts (Cusco's
+    /// stone-paved centre came out as Dutch red brick).</summary>
+    public static RoadSurface Surface(string surface, string country)
     {
-        switch (w.Tag("surface") ?? "")
+        bool klinkers = country == "Netherlands" || country == "Belgium";
+        switch (surface ?? "")
         {
-            case "paving_stones": case "bricks": case "brick": case "paving_stones:30": return RoadSurface.Bricks;
+            case "paving_stones": case "paving_stones:30": return klinkers ? RoadSurface.Bricks : RoadSurface.Cobblestones;
+            case "bricks": case "brick": return RoadSurface.Bricks;
             case "sett": case "cobblestone": case "unhewn_cobblestone": case "cobblestone:flattened": return RoadSurface.Cobblestones;
             case "gravel": case "fine_gravel": case "unpaved": case "compacted": case "dirt": case "ground": case "pebblestone": return RoadSurface.Gravel;
             default: return RoadSurface.Asphalt;
