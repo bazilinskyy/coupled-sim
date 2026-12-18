@@ -2747,13 +2747,15 @@ public partial class OsmMapGenerator
         PavementsOntoTopography();
         RemoveBlockedParkedCars();
         FurnitureOutOfTrees(root);
+        Physics.SyncTransforms();
+        if (Aerial == null && !TopographyGround && !_noOpenLand) OpenLand(world, grass, gravel);
         // grass blades where grass is on top (not where a road, path, building or tree stands on the green area)
         Physics.SyncTransforms();
         EmitGrassBlades(world, _grassMeshes, q =>
         {
             if (!Physics.Raycast(new Vector3(q.X, 20f, q.Y), Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore)) return true;
             var n = hit.collider.name;
-            return !(n == "Green areas" || n == "BGT green areas");
+            return !(n == "Green areas" || n == "BGT green areas" || n == "Ground open land");
         });
         EmitShrubs(world);
         GroundShoulders(world, waterIndex);
@@ -3621,12 +3623,16 @@ public partial class OsmMapGenerator
     /// the class merge along a row, up to 8 m (the terrain lifts the mesh by its vertices). UVs in metres /
     /// <paramref name="uvMetres"/>.
     /// </summary>
-    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres)
+    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres);
+
+    /// <summary>The cells of class <paramref name="cls"/> in a square grid of n x n cells centred on the map's origin
+    /// (<paramref name="half"/> metres each way), as one surface with smooth edges along the class's borders.</summary>
+    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres)
     {
         var mb = new MeshBuilder();
-        var a = Aerial; int n = a.ClassN; float cell = 2f * a.HalfSize / n;
-        bool In(int i, int j) => i >= 0 && j >= 0 && i < n && j < n && a.Classes[j * n + i] == cls;
-        Vector3 At(float i, float j) { float x = -a.HalfSize + (i + 0.5f) * cell, z = -a.HalfSize + (j + 0.5f) * cell; return new Vector3(x, y, z); }
+        float cell = 2f * half / n;
+        bool In(int i, int j) => i >= 0 && j >= 0 && i < n && j < n && classes[j * n + i] == cls;
+        Vector3 At(float i, float j) { float x = -half + (i + 0.5f) * cell, z = -half + (j + 0.5f) * cell; return new Vector3(x, y, z); }
         void Tri(Vector3 p0, Vector3 p1, Vector3 p2)
         {
             int k = mb.V.Count;

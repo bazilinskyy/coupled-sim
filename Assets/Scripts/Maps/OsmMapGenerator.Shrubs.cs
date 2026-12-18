@@ -113,7 +113,7 @@ public partial class OsmMapGenerator
                         // on grass (not paving, water, a building, a bridge deck, a car park)
                         if (!Physics.Raycast(new Vector3(q.X, 60f, q.Y), Vector3.down, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore)) { notGrass++; hitNames["(nothing)"] = hitNames.TryGetValue("(nothing)", out var c0) ? c0 + 1 : 1; continue; }
                         var nm = hit.collider.name;
-                        if (!(nm == "Ground grass" || nm == "Ground lawn" || nm == "Green areas" || nm == "BGT green areas")) { notGrass++; hitNames[nm] = hitNames.TryGetValue(nm, out var c1) ? c1 + 1 : 1; continue; }
+                        if (!(nm == "Ground grass" || nm == "Ground lawn" || nm == "Ground open land" || nm == "Green areas" || nm == "BGT green areas")) { notGrass++; hitNames[nm] = hitNames.TryGetValue(nm, out var c1) ? c1 + 1 : 1; continue; }
                         taken.Add(cell);
                         float pick = R(); int kind = 0;
                         for (float acc = kinds[0]; kind < 3 && pick > acc; acc += kinds[++kind]) { }
