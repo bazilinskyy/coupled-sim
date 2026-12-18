@@ -1227,10 +1227,12 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
     void CollectLeafy()
     {
         if (_leafy.Count > 0) return;
-        var trees = OsmMap.Current != null && OsmMap.Current.Generator != null ? OsmMap.Current.Generator.TreeTransforms : null;
+        var gen = OsmMap.Current != null ? OsmMap.Current.Generator : null;
+        var trees = gen != null ? gen.TreeTransforms : null;
         if (trees == null) return;
+        // (not the evergreen broadleaves: they stay green and in leaf through the winter)
         foreach (var t in trees)
-            if (t != null)
+            if (t != null && !gen.EvergreenTrees.Contains(t))
                 foreach (var r in t.GetComponentsInChildren<Renderer>())
                 {
                     var mats = r.sharedMaterials;

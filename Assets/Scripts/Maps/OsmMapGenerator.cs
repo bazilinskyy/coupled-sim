@@ -63,6 +63,9 @@ public partial class OsmMapGenerator
     public readonly List<Road> Roads = new List<Road>();
     /// <summary>The trees placed (they sway in the wind: TreeSway).</summary>
     public readonly List<Transform> TreeTransforms = new List<Transform>();
+    /// <summary>The broadleaved trees of <see cref="TreeTransforms"/> that keep their leaves in winter (EnvironmentController
+    /// leaves them green when the others are bare or turning).</summary>
+    public readonly HashSet<Transform> EvergreenTrees = new HashSet<Transform>();
     /// <summary>The street lamps (their poles: MapTraffic keeps them off the traffic's lines, as the trees).</summary>
     public readonly List<Transform> LampTransforms = new List<Transform>();
     public readonly List<List<Vector3>> CyclePaths = new List<List<Vector3>>();
@@ -2704,6 +2707,7 @@ public partial class OsmMapGenerator
                     }
                     CullWhenSmall(go, 0.02f);
                     TreeTransforms.Add(go.transform);
+                    if (kind == "evergreen") EvergreenTrees.Add(go.transform);
                     n++;
                 }
                 RealDataCredits.Add($"{n} trees: {treeCredit}");
@@ -2725,13 +2729,15 @@ public partial class OsmMapGenerator
                 p = OffCarriageway(p);
                 int pick = rng.Next(_assets.Trees.Length); float yaw = (float)rng.NextDouble() * 360f;
                 // needle-leaved trees and palms (OSM: leaf_type, genus, species, taxon) get their own shapes
-                var okind = TreeKind(n.Tag("genus") ?? n.Tag("species") ?? n.Tag("taxon") ?? n.Tag("species:en"), n.Tag("leaf_type"));
+                var okind = TreeKind(n.Tag("genus") ?? n.Tag("species") ?? n.Tag("taxon") ?? n.Tag("species:en"), n.Tag("leaf_type"), n.Tag("leaf_cycle"));
                 float oh = ParseMetres(n.Tag("height"), okind == "palm" ? 9f : 12f);
-                var tree = okind == "deciduous" ? UnityEngine.Object.Instantiate(_assets.Trees[pick], P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props)
+                var tree = okind == "deciduous" || okind == "evergreen" ? UnityEngine.Object.Instantiate(_assets.Trees[pick], P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props)
                                                 : MakeTree(okind, P(p, 0.1f), Mathf.Clamp(oh, 3f, 35f), yaw, props, (int)(n.Id % 3));
                 CullWhenSmall(tree, 0.02f);
                 TreeTransforms.Add(tree.transform);
+                if (okind == "evergreen") EvergreenTrees.Add(tree.transform);
             }
+            if (EvergreenTrees.Count > 0) Debug.Log($"OsmMap: {EvergreenTrees.Count} broadleaved trees evergreen (in leaf through the winter) by their species or leaf_cycle");
             if (treesMoved > 0) Debug.Log($"OsmMap: {treesMoved} trees moved out of the carriageway to its edge");
             if (treesOffCyclePaths > 0) Debug.Log($"OsmMap: {treesOffCyclePaths} trees moved off cycle paths to their side");
         }

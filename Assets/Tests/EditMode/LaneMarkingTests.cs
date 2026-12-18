@@ -84,9 +84,23 @@ namespace CoupledSim.Tests
         [TestCase("Cabbage palm", "palm")]
         [TestCase("Pinus nigra", "conifer")]
         [TestCase("Platanus x hispanica", "deciduous")]
+        [TestCase("Lophostemon confertus", "evergreen")]
+        [TestCase("Ficus microcarpa var hillii", "evergreen")]
+        [TestCase("Metrosideros excelsa", "evergreen")]
+        [TestCase("Quercus ilex", "evergreen")]
+        [TestCase("Quercus robur", "deciduous")]
+        [TestCase("Cordyline australis", "palm")]
         public void TreeKinds(string species, string kind)
         {
-            Assert.AreEqual(kind, Gen.GetMethod("TreeKind").Invoke(null, new object[] { species, null }));
+            Assert.AreEqual(kind, Gen.GetMethod("TreeKind").Invoke(null, new object[] { species, null, null }));
+        }
+
+        [TestCase(null, "evergreen", "evergreen")]
+        [TestCase(null, null, "deciduous")]
+        [TestCase("Quercus robur", "evergreen", "evergreen")]
+        public void TreeKindsByLeafCycle(string species, string leafCycle, string kind)
+        {
+            Assert.AreEqual(kind, Gen.GetMethod("TreeKind").Invoke(null, new object[] { species, "broadleaved", leafCycle }));
         }
 
         [TestCase("", false)]
