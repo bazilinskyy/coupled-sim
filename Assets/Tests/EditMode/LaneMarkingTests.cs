@@ -69,6 +69,25 @@ namespace CoupledSim.Tests
             Assert.AreEqual(left, l, "left");
         }
 
+        [TestCase(30.04, 31.24, true)]     // Cairo
+        [TestCase(-12.05, -77.04, true)]   // Lima
+        [TestCase(19.89, 102.13, false)]   // Luang Prabang
+        [TestCase(-1.28, 36.82, false)]    // Nairobi
+        [TestCase(-33.93, 18.86, false)]   // Stellenbosch
+        public void AridPlaces(double lat, double lon, bool arid)
+        {
+            Assert.AreEqual(arid, Gen.GetMethod("Arid").Invoke(null, new object[] { lat, lon }));
+        }
+
+        [TestCase("parking", null, null, true)]
+        [TestCase("parking", null, "underground", false)]
+        [TestCase(null, "industrial", null, true)]
+        [TestCase(null, "residential", null, false)]
+        public void PavedAreas(string amenity, string landuse, string parking, bool paved)
+        {
+            Assert.AreEqual(paved, Gen.GetMethod("PavedArea").Invoke(null, new object[] { amenity, landuse, parking }));
+        }
+
         [TestCase("paving_stones", "Netherlands", "Bricks")]
         [TestCase("paving_stones", "Peru", "Cobblestones")]
         [TestCase("bricks", "Peru", "Bricks")]

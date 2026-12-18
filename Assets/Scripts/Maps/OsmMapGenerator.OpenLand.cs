@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CoupledSim.Maps;
 using UnityEngine;
+using V2 = System.Numerics.Vector2;
 
 /// <summary>
 /// The open land of a map without an aerial photo: where nothing is mapped (no building, road, path, square, car park,
@@ -47,6 +49,23 @@ public partial class OsmMapGenerator
                 if (top == "Ground") { open[j * n + i] = true; openCells++; }
             }
 
+        // nor in mapped areas that are paved though nothing drawn covers them: car parks (only their aisles are drawn: the
+        // cars of a Nairobi car park stood on grass), and industrial, commercial and railway land
+        int paved = 0;
+        foreach (var w in _data.Ways)
+        {
+            if (!PavedArea(w.Tag("amenity"), w.Tag("landuse"), w.Tag("parking"))) continue;
+            var poly = Line(w);
+            if (poly.Count < 4 || poly[0] != poly[poly.Count - 1]) continue;
+            float x0 = poly.Min(q => q.X), x1 = poly.Max(q => q.X), z0 = poly.Min(q => q.Y), z1 = poly.Max(q => q.Y);
+            int i0 = Mathf.Max(0, (int)((x0 + half) / cell)), i1 = Mathf.Min(n - 1, (int)((x1 + half) / cell));
+            int j0 = Mathf.Max(0, (int)((z0 + half) / cell)), j1 = Mathf.Min(n - 1, (int)((z1 + half) / cell));
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                    if (open[j * n + i] && Geometry2D.PointInPolygon(new V2(-half + (i + 0.5f) * cell, -half + (j + 0.5f) * cell), poly))
+                    { open[j * n + i] = false; paved++; }
+        }
+
         // a cell is open land when all cells within one cell of it are open: a paved strip of at least a cell along
         // buildings, roads and paths
         var cls = new byte[n * n];
@@ -70,8 +89,14 @@ public partial class OsmMapGenerator
         var earth = ClassOverlay(cls, n, half, AerialPhoto.Soil, 0.003f, 1.5f);
         if (lawn.V.Count > 0) { Emit(world, "Ground open land", lawn, grass, true); _grassMeshes.Add(lawn); }
         if (earth.V.Count > 0) Emit(world, "Ground open soil", earth, gravel, true);
-        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing mapped ({cell:F1} m cells)");
+        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved) ({cell:F1} m cells)");
     }
+
+    /// <summary>Whether a mapped area is paved all over though only its edges or aisles are drawn: a car park (not an
+    /// underground or multi-storey one), industrial, commercial, retail, railway or garage land.</summary>
+    public static bool PavedArea(string amenity, string landuse, string parking) =>
+        (amenity == "parking" && parking != "underground" && parking != "multi-storey") ||
+        landuse == "industrial" || landuse == "commercial" || landuse == "retail" || landuse == "railway" || landuse == "garages";
 
     /// <summary>Whether a place lies in one of the big deserts and dry steppes (coarse boxes: the Sahara and Arabia, the
     /// American south-west, the Atacama and Peru's coast, inner Australia, the Kalahari and Namib), where open land is
