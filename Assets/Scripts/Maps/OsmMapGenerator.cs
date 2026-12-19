@@ -2366,6 +2366,7 @@ public partial class OsmMapGenerator
         }
         if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
+        if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);

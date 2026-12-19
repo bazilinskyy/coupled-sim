@@ -162,12 +162,12 @@ public partial class OsmMapGenerator
     };
 
     /// <summary>A street's pavements: the mapped sidewalk tag, else both sides on residential to primary streets ("verge"
-    /// on residential and unclassified streets in <see cref="KerblessStreets"/>), else none.</summary>
+    /// on residential, unclassified and tertiary streets in <see cref="KerblessStreets"/>), else none.</summary>
     string SidewalkOf(OsmWay w, string hw)
     {
         var t = w.Tag("sidewalk") ?? w.Tag("sidewalk:both");
         if (t != null) return t;
-        if ((hw == "residential" || hw == "unclassified") && KerblessStreets(_map.Country)) return "verge";
+        if ((hw == "residential" || hw == "unclassified" || hw == "tertiary") && KerblessStreets(_map.Country)) return "verge";
         return hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no";
     }
 
