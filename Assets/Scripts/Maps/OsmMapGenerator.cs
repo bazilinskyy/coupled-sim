@@ -2079,6 +2079,7 @@ public partial class OsmMapGenerator
         var cycleLanesAll = new Dictionary<int, MeshBuilder>();   // painted on the road: drawn on every map
         var walksAll = new Dictionary<int, MeshBuilder>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
+        var vergesAll = new Dictionary<int, MeshBuilder>();   // bare earth beside streets without pavements (KerblessStreets)
         var marksAll = new Dictionary<int, MeshBuilder>();
         var yellowMarksAll = new Dictionary<int, MeshBuilder>();   // centre lines in the Americas and the Nordic countries
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
@@ -2182,8 +2183,8 @@ public partial class OsmMapGenerator
                 // the deck as wide as what is built on it: a car road's pavements reach 2 m beyond its carriageway (below),
                 // past the deck's own 1.5 m margin; their outer edges and kerbs, off the deck, went down to the ground
                 // under the bridge, a wall of paving across the motorway below each overpass of the A270
-                var swTag = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
-                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate";
+                var swTag = SidewalkOf(w, hw);
+                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate" && swTag != "verge";
                 deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
                 int deckLayer = elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0;
                 var deck = BridgeDeck(w);
@@ -2285,7 +2286,7 @@ public partial class OsmMapGenerator
                     if (piece.Count < 2) continue;
                     if (width >= 5.5f && hw != "service" && hw != "living_street")
                         LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks, bi == 0 && !onBridge);
-                    var sw = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
+                    var sw = SidewalkOf(w, hw);
                     // street lamps every 25 m at the kerb (also where the pavements are mapped as ways of their own, as in
                     // New York and Sydney: those streets were dark at night)
                     if (sw != "no" && sw != "none")
@@ -2302,6 +2303,24 @@ public partial class OsmMapGenerator
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
+                    if (sw == "verge")
+                    {
+                        // (a strip of bare earth at the road's level on each side, where people walk: no kerb, no paving)
+                        if (Geometry2D.Length(piece) < 5f) continue;
+                        var verges = Get(vergesAll);
+                        foreach (var side in new[] { -1, 1 })
+                        {
+                            Geometry2D.Strip(piece, 2.0f, side * (width / 2 + 1.0f), left, right);
+                            if (bi == 0) OffCarriageways(left, right);
+                            verges.Strip(left, right, 0.02f + lift, 1.5f);
+                            var vc = new List<V2>(); var vd = new List<V2>();
+                            Geometry2D.Strip(piece, 0f, side * (width / 2 + 1.2f), vc, vd);
+                            foreach (var part in bi == 0 ? WalkingLineOffCarriageways(vc, false) : new List<List<V2>> { vc })
+                                Pavements.Add(part.Select(p => P(p, 0.02f + lift)).ToList());
+                        }
+                        Verges++;
+                        continue;
+                    }
                     // (not a leftover under 5 m between two junctions' cut-outs: a 3 m piece stood raised in the middle of the
                     // open paving at a junction in Ghent, like a slab dropped on the street)
                     if (Geometry2D.Length(piece) < 5f) continue;
@@ -2368,6 +2387,7 @@ public partial class OsmMapGenerator
         }
         if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
+        if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
@@ -2398,6 +2418,7 @@ public partial class OsmMapGenerator
                 E("Cycle paths", cyclesAll, red, true);
                 E("Pavements", walksAll, paving, true);
                 E("Kerbs", kerbsAll, kerb, true);
+                E("Pavements dirt verges", vergesAll, gravel, true);
             }
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
@@ -2490,11 +2511,14 @@ public partial class OsmMapGenerator
         var shopPoints = _data.Nodes.Values.Where(n => (n.Tag("shop") != null && n.Tag("shop") != "vacant") || ShopAmenities.Contains(n.Tag("amenity") ?? ""))
             .Select(n => _pos.TryGetValue(n.Id, out var q) ? q : new V2(float.NaN, 0)).Where(q => !float.IsNaN(q.X)).ToList();
         var roofs = new MeshBuilder();
-        var tileRoofs = new[] { new MeshBuilder(), new MeshBuilder() };
+        var tileRoofs = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
         var tileMats = new[]
         {
             Mat("Roof tiles red", Color.white, 0.25f, RoofTiles("roof_tiles_red", new Color(0.46f, 0.2f, 0.13f))),
             Mat("Roof tiles anthracite", Color.white, 0.3f, RoofTiles("roof_tiles_grey", new Color(0.2f, 0.21f, 0.22f))),
+            // corrugated sheet: galvanised and weathered with rust, and painted (a faded red-brown)
+            Mat("Roof metal sheet", Color.white, 0.45f, MetalSheet("roof_metal", new Color(0.56f, 0.57f, 0.58f), 0.35f)),
+            Mat("Roof metal sheet painted", Color.white, 0.35f, MetalSheet("roof_metal_painted", new Color(0.45f, 0.2f, 0.16f), 0.12f)),
         };
         List<Bag3dBuildings.Building> bag = null;
         try { bag = Bag3dBuildings.Load(_map.Name ?? "", _proj); }
@@ -2583,7 +2607,7 @@ public partial class OsmMapGenerator
             // roofs in the photo's colours (tiles, gravel, solar panels, dormers); roofs over 35 m keep
             // their materials, as the photo shows tall buildings leaning away from the camera
             var photoRoofs = new MeshBuilder();
-            var steep = new[] { new MeshBuilder(), new MeshBuilder() };
+            var steep = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
             roofs = AerialSplit(roofs, photoRoofs, steep);
             for (int i = 0; i < tileRoofs.Length; i++) tileRoofs[i] = AerialSplit(tileRoofs[i], photoRoofs, steep);
             for (int i = 0; i < tileRoofs.Length; i++) { tileRoofs[i].Append(steep[i]); tileRoofs[i].Append(_realTileRoofs[i]); }
@@ -3644,11 +3668,14 @@ public partial class OsmMapGenerator
     /// the class merge along a row, up to 8 m (the terrain lifts the mesh by its vertices). UVs in metres /
     /// <paramref name="uvMetres"/>.
     /// </summary>
-    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres);
+    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres, Terrain != null ? 0f : 8f);
 
     /// <summary>The cells of class <paramref name="cls"/> in a square grid of n x n cells centred on the map's origin
     /// (<paramref name="half"/> metres each way), as one surface with smooth edges along the class's borders.</summary>
-    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres)
+    /// <param name="maxRunMetres">Squares merged along a row into quads of up to this length (0: none merged). On
+    /// terrain none: a merged quad, draped at its ends alone, sank into a convex slope along its middle (grey streaks of
+    /// the paving under it across Luang Prabang's Mount Phou Si).</param>
+    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres, float maxRunMetres = 8f)
     {
         var mb = new MeshBuilder();
         float cell = 2f * half / n;
@@ -3661,7 +3688,7 @@ public partial class OsmMapGenerator
             // (clockwise seen from above: Unity's front face points up)
             mb.T.Add(k); mb.T.Add(k + 2); mb.T.Add(k + 1);
         }
-        int maxRun = Math.Max(1, Mathf.RoundToInt(8f / cell));
+        int maxRun = Math.Max(1, Mathf.RoundToInt(maxRunMetres / cell));
         var poly = new List<Vector3>(8);
         for (int j = 0; j + 1 < n; j++)
         {
@@ -4768,6 +4795,25 @@ public partial class OsmMapGenerator
         return c;
     });
 
+    /// <summary>Corrugated metal sheet, the corrugations running down the slope (the texture is 2.5 m each way: across
+    /// them 32 waves of 78 mm, 4 sheets), a lap every 1.25 m down it where one sheet overlaps the next, and streaks of rust
+    /// and dirt down the slope (<paramref name="rust"/>: how much). It tiles.</summary>
+    static Texture2D MetalSheet(string name, Color baseColor, float rust) => Tex(name, 256, (x, y, r) =>
+    {
+        var c = Noise(baseColor, r, 0.05f);
+        c *= 0.82f + 0.22f * Mathf.Sin(x / 8f * Mathf.PI * 2f);                      // the waves, lit on one side
+        int sheet = x / 64;
+        c *= 0.92f + 0.12f * ((uint)((sheet + 1) * 2654435761u) % 1000 / 1000f);         // each sheet a little lighter or darker
+        if (y % 128 < 2) c *= 0.6f;                                                     // the lap's shadow
+        uint col = (uint)((x / 3 + 1) * 2246822519u) >> 8;                              // streaks, a few waves wide
+        float strength = col % 1000 / 1000f;
+        float along = 0.5f + 0.5f * Mathf.Sin((y / 256f + (col % 97) / 97f) * Mathf.PI * 2f);
+        float t = Mathf.Clamp01((strength - 0.55f) * 2.5f) * along * rust;
+        c = Color.Lerp(c, new Color(0.42f, 0.24f, 0.13f), t);
+        c.a = 1f;
+        return c;
+    });
+
     public int BuildingsOverRoads;
     const float ClearanceUnderBuildings = 5f;
 
@@ -4989,7 +5035,7 @@ public partial class OsmMapGenerator
 
     /// <summary>The pitched roofs of real buildings, one tile colour per building ([0] red, [1] anthracite): added to
     /// the tile roofs after the photo split, which would choose each triangle's colour on its own.</summary>
-    readonly MeshBuilder[] _realTileRoofs = { new MeshBuilder(), new MeshBuilder() };
+    readonly MeshBuilder[] _realTileRoofs = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
     /// <summary>Real buildings' flat roofs by roofing: [0] dark bitumen, [1] grey gravel, [2] light membrane, [3] green
     /// (sedum); UVs in metres / 2.5.</summary>
     readonly MeshBuilder[] _realFlatRoofs = { new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder() };
