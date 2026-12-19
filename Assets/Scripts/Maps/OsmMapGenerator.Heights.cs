@@ -75,10 +75,12 @@ public partial class OsmMapGenerator
                    : coverage < 0.30f ? (area < 60f ? 1 : area > 400f ? 3 : 2)
                    : coverage < 0.45f ? (area < 90f ? 2 : area > 600f ? 4 : 3)
                    : (area < 90f ? 3 : area > 600f ? 5 : 4);
-        // (a town of under 100 000 people: two floors at most, three for a footprint over 600 m²; its big buildings are
-        // schools, markets and temples, not blocks: Luang Prabang's centre stood three and four floors tall)
-        if (population > 0 && population < 100000) floors = Math.Min(floors, area > 600f ? 3 : 2);
-        return Floors(floors * 3f + 1f, id);
+        // a town of under 100 000 people: two floors at most, three for a footprint over 600 m²; its big buildings are
+        // schools, markets and temples, not blocks (Luang Prabang's centre stood three and four floors tall)
+        // (after the floor more or less: no building of the town over it)
+        float h = Floors(floors * 3f + 1f, id);
+        if (population > 0 && population < 100000) h = Math.Min(h, (area > 600f ? 3 : 2) * 3f + 1f);
+        return h;
     }
 
     /// <summary>A height rounded to whole floors (3 m each plus 1 m), one floor more or less for a third of the ids each (from two floors).</summary>

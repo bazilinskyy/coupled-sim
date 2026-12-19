@@ -69,8 +69,8 @@ namespace CoupledSim.Tests
             // a town of 56 000 (Luang Prabang): a big building in its centre three floors at most, a smaller one two (and one more or less)
             for (long id = 1; id <= 300; id++)
             {
-                Assert.LessOrEqual((float)Call("FootprintHeight", 800f, 0.4f, 56000, id), 13f);
-                Assert.LessOrEqual((float)Call("FootprintHeight", 300f, 0.5f, 56000, id), 10f);
+                Assert.LessOrEqual((float)Call("FootprintHeight", 800f, 0.4f, 56000, id), 10f);
+                Assert.LessOrEqual((float)Call("FootprintHeight", 300f, 0.5f, 56000, id), 7f);
             }
         }
 
