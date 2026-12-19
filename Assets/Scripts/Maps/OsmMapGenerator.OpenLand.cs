@@ -12,7 +12,8 @@ using V2 = System.Numerics.Vector2;
 /// the buildings of Luang Prabang, Nairobi, Stellenbosch, Cairo or Ho Chi Minh City all came out as one pale grey car
 /// park. Close to buildings and roads the ground stays paved (forecourts, the edges of the street), but not beside
 /// footpaths, steps and tracks: the grass reaches up to them (the paths over Luang Prabang's Mount Phou Si each had a
-/// band of paving several metres wide, grey patches all over the hill). <c>-noOpenLand</c> leaves it out.
+/// band of paving several metres wide), and under the mapped green areas (where the hill poked up through their mesh, it
+/// showed paving). <c>-noOpenLand</c> leaves it out.
 /// </summary>
 public partial class OsmMapGenerator
 {
@@ -35,7 +36,7 @@ public partial class OsmMapGenerator
         bool Furniture(Transform t) { for (; t != null; t = t.parent) if (containers.Contains(t.name)) return true; return false; }
         var open = new bool[n * n];
         var hits = new RaycastHit[16];
-        int openCells = 0;
+        int openCells = 0, underGreen = 0;
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++)
             {
@@ -48,6 +49,9 @@ public partial class OsmMapGenerator
                     best = hits[h].distance; top = hits[h].collider.name;
                 }
                 if (top == "Ground") { open[j * n + i] = true; openCells++; }
+                // (under the green areas too: on a steep hill the ground poked up through their draped mesh in patches of
+                // paving, all over Luang Prabang's Mount Phou Si)
+                else if (top == "Green areas") { open[j * n + i] = true; underGreen++; }
             }
 
         // nor in mapped areas that are paved though nothing drawn covers them: car parks (only their aisles are drawn: the
@@ -114,7 +118,7 @@ public partial class OsmMapGenerator
         var earth = ClassOverlay(cls, n, half, AerialPhoto.Soil, 0.003f, 1.5f);
         if (lawn.V.Count > 0) { Emit(world, "Ground open land", lawn, grass, true); _grassMeshes.Add(lawn); }
         if (earth.V.Count > 0) Emit(world, "Ground open soil", earth, gravel, true);
-        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved; grass up to {pathCells * cell * cell / 1e4f:F1} ha of footpaths) ({cell:F1} m cells)");
+        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved; grass up to {pathCells * cell * cell / 1e4f:F1} ha of footpaths and under {underGreen * cell * cell / 1e4f:F1} ha of green areas) ({cell:F1} m cells)");
     }
 
     /// <summary>The ways the grass of the open land reaches up to (<see cref="OpenLand"/>).</summary>
