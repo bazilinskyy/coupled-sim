@@ -15,7 +15,11 @@ using V2 = System.Numerics.Vector2;
 /// a shop or supermarket 6.5 m, a warehouse or factory 8 m, a church 25 m), and 3 m for a footprint under 30 m²;</item>
 /// <item>else the median height of the mapped buildings around it (at least 3 within 150 m, else 5 within 400 m; the
 /// kinds above not counted): a street is about as tall as its mapped neighbours;</item>
-/// <item>else a height by its footprint: 6.5 m (two floors) under 90 m², 9.5 m under 250 m², else 11.5 m.</item>
+/// <item>else a height by how built-up its surroundings are (the share of the ground within 100 m that buildings cover)
+/// and by its footprint: where buildings cover under 15 % (a small town, a suburb) one floor, two for a footprint over
+/// 120 m²; under 30 % two floors (one under 60 m², three over 400 m²); under 45 % three (two under 90 m², four over
+/// 600 m²); denser four (three under 90 m², five over 600 m²). By footprint alone, Luang Prabang's houses (a sixth of its
+/// ground built on, 150 m² each) stood three and four floors tall, as office blocks.</item>
 /// </list>
 /// Heights from the neighbours or the footprint are whole floors (3 m each plus 1 m), one floor more or less for a third
 /// of the buildings each (by the building's id: the same on every run), so a street does not stand at one height.
@@ -34,7 +38,7 @@ public partial class OsmMapGenerator
         if (t > 0f) return t;
         if (_guessedHeights == null) GuessHeights();
         if (_guessedHeights.TryGetValue(w.Id, out var g)) return g;
-        return KindHeight(w.Tag("building"), 100f) ?? FootprintHeight(100f, w.Id);
+        return KindHeight(w.Tag("building"), 100f) ?? FootprintHeight(100f, 0.3f, w.Id);
     }
 
     /// <summary>The height OpenStreetMap gives (height, else building:levels at 3 m a floor plus 1 m), or -1.</summary>
@@ -62,8 +66,16 @@ public partial class OsmMapGenerator
         return area < 30f ? 3f : (float?)null;
     }
 
-    /// <summary>A height by footprint (m²) alone, with the id's floor more or less.</summary>
-    public static float FootprintHeight(float area, long id) => Floors(area < 90f ? 6.5f : area < 250f ? 9.5f : 11.5f, id);
+    /// <summary>A height by footprint (m²) and by the share of the ground within 100 m that buildings cover, with the id's
+    /// floor more or less (see the class notes).</summary>
+    public static float FootprintHeight(float area, float coverage, long id)
+    {
+        int floors = coverage < 0.15f ? (area > 120f ? 2 : 1)
+                   : coverage < 0.30f ? (area < 60f ? 1 : area > 400f ? 3 : 2)
+                   : coverage < 0.45f ? (area < 90f ? 2 : area > 600f ? 4 : 3)
+                   : (area < 90f ? 3 : area > 600f ? 5 : 4);
+        return Floors(floors * 3f + 1f, id);
+    }
 
     /// <summary>A height rounded to whole floors (3 m each plus 1 m), one floor more or less for a third of the ids each (from two floors).</summary>
     public static float Floors(float height, long id)
@@ -109,6 +121,28 @@ public partial class OsmMapGenerator
             else if (kindH != null) { _guessedHeights[w.Id] = kindH.Value; HeightsByKind++; }
             else open.Add((w, c, area));
         }
+        // the ground covered by buildings around each (all of them, mapped or not), in cells of 100 m
+        var footprints = new Dictionary<(int, int), List<(V2 c, float a)>>();
+        foreach (var w in _data.Ways)
+        {
+            if (!w.IsClosed || w.Tag("building") == null) continue;
+            var poly = Line(w);
+            if (poly.Count < 4) continue;
+            var c = V2.Zero; for (int i = 0; i < poly.Count - 1; i++) c += poly[i]; c /= poly.Count - 1;
+            var key = ((int)Math.Floor(c.X / cell), (int)Math.Floor(c.Y / cell));
+            if (!footprints.TryGetValue(key, out var l)) footprints[key] = l = new List<(V2, float)>();
+            l.Add((c, Math.Abs(Geometry2D.SignedArea(poly))));
+        }
+        float Coverage(V2 c)
+        {
+            const float r = 100f; float sum = 0f;
+            int cx = (int)Math.Floor(c.X / cell), cz = (int)Math.Floor(c.Y / cell);
+            for (int i = -1; i <= 1; i++)
+                for (int j = -1; j <= 1; j++)
+                    if (footprints.TryGetValue((cx + i, cz + j), out var l))
+                        foreach (var (p, a) in l) if (V2.DistanceSquared(p, c) <= r * r) sum += a;
+            return sum / (Mathf.PI * r * r);
+        }
         var near = new List<float>();
         bool Around(V2 c, float r, int min)
         {
@@ -124,8 +158,8 @@ public partial class OsmMapGenerator
         {
             // (no taller than 4 times the side of its footprint: a 50 m² building among towers is not one, 28 m at most)
             if (Around(c, 150f, 3) || Around(c, 400f, 5)) { _guessedHeights[w.Id] = Math.Min(Floors(Median(near), w.Id), 4f * (float)Math.Sqrt(area)); HeightsFromNeighbours++; }
-            else { _guessedHeights[w.Id] = FootprintHeight(area, w.Id); HeightsByFootprint++; }
+            else { _guessedHeights[w.Id] = FootprintHeight(area, Coverage(c), w.Id); HeightsByFootprint++; }
         }
-        Debug.Log($"OsmMapGenerator: building heights: {HeightsMapped} mapped, {HeightsByKind} by their kind, {HeightsFromNeighbours} from the mapped buildings around, {HeightsByFootprint} by their footprint");
+        Debug.Log($"OsmMapGenerator: building heights: {HeightsMapped} mapped, {HeightsByKind} by their kind, {HeightsFromNeighbours} from the mapped buildings around, {HeightsByFootprint} by their footprint and how built-up the ground around is");
     }
 }
