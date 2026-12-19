@@ -2469,11 +2469,14 @@ public partial class OsmMapGenerator
         var shopPoints = _data.Nodes.Values.Where(n => (n.Tag("shop") != null && n.Tag("shop") != "vacant") || ShopAmenities.Contains(n.Tag("amenity") ?? ""))
             .Select(n => _pos.TryGetValue(n.Id, out var q) ? q : new V2(float.NaN, 0)).Where(q => !float.IsNaN(q.X)).ToList();
         var roofs = new MeshBuilder();
-        var tileRoofs = new[] { new MeshBuilder(), new MeshBuilder() };
+        var tileRoofs = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
         var tileMats = new[]
         {
             Mat("Roof tiles red", Color.white, 0.25f, RoofTiles("roof_tiles_red", new Color(0.46f, 0.2f, 0.13f))),
             Mat("Roof tiles anthracite", Color.white, 0.3f, RoofTiles("roof_tiles_grey", new Color(0.2f, 0.21f, 0.22f))),
+            // corrugated sheet: galvanised and weathered with rust, and painted (a faded red-brown)
+            Mat("Roof metal sheet", Color.white, 0.45f, MetalSheet("roof_metal", new Color(0.56f, 0.57f, 0.58f), 0.35f)),
+            Mat("Roof metal sheet painted", Color.white, 0.35f, MetalSheet("roof_metal_painted", new Color(0.45f, 0.2f, 0.16f), 0.12f)),
         };
         List<Bag3dBuildings.Building> bag = null;
         try { bag = Bag3dBuildings.Load(_map.Name ?? "", _proj); }
@@ -2562,7 +2565,7 @@ public partial class OsmMapGenerator
             // roofs in the photo's colours (tiles, gravel, solar panels, dormers); roofs over 35 m keep
             // their materials, as the photo shows tall buildings leaning away from the camera
             var photoRoofs = new MeshBuilder();
-            var steep = new[] { new MeshBuilder(), new MeshBuilder() };
+            var steep = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
             roofs = AerialSplit(roofs, photoRoofs, steep);
             for (int i = 0; i < tileRoofs.Length; i++) tileRoofs[i] = AerialSplit(tileRoofs[i], photoRoofs, steep);
             for (int i = 0; i < tileRoofs.Length; i++) { tileRoofs[i].Append(steep[i]); tileRoofs[i].Append(_realTileRoofs[i]); }
@@ -4747,6 +4750,25 @@ public partial class OsmMapGenerator
         return c;
     });
 
+    /// <summary>Corrugated metal sheet, the corrugations running down the slope (the texture is 2.5 m each way: across
+    /// them 32 waves of 78 mm, 4 sheets), a lap every 1.25 m down it where one sheet overlaps the next, and streaks of rust
+    /// and dirt down the slope (<paramref name="rust"/>: how much). It tiles.</summary>
+    static Texture2D MetalSheet(string name, Color baseColor, float rust) => Tex(name, 256, (x, y, r) =>
+    {
+        var c = Noise(baseColor, r, 0.05f);
+        c *= 0.82f + 0.22f * Mathf.Sin(x / 8f * Mathf.PI * 2f);                      // the waves, lit on one side
+        int sheet = x / 64;
+        c *= 0.92f + 0.12f * ((uint)((sheet + 1) * 2654435761u) % 1000 / 1000f);         // each sheet a little lighter or darker
+        if (y % 128 < 2) c *= 0.6f;                                                     // the lap's shadow
+        uint col = (uint)((x / 3 + 1) * 2246822519u) >> 8;                              // streaks, a few waves wide
+        float strength = col % 1000 / 1000f;
+        float along = 0.5f + 0.5f * Mathf.Sin((y / 256f + (col % 97) / 97f) * Mathf.PI * 2f);
+        float t = Mathf.Clamp01((strength - 0.55f) * 2.5f) * along * rust;
+        c = Color.Lerp(c, new Color(0.42f, 0.24f, 0.13f), t);
+        c.a = 1f;
+        return c;
+    });
+
     public int BuildingsOverRoads;
     const float ClearanceUnderBuildings = 5f;
 
@@ -4968,7 +4990,7 @@ public partial class OsmMapGenerator
 
     /// <summary>The pitched roofs of real buildings, one tile colour per building ([0] red, [1] anthracite): added to
     /// the tile roofs after the photo split, which would choose each triangle's colour on its own.</summary>
-    readonly MeshBuilder[] _realTileRoofs = { new MeshBuilder(), new MeshBuilder() };
+    readonly MeshBuilder[] _realTileRoofs = Enumerable.Range(0, RoofMaterials).Select(_ => new MeshBuilder()).ToArray();
     /// <summary>Real buildings' flat roofs by roofing: [0] dark bitumen, [1] grey gravel, [2] light membrane, [3] green
     /// (sedum); UVs in metres / 2.5.</summary>
     readonly MeshBuilder[] _realFlatRoofs = { new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder() };
