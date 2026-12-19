@@ -52,7 +52,7 @@ namespace CoupledSim.Tests
         public void SmallFootprintsAreLower()
         {
             float small = 0, big = 0;
-            for (long id = 1; id <= 300; id++) { small += (float)Call("FootprintHeight", 60f, 0.35f, id); big += (float)Call("FootprintHeight", 700f, 0.35f, id); }
+            for (long id = 1; id <= 300; id++) { small += (float)Call("FootprintHeight", 60f, 0.35f, 0, id); big += (float)Call("FootprintHeight", 700f, 0.35f, 0, id); }
             Assert.Less(small / 300f, 8f);
             Assert.Greater(big / 300f, 10f);
         }
@@ -62,10 +62,35 @@ namespace CoupledSim.Tests
         {
             // a house of 150 m² where buildings cover a sixth of the ground (Luang Prabang), and in a dense centre
             float town = 0, centre = 0;
-            for (long id = 1; id <= 300; id++) { town += (float)Call("FootprintHeight", 150f, 0.16f, id); centre += (float)Call("FootprintHeight", 150f, 0.5f, id); }
+            for (long id = 1; id <= 300; id++) { town += (float)Call("FootprintHeight", 150f, 0.16f, 0, id); centre += (float)Call("FootprintHeight", 150f, 0.5f, 0, id); }
             Assert.Less(town / 300f, 7.5f, "two floors on average at most");
             Assert.Greater(centre / 300f, 11f, "about four floors");
-            Assert.AreEqual(4f, (float)Call("FootprintHeight", 80f, 0.1f, 7L), "a small house in a sparse town: one floor");
+            Assert.AreEqual(4f, (float)Call("FootprintHeight", 80f, 0.1f, 0, 7L), "a small house in a sparse town: one floor");
+            // a town of 56 000 (Luang Prabang): a big building in its centre three floors at most, a smaller one two (and one more or less)
+            for (long id = 1; id <= 300; id++)
+            {
+                Assert.LessOrEqual((float)Call("FootprintHeight", 800f, 0.4f, 56000, id), 10f);
+                Assert.LessOrEqual((float)Call("FootprintHeight", 300f, 0.5f, 56000, id), 7f);
+            }
+        }
+
+        [Test]
+        public void LowPlainBuildingsHaveHouseWindows()
+        {
+            var styleType = Gen.GetNestedType("WindowStyle");
+            int house = 0, ribbon = 0, glassy = 0;
+            for (uint seed = 0; seed < 400; seed++)
+            {
+                string s = Call("StyleFor", 0, 7f, "yes", seed).ToString();
+                if (s == "House") house++;
+                if (s == "Ribbon" || s == "Glass") ribbon++;
+                if (Call("StyleFor", 0, 7f, "office", seed).ToString() == "House") glassy++;
+            }
+            Assert.AreEqual(300, house, 10, "three in four low plain buildings");
+            Assert.AreEqual(0, ribbon, "no window bands on a house");
+            Assert.AreEqual(0, glassy, "offices keep office windows");
+            Assert.AreNotEqual("House", Call("StyleFor", 0, 13f, "yes", 1u).ToString(), "four floors: a block");
+            Assert.IsNotNull(Enum.Parse(styleType, "House"));
         }
 
         [Test]
