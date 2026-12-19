@@ -3623,11 +3623,14 @@ public partial class OsmMapGenerator
     /// the class merge along a row, up to 8 m (the terrain lifts the mesh by its vertices). UVs in metres /
     /// <paramref name="uvMetres"/>.
     /// </summary>
-    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres);
+    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres, Terrain != null ? 0f : 8f);
 
     /// <summary>The cells of class <paramref name="cls"/> in a square grid of n x n cells centred on the map's origin
     /// (<paramref name="half"/> metres each way), as one surface with smooth edges along the class's borders.</summary>
-    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres)
+    /// <param name="maxRunMetres">Squares merged along a row into quads of up to this length (0: none merged). On
+    /// terrain none: a merged quad, draped at its ends alone, sank into a convex slope along its middle (grey streaks of
+    /// the paving under it across Luang Prabang's Mount Phou Si).</param>
+    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres, float maxRunMetres = 8f)
     {
         var mb = new MeshBuilder();
         float cell = 2f * half / n;
@@ -3640,7 +3643,7 @@ public partial class OsmMapGenerator
             // (clockwise seen from above: Unity's front face points up)
             mb.T.Add(k); mb.T.Add(k + 2); mb.T.Add(k + 1);
         }
-        int maxRun = Math.Max(1, Mathf.RoundToInt(8f / cell));
+        int maxRun = Math.Max(1, Mathf.RoundToInt(maxRunMetres / cell));
         var poly = new List<Vector3>(8);
         for (int j = 0; j + 1 < n; j++)
         {

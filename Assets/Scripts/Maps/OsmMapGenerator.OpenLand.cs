@@ -114,8 +114,8 @@ public partial class OsmMapGenerator
                 cls[j * n + i] = bare ? AerialPhoto.Soil : AerialPhoto.Green;
                 if (bare) soil++; else green++;
             }
-        var lawn = ClassOverlay(cls, n, half, AerialPhoto.Green, 0.004f, 4f);
-        var earth = ClassOverlay(cls, n, half, AerialPhoto.Soil, 0.003f, 1.5f);
+        var lawn = ClassOverlay(cls, n, half, AerialPhoto.Green, 0.004f, 4f, Terrain != null ? 0f : 8f);
+        var earth = ClassOverlay(cls, n, half, AerialPhoto.Soil, 0.003f, 1.5f, Terrain != null ? 0f : 8f);
         if (lawn.V.Count > 0) { Emit(world, "Ground open land", lawn, grass, true); _grassMeshes.Add(lawn); }
         if (earth.V.Count > 0) Emit(world, "Ground open soil", earth, gravel, true);
         Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved; grass up to {pathCells * cell * cell / 1e4f:F1} ha of footpaths and under {underGreen * cell * cell / 1e4f:F1} ha of green areas) ({cell:F1} m cells)");
