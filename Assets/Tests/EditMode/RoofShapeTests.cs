@@ -80,6 +80,52 @@ namespace CoupledSim.Tests
             Assert.AreEqual(0, Field(gen, "PitchedRoofs"), "a 'house' 33 m deep is no house");
         }
 
+        [Test]
+        public void PlainLowBuildingGetsAPitchedRoof()
+        {
+            // building=yes, one floor, 150 m² in Boulder (way 10: one of the four in five that get one)
+            var gen = Build(HouseXml("<tag k=\"building\" v=\"yes\"/><tag k=\"building:levels\" v=\"1\"/>"));
+            Assert.AreEqual(1, Field(gen, "PitchedRoofs"));
+            Assert.AreEqual(1, Field(gen, "PitchedRoofsPlain"));
+            Assert.AreEqual(4f, TileRoofs().min.y, 0.3f, "the eaves on the walls");
+        }
+
+        static readonly Type Gen = TypeNamed("OsmMapGenerator");
+        static object Call(string name, params object[] args) => Gen.GetMethod(name).Invoke(null, args);
+
+        [Test]
+        public void WhichPlainBuildingsArePitched()
+        {
+            int Count(string kind, float wallTop, float area, bool arid)
+            {
+                int n = 0;
+                for (long id = 1; id <= 500; id++) if ((bool)Call("PlainPitched", kind, wallTop, area, arid, id)) n++;
+                return n;
+            }
+            Assert.AreEqual(400f, Count("yes", 7f, 150f, false), 30f, "four in five two-floor houses");
+            Assert.AreEqual(0, Count("yes", 10f, 150f, false), "three floors: flat");
+            Assert.AreEqual(0, Count("yes", 7f, 600f, false), "a big footprint: flat");
+            Assert.AreEqual(0, Count("yes", 7f, 150f, true), "in a desert: flat");
+            Assert.AreEqual(0, Count("commercial", 7f, 150f, false), "a commercial building: flat");
+        }
+
+        [Test]
+        public void MetalRoofsInTheTropics()
+        {
+            int Metal(double lat, double lon)
+            {
+                int n = 0;
+                for (long id = 1; id <= 600; id++) if ((int)Call("RoofMaterial", id, null, null, lat, lon) >= 2) n++;
+                return n;
+            }
+            Assert.Greater(Metal(19.9, 102.1), 300, "Luang Prabang: most of them");
+            Assert.Greater(Metal(-1.3, 36.8), 300, "Nairobi: most of them");
+            Assert.Less(Metal(-13.5, -72.0), 250, "Cusco: tiles mostly");
+            Assert.AreEqual(0, Metal(40.0, -105.3), "Boulder: none");
+            Assert.AreEqual(2, (int)Call("RoofMaterial", 5L, "metal", null, 52.0, 4.0), "mapped metal");
+            Assert.AreEqual(1, (int)Call("RoofMaterial", 5L, null, "grey", 19.9, 102.1), "a mapped grey colour: anthracite tiles");
+        }
+
         // a footprint in metres (x east, z north) from the same corner in Boulder
         static string FootprintXml(string tags, params (float x, float z)[] pts)
         {

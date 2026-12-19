@@ -15,10 +15,52 @@ using V2 = System.Numerics.Vector2;
 /// 6 to 12 right angles (an L, T, U: in rectangles, each with its roof, <see cref="Wings"/>), pyramidal ones a convex
 /// footprint; the others keep their flat roofs. Tiles, red or anthracite; the gable ends in the
 /// facade's material.
+/// <para>Plain buildings (building=yes, by far the most common tag outside Europe) of one or two floors and up to
+/// 300 m² get a pitched roof too (<see cref="PlainPitched"/>), four in five of them, outside the deserts, where roofs are
+/// flat: in Luang Prabang, Cusco, Stellenbosch and Boulder nearly every house was a flat-roofed box. In the tropics of
+/// Africa, Asia and Oceania most roofs are corrugated metal sheet, at a lower pitch (<see cref="RoofMaterial"/>).</para>
 /// </summary>
 public partial class OsmMapGenerator
 {
-    public int PitchedRoofs, PitchedRoofsTagged;
+    public int PitchedRoofs, PitchedRoofsTagged, PitchedRoofsPlain, MetalRoofs;
+
+    /// <summary>The roofs' materials, as <see cref="RoofMaterial"/> numbers them.</summary>
+    public const int RoofRed = 0, RoofAnthracite = 1, RoofMetal = 2, RoofMetalPainted = 3, RoofMaterials = 4;
+
+    int _roofMat;
+
+    /// <summary>
+    /// Whether a plain building (building=yes, no roof:shape) gets a pitched roof: up to two floors (walls up to 7.5 m),
+    /// 20 to 300 m², outside the deserts (<see cref="Arid"/>: flat roofs there), and four in five such buildings by
+    /// the id (the others flat: a newer house, a shop, a concrete extension).
+    /// </summary>
+    public static bool PlainPitched(string kind, float wallTop, float area, bool arid, long id) =>
+        kind == "yes" && wallTop <= 7.5f && area >= 20f && area <= 300f && !arid
+        && ((uint)(Math.Abs(id) * 2654435761L) >> 12) % 5 != 0;
+
+    /// <summary>
+    /// A pitched roof's material: roof:material or roof:colour where mapped; else in the tropics (within 23.5° of the
+    /// equator) of Africa, Asia and Oceania two in three corrugated metal sheet (a third of those painted), in the
+    /// tropical Americas one in four (clay tiles mostly, as in Cusco), elsewhere tiles, red or one in three anthracite.
+    /// </summary>
+    public static int RoofMaterial(long id, string material, string colour, double lat, double lon)
+    {
+        uint hsh = (uint)(Math.Abs(id) * 2654435761L);
+        material = (material ?? "").ToLowerInvariant();
+        colour = (colour ?? "").ToLowerInvariant();
+        bool painted = colour.Length > 0 && !colour.Contains("grey") && !colour.Contains("gray") && !colour.Contains("silver");
+        if (material == "metal" || material == "metal_sheet" || material == "tin" || material == "copper") return painted ? RoofMetalPainted : RoofMetal;
+        if (colour.Length > 0)
+        {
+            bool dark = colour.Contains("grey") || colour.Contains("gray") || colour.Contains("black") || colour.Contains("anthracite") || colour.Contains("dark")
+                || (colour.StartsWith("#") && colour.Length >= 7 && int.TryParse(colour.Substring(1, 2), NumberStyles.HexNumber, null, out var r) && int.TryParse(colour.Substring(3, 2), NumberStyles.HexNumber, null, out var g) && Math.Abs(r - g) < 40);
+            return dark ? RoofAnthracite : RoofRed;
+        }
+        bool tropics = Math.Abs(lat) < 23.5;
+        bool americas = lon < -30 && lon > -120;
+        if (tropics && (americas ? (hsh >> 20) % 4 == 0 : (hsh >> 20) % 3 != 0)) return (hsh >> 8) % 3 == 0 ? RoofMetalPainted : RoofMetal;
+        return (hsh >> 20) % 3 == 0 ? RoofAnthracite : RoofRed;
+    }
 
     static readonly HashSet<string> _houseKinds = new HashSet<string>
     {
@@ -37,15 +79,19 @@ public partial class OsmMapGenerator
         var shape = w.Tag("roof:shape");
         bool tagged = shape != null;
         var kind = w.Tag("building");
+        bool plain = false;
         if (!tagged)
         {
-            if (kind == null || !_houseKinds.Contains(kind)) return false;
+            plain = PlainPitched(kind, wallTop, Math.Abs(Geometry2D.SignedArea(poly)), Arid(_map.Latitude, _map.Longitude), w.Id);
+            if (kind == null || (!_houseKinds.Contains(kind) && !plain)) return false;
             // ("residential" is often a block of flats: only a small one, a house mapped as such)
             if (kind == "residential" && Math.Abs(Geometry2D.SignedArea(poly)) > 160f) return false;
             if (float.TryParse(w.Tag("building:levels"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lv) && lv > 3f) return false;
             if (wallTop > 13f) return false;
-            shape = "gabled";
+            // (plain buildings: one in three hipped, as are many of the tropics' and the southern hemisphere's houses)
+            shape = plain && ((uint)(Math.Abs(w.Id) * 2654435761L) >> 4) % 3 == 0 ? "hipped" : "gabled";
         }
+        _roofMat = RoofMaterial(w.Id, w.Tag("roof:material"), w.Tag("roof:colour"), _map.Latitude, _map.Longitude);
         if (shape == "half-hipped" || shape == "side_hipped") shape = "hipped";
         if (shape != "gabled" && shape != "hipped" && shape != "pyramidal") return false;
 
@@ -59,7 +105,7 @@ public partial class OsmMapGenerator
         {
             int fv = facade.V.Count;
             var tv = tileRoofs.Select(m => m.V.Count).ToArray();
-            if (Wings(w, q, poly, shape, tagged, ref wallTop, wallBottom, facade, tileRoofs)) { Count(tagged); return true; }
+            if (Wings(w, q, poly, shape, tagged, ref wallTop, wallBottom, facade, tileRoofs)) { Count(tagged, plain); return true; }
             // (a part that could not have a roof: none of them, a flat roof)
             for (int k = 0; k < tileRoofs.Length; k++) Truncate(tileRoofs[k], tv[k]);
             Truncate(facade, fv);
@@ -69,18 +115,18 @@ public partial class OsmMapGenerator
         {
             if (shape != "pyramidal" || !Convex(q) || q.Count > 12) return false;
             float half = DistanceToEdges(mid, q);
-            float rhp = RoofHeight(w, half * 2f, tagged, wallTop);
+            float rhp = RoofHeight(w, half * 2f, tagged, wallTop, MetalPitch);
             if (rhp <= 0f) return false;
             float eaves = Eaves(w, wallTop, rhp, wallBottom);
             var apex = At(mid, eaves + rhp);
             for (int i = 0; i < q.Count; i++) RoofTri(tileRoofs, w, At(q[i], eaves), At(q[(i + 1) % q.Count], eaves), apex);
             wallTop = eaves;
-            Count(tagged);
+            Count(tagged, plain);
             return true;
         }
 
         if (!Box(w, q, shape, tagged, ref wallTop, wallBottom, facade, tileRoofs)) return false;
-        Count(tagged);
+        Count(tagged, plain);
         return true;
     }
 
@@ -102,7 +148,7 @@ public partial class OsmMapGenerator
         if (!along) q = new List<V2> { q[1], q[2], q[3], q[0] };
         float depth = (V2.Distance(q[1], q[2]) + V2.Distance(q[3], q[0])) / 2f, length = (V2.Distance(q[0], q[1]) + V2.Distance(q[2], q[3])) / 2f;
         if (!tagged && depth > 14f) return false;
-        float rh = RoofHeight(w, depth, tagged, wallTop);
+        float rh = RoofHeight(w, depth, tagged, wallTop, MetalPitch);
         if (rh <= 0f) return false;
         float y0 = float.IsNaN(eaves) ? Eaves(w, wallTop, rh, wallBottom) : eaves, y1 = y0 + rh;
         var m0 = (q[3] + q[0]) / 2f; var m1 = (q[1] + q[2]) / 2f;   // the ridge's ends over the gables
@@ -228,16 +274,24 @@ public partial class OsmMapGenerator
         if (mb.UV.Count > vertices) mb.UV.RemoveRange(vertices, mb.UV.Count - vertices);
     }
 
-    void Count(bool tagged) { PitchedRoofs++; if (tagged) PitchedRoofsTagged++; }
+    void Count(bool tagged, bool plain)
+    {
+        PitchedRoofs++; if (tagged) PitchedRoofsTagged++; if (plain) PitchedRoofsPlain++;
+        if (_roofMat >= RoofMetal) MetalRoofs++;
+    }
+
+    /// <summary>The pitch of an untagged metal sheet roof (20°: sheets need less than tiles), else 0 (the usual).</summary>
+    float MetalPitch => _roofMat >= RoofMetal ? 20f : 0f;
 
     /// <summary>The roof's height: roof:height, else roof:levels at 2.5 m, else from roof:angle (or 40° for a house, 30°
     /// for a hipped or pyramidal roof) over half the depth, at most 7 m (0: none).</summary>
-    static float RoofHeight(OsmWay w, float depth, bool tagged, float wallTop)
+    static float RoofHeight(OsmWay w, float depth, bool tagged, float wallTop, float untaggedAngle = 0f)
     {
         float h = ParseMetres(w.Tag("roof:height"), 0f);
         if (h > 0.3f) return Mathf.Min(h, 20f);
         if (float.TryParse(w.Tag("roof:levels"), NumberStyles.Float, CultureInfo.InvariantCulture, out var rl) && rl > 0f) return Mathf.Min(rl * 2.5f + 0.5f, 20f);
         float angle = float.TryParse(w.Tag("roof:angle"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && a > 5f && a < 75f ? a
+            : !tagged && untaggedAngle > 0f ? untaggedAngle
             : w.Tag("roof:shape") == "gabled" || !tagged ? 40f : 30f;
         return Mathf.Min(depth / 2f * Mathf.Tan(angle * Mathf.Deg2Rad), 7f);
     }
@@ -250,8 +304,8 @@ public partial class OsmMapGenerator
         return wallTop;
     }
 
-    /// <summary>A roof triangle, facing up, in the tiles of the roof's colour (roof:colour; else red or anthracite by the id).</summary>
-    static void RoofTri(MeshBuilder[] tileRoofs, OsmWay w, Vector3 a, Vector3 b, Vector3 c)
+    /// <summary>A roof triangle, facing up, in the roof's material (<see cref="RoofMaterial"/>).</summary>
+    void RoofTri(MeshBuilder[] tileRoofs, OsmWay w, Vector3 a, Vector3 b, Vector3 c)
     {
         var n = Vector3.Cross(b - a, c - a);
         if (n.sqrMagnitude < 1e-8f) return;
@@ -261,11 +315,7 @@ public partial class OsmMapGenerator
         if (strike.sqrMagnitude < 1e-4f) strike = Vector3.right;
         strike.Normalize();
         var dip = Vector3.Cross(n, strike);
-        var col = (w.Tag("roof:colour") ?? "").ToLowerInvariant();
-        bool dark = col.Contains("grey") || col.Contains("gray") || col.Contains("black") || col.Contains("anthracite") || col.Contains("dark")
-            || (col.StartsWith("#") && col.Length >= 7 && int.TryParse(col.Substring(1, 2), NumberStyles.HexNumber, null, out var r) && int.TryParse(col.Substring(3, 2), NumberStyles.HexNumber, null, out var g) && Math.Abs(r - g) < 40);
-        if (col.Length == 0) dark = ((uint)(Math.Abs(w.Id) * 2654435761L) >> 20) % 3 == 0;
-        var mb = tileRoofs[dark ? 1 : 0];
+        var mb = tileRoofs[_roofMat];
         mb.Tri(a, b, c, Uv(a), Uv(b), Uv(c));
         Vector2 Uv(Vector3 p) => new Vector2(Vector3.Dot(p, strike), Vector3.Dot(p, dip)) / 2.5f;
     }
