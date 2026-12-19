@@ -222,6 +222,7 @@ public partial class OsmMapGenerator
         Pair,     // two windows per bay (later housing)
         Glass,    // glass curtain wall with mullions and dark spandrels (offices, towers)
         Church,   // masonry with tall pointed windows on one floor in four, in every other bay (churches and their towers)
+        House,    // a house's: a window of two casements in three bays of four, the fourth plain wall (low plain buildings)
     }
 
     /// <summary>Bays per side of a façade texture: it holds 4 x 4 window bays (3 m by one floor of 3 m each),
@@ -257,11 +258,16 @@ public partial class OsmMapGenerator
         floor % FacadeBays == 1 && bay % 2 == 0 && Mathf.Abs(u - 0.5f) < 0.09f + grow && v > 0.06f - grow &&
         v < 0.78f + 0.16f * (1f - Mathf.Abs(u - 0.5f) / (0.09f + grow)) + grow;
 
+    /// <summary>A house's window bays: three of four (bay 1 of each four plain wall), so the windows of a small house are
+    /// not a regular grid, as on a block of offices.</summary>
+    static bool HouseWindow(int bay) => bay % FacadeBays != 1;
+
     static bool InWindow(float u, float v, WindowStyle style, int bay = 0, int floor = 1)
     {
         switch (style)
         {
             case WindowStyle.Church: return Lancet(u, v, bay, floor);
+            case WindowStyle.House: return HouseWindow(bay) && u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f;
             case WindowStyle.Tall: return u > 0.34f && u < 0.66f && v > 0.18f && v < 0.88f;
             case WindowStyle.Ribbon: return v > 0.4f && v < 0.8f && u > 0.03f && u < 0.97f;
             case WindowStyle.Pair: return (Mathf.Abs(u - 0.28f) < 0.15f || Mathf.Abs(u - 0.72f) < 0.15f) && v > 0.32f && v < 0.84f;
@@ -301,6 +307,12 @@ public partial class OsmMapGenerator
                     if (Mathf.Abs(u - c) < 0.17f && v > 0.3f && v < 0.86f) return frameD;
                 }
                 if (v > 0.26f && v < 0.3f && (Mathf.Abs(u - 0.28f) < 0.18f || Mathf.Abs(u - 0.72f) < 0.18f)) return sill;
+                break;
+            case WindowStyle.House:
+                if (!HouseWindow(bay)) break;
+                if (u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f) return Mathf.Abs(u - 0.5f) < f ? bar : glass;
+                if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frameD;
+                if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return sill;
                 break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return 0.03f;   // mullions stand out of the glass
@@ -611,6 +623,12 @@ public partial class OsmMapGenerator
                 }
                 if (v > 0.26f && v < 0.3f && (Mathf.Abs(u - 0.28f) < 0.18f || Mathf.Abs(u - 0.72f) < 0.18f)) return new Color(0.6f, 0.6f, 0.58f);
                 break;
+            case WindowStyle.House:
+                if (!HouseWindow(bay)) break;
+                if (u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f) return Mathf.Abs(u - 0.5f) < f ? frame : Glass(v);
+                if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frame;
+                if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return new Color(0.62f, 0.61f, 0.58f);
+                break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return frame;     // mullions
                 if (v < 0.2f) return v < 0.02f || v > 0.18f ? frame : Noise(Color.Lerp(wall, new Color(0.15f, 0.17f, 0.2f), 0.7f), r, 0.04f); // spandrel
@@ -683,6 +701,9 @@ public partial class OsmMapGenerator
         if (office) return seed % 2 == 0 ? WindowStyle.Glass : WindowStyle.Ribbon;
         if (type == "house" || type == "terrace" || type == "detached" || type == "semidetached_house") return seed % 2 == 0 ? WindowStyle.Tall : WindowStyle.Classic;
         if (type == "apartments") return seed % 2 == 0 ? WindowStyle.Ribbon : WindowStyle.Pair;
+        // (plain buildings of one or two floors are mostly houses: house windows, not the window grid of a block)
+        if ((type == "yes" || type == "residential" || type == "hut" || type == "cabin" || type == "bungalow") && height <= 7.5f)
+            return seed % 4 == 0 ? WindowStyle.Pair : WindowStyle.House;
         return (WindowStyle)(seed % 4);   // Classic, Tall, Ribbon or Pair
     }
 

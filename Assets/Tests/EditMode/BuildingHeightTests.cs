@@ -69,6 +69,25 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void LowPlainBuildingsHaveHouseWindows()
+        {
+            var styleType = Gen.GetNestedType("WindowStyle");
+            int house = 0, ribbon = 0, glassy = 0;
+            for (uint seed = 0; seed < 400; seed++)
+            {
+                string s = Call("StyleFor", 0, 7f, "yes", seed).ToString();
+                if (s == "House") house++;
+                if (s == "Ribbon" || s == "Glass") ribbon++;
+                if (Call("StyleFor", 0, 7f, "office", seed).ToString() == "House") glassy++;
+            }
+            Assert.AreEqual(300, house, 10, "three in four low plain buildings");
+            Assert.AreEqual(0, ribbon, "no window bands on a house");
+            Assert.AreEqual(0, glassy, "offices keep office windows");
+            Assert.AreNotEqual("House", Call("StyleFor", 0, 13f, "yes", 1u).ToString(), "four floors: a block");
+            Assert.IsNotNull(Enum.Parse(styleType, "House"));
+        }
+
+        [Test]
         public void MedianOfOddAndEven()
         {
             Assert.AreEqual(7f, (float)Call("Median", new List<float> { 13f, 4f, 7f }));
