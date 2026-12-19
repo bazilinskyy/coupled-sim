@@ -88,6 +88,27 @@ namespace CoupledSim.Tests
             Assert.AreEqual(paved, Gen.GetMethod("PavedArea").Invoke(null, new object[] { amenity, landuse, parking }));
         }
 
+        [TestCase("residential", "Netherlands", false)]
+        [TestCase("residential", "United States", false)]
+        [TestCase("residential", "Japan", true)]
+        [TestCase("tertiary", "Netherlands", true)]
+        [TestCase("unclassified", "Laos", false)]
+        [TestCase("primary", "Laos", true)]
+        public void EdgeLinesWhereRoadsHaveThem(string highway, string country, bool edges)
+        {
+            Assert.AreEqual(edges, Gen.GetMethod("EdgeLines").Invoke(null, new object[] { highway, country }));
+        }
+
+        [TestCase("Laos", true)]
+        [TestCase("Kenya", true)]
+        [TestCase("South Africa", false)]
+        [TestCase("Peru", false)]
+        [TestCase("Netherlands", false)]
+        public void StreetsWithoutKerbs(string country, bool kerbless)
+        {
+            Assert.AreEqual(kerbless, Gen.GetMethod("KerblessStreets").Invoke(null, new object[] { country }));
+        }
+
         [TestCase("paving_stones", "Netherlands", "Bricks")]
         [TestCase("paving_stones", "Peru", "Cobblestones")]
         [TestCase("bricks", "Peru", "Bricks")]

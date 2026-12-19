@@ -142,6 +142,49 @@ public partial class OsmMapGenerator
         return o;
     }
 
+    /// <summary>Streets that got bare earth beside them instead of pavements (<see cref="KerblessStreets"/>).</summary>
+    public int Verges;
+
+    /// <summary>
+    /// The countries where most residential and unclassified streets have no kerbed pavements: bare earth or grass beside
+    /// the asphalt, where people walk (most of Africa south of the Sahara but South Africa, and the poorer countries of
+    /// South and South-East Asia). In Luang Prabang every street had paved pavements with kerbs, as in a European town.
+    /// </summary>
+    public static bool KerblessStreets(string country) => country != null && _kerbless.Contains(country);
+
+    static readonly HashSet<string> _kerbless = new HashSet<string>
+    {
+        "Laos", "Cambodia", "Myanmar", "Nepal", "Bangladesh", "Timor-Leste", "Papua New Guinea",
+        "Kenya", "Tanzania", "Uganda", "Rwanda", "Burundi", "Ethiopia", "Somalia", "South Sudan", "Sudan", "Nigeria", "Ghana",
+        "Ivory Coast", "Côte d'Ivoire", "Senegal", "Mali", "Burkina Faso", "Niger", "Chad", "Guinea", "Sierra Leone", "Liberia",
+        "Togo", "Benin", "Cameroon", "Democratic Republic of the Congo", "Congo", "Angola", "Zambia", "Malawi", "Mozambique",
+        "Zimbabwe", "Madagascar", "Haiti",
+    };
+
+    /// <summary>A street's pavements: the mapped sidewalk tag, else both sides on residential to primary streets ("verge"
+    /// on residential, unclassified and tertiary streets in <see cref="KerblessStreets"/>), else none.</summary>
+    string SidewalkOf(OsmWay w, string hw)
+    {
+        var t = w.Tag("sidewalk") ?? w.Tag("sidewalk:both");
+        if (t != null) return t;
+        if ((hw == "residential" || hw == "unclassified" || hw == "tertiary") && KerblessStreets(_map.Country)) return "verge";
+        return hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no";
+    }
+
+    /// <summary>
+    /// Whether a road has painted edge lines: not residential streets (the kerb is their edge; Japan, South Korea and
+    /// Taiwan paint them, marking off the walking space of streets without pavements), nor any street of
+    /// <see cref="KerblessStreets"/> but its main roads.
+    /// </summary>
+    public static bool EdgeLines(string highway, string country)
+    {
+        bool main = highway == "motorway" || highway == "trunk" || highway == "primary" || highway == "secondary"
+                    || highway == "motorway_link" || highway == "trunk_link" || highway == "primary_link" || highway == "secondary_link";
+        if (KerblessStreets(country)) return main;
+        if (highway == "residential") return country == "Japan" || country == "South Korea" || country == "Taiwan";
+        return true;
+    }
+
     /// <summary>The markings of one piece of a road between junctions (<paramref name="yellow"/>: the yellow lines, where the country has them;
     /// <paramref name="onGround"/>: on the ground, where a map with the national topography draws the carriageway at its own
     /// outline: there the edge lines keep to it, and no paint lies on its grass or pavements).</summary>
@@ -209,8 +252,11 @@ public partial class OsmMapGenerator
         // the road's edges, inside its cycle lanes (in the Americas the left edge of a one-way road is yellow: the
         // edge on the left of its traffic, at the negative side when it runs along the way)
         float rightEdge = width / 2 - edge, leftEdge = -width / 2 + edge;
-        Edge(leftEdge, yellowEdge && yellowCentre && oneWay > 0 ? yellow : null);
-        Edge(rightEdge, yellowEdge && yellowCentre && oneWay < 0 ? yellow : null);
+        if (EdgeLines(w.Tag("highway"), _map.Country))
+        {
+            Edge(leftEdge, yellowEdge && yellowCentre && oneWay > 0 ? yellow : null);
+            Edge(rightEdge, yellowEdge && yellowCentre && oneWay < 0 ? yellow : null);
+        }
         if (cycR || cycL)
         {
             foreach (var (on, sign) in new[] { (cycR, 1f), (cycL, -1f) })
