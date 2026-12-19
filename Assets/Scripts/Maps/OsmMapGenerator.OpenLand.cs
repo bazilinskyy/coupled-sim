@@ -10,8 +10,9 @@ using V2 = System.Numerics.Vector2;
 /// green area or water) and the nearest of them is more than a cell away, the ground is grass with worn patches of
 /// bare soil (mostly soil in deserts), not the paving of streets and yards. Without it the yards, lots and verges between
 /// the buildings of Luang Prabang, Nairobi, Stellenbosch, Cairo or Ho Chi Minh City all came out as one pale grey car
-/// park. Close to buildings and roads the ground stays paved (forecourts, the edges of the street). <c>-noOpenLand</c>
-/// leaves it out.
+/// park. Close to buildings and roads the ground stays paved (forecourts, the edges of the street), but not beside
+/// footpaths, steps and tracks: the grass reaches up to them (the paths over Luang Prabang's Mount Phou Si each had a
+/// band of paving several metres wide, grey patches all over the hill). <c>-noOpenLand</c> leaves it out.
 /// </summary>
 public partial class OsmMapGenerator
 {
@@ -66,8 +67,31 @@ public partial class OsmMapGenerator
                     { open[j * n + i] = false; paved++; }
         }
 
-        // a cell is open land when all cells within one cell of it are open: a paved strip of at least a cell along
-        // buildings, roads and paths
+        // footpaths, steps and tracks on the ground: the cells they cover need no paved strip beside them
+        var pathCell = new bool[n * n];
+        int pathCells = 0;
+        foreach (var w in _data.Ways)
+        {
+            if (!FootpathKinds.Contains(w.Tag("highway") ?? "") || w.Tag("area") == "yes" || Layer(w) != 0 || w.Tag("tunnel") == "yes" || (w.Tag("bridge") ?? "no") != "no") continue;
+            var line = Line(w);
+            for (int s = 0; s + 1 < line.Count; s++)
+            {
+                var a = line[s]; var d = line[s + 1] - a; float len = d.Length();
+                if (len < 1e-3f) continue;
+                var nrm = new V2(-d.Y, d.X) / len;
+                for (float t = 0f; t <= len; t += cell / 2f)
+                    foreach (float off in new[] { -1f, 0f, 1f })
+                    {
+                        var q = a + d * (t / len) + nrm * off;
+                        int i = (int)((q.X + half) / cell), j = (int)((q.Y + half) / cell);
+                        if (i < 0 || j < 0 || i >= n || j >= n || open[j * n + i] || pathCell[j * n + i]) continue;
+                        pathCell[j * n + i] = true; pathCells++;
+                    }
+            }
+        }
+
+        // a cell is open land when all cells within one cell of it are open (or under a footpath): a paved strip of at
+        // least a cell along buildings and roads
         var cls = new byte[n * n];
         var (lat, lon) = (_map.Latitude, _map.Longitude);
         bool arid = Arid(lat, lon);
@@ -76,7 +100,8 @@ public partial class OsmMapGenerator
             for (int i = 1; i + 1 < n; i++)
             {
                 bool all = true;
-                for (int dj = -1; dj <= 1 && all; dj++) for (int di = -1; di <= 1 && all; di++) all = open[(j + dj) * n + i + di];
+                if (!open[j * n + i]) continue;
+                for (int dj = -1; dj <= 1 && all; dj++) for (int di = -1; di <= 1 && all; di++) all = open[(j + dj) * n + i + di] || pathCell[(j + dj) * n + i + di];
                 if (!all) continue;
                 float x = -half + (i + 0.5f) * cell, z = -half + (j + 0.5f) * cell;
                 // worn patches of bare soil (paths across a lawn, a yard's packed earth), in a field of about 25 m
@@ -89,8 +114,11 @@ public partial class OsmMapGenerator
         var earth = ClassOverlay(cls, n, half, AerialPhoto.Soil, 0.003f, 1.5f);
         if (lawn.V.Count > 0) { Emit(world, "Ground open land", lawn, grass, true); _grassMeshes.Add(lawn); }
         if (earth.V.Count > 0) Emit(world, "Ground open soil", earth, gravel, true);
-        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved) ({cell:F1} m cells)");
+        Debug.Log($"OsmMap: open land on the unmapped ground: {green * cell * cell / 1e4f:F1} ha of grass, {soil * cell * cell / 1e4f:F1} ha of bare soil{(arid ? " (arid)" : "")}, out of {openCells * cell * cell / 1e4f:F1} ha with nothing drawn ({paved * cell * cell / 1e4f:F1} ha of it in car parks and industrial or commercial land, paved; grass up to {pathCells * cell * cell / 1e4f:F1} ha of footpaths) ({cell:F1} m cells)");
     }
+
+    /// <summary>The ways the grass of the open land reaches up to (<see cref="OpenLand"/>).</summary>
+    static readonly HashSet<string> FootpathKinds = new HashSet<string> { "footway", "path", "steps", "track", "bridleway", "cycleway" };
 
     /// <summary>Whether a mapped area is paved all over though only its edges or aisles are drawn: a car park (not an
     /// underground or multi-storey one), industrial, commercial, retail, railway or garage land.</summary>
