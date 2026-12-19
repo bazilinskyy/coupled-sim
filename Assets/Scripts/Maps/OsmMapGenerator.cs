@@ -2058,6 +2058,7 @@ public partial class OsmMapGenerator
         var cycleLanesAll = new Dictionary<int, MeshBuilder>();   // painted on the road: drawn on every map
         var walksAll = new Dictionary<int, MeshBuilder>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
+        var vergesAll = new Dictionary<int, MeshBuilder>();   // bare earth beside streets without pavements (KerblessStreets)
         var marksAll = new Dictionary<int, MeshBuilder>();
         var yellowMarksAll = new Dictionary<int, MeshBuilder>();   // centre lines in the Americas and the Nordic countries
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
@@ -2161,8 +2162,8 @@ public partial class OsmMapGenerator
                 // the deck as wide as what is built on it: a car road's pavements reach 2 m beyond its carriageway (below),
                 // past the deck's own 1.5 m margin; their outer edges and kerbs, off the deck, went down to the ground
                 // under the bridge, a wall of paving across the motorway below each overpass of the A270
-                var swTag = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
-                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate";
+                var swTag = SidewalkOf(w, hw);
+                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate" && swTag != "verge";
                 deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
                 int deckLayer = elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0;
                 var deck = BridgeDeck(w);
@@ -2264,7 +2265,7 @@ public partial class OsmMapGenerator
                     if (piece.Count < 2) continue;
                     if (width >= 5.5f && hw != "service" && hw != "living_street")
                         LaneMarkings(w, piece, width, 0.035f + lift, marks, cycleLanes, to < total - 0.01f, from > 0.01f, yellowMarks, bi == 0 && !onBridge);
-                    var sw = w.Tag("sidewalk") ?? w.Tag("sidewalk:both") ?? (hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no");
+                    var sw = SidewalkOf(w, hw);
                     // street lamps every 25 m at the kerb (also where the pavements are mapped as ways of their own, as in
                     // New York and Sydney: those streets were dark at night)
                     if (sw != "no" && sw != "none")
@@ -2281,6 +2282,24 @@ public partial class OsmMapGenerator
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
+                    if (sw == "verge")
+                    {
+                        // (a strip of bare earth at the road's level on each side, where people walk: no kerb, no paving)
+                        if (Geometry2D.Length(piece) < 5f) continue;
+                        var verges = Get(vergesAll);
+                        foreach (var side in new[] { -1, 1 })
+                        {
+                            Geometry2D.Strip(piece, 2.0f, side * (width / 2 + 1.0f), left, right);
+                            if (bi == 0) OffCarriageways(left, right);
+                            verges.Strip(left, right, 0.02f + lift, 1.5f);
+                            var vc = new List<V2>(); var vd = new List<V2>();
+                            Geometry2D.Strip(piece, 0f, side * (width / 2 + 1.2f), vc, vd);
+                            foreach (var part in bi == 0 ? WalkingLineOffCarriageways(vc, false) : new List<List<V2>> { vc })
+                                Pavements.Add(part.Select(p => P(p, 0.02f + lift)).ToList());
+                        }
+                        Verges++;
+                        continue;
+                    }
                     // (not a leftover under 5 m between two junctions' cut-outs: a 3 m piece stood raised in the middle of the
                     // open paving at a junction in Ghent, like a slab dropped on the street)
                     if (Geometry2D.Length(piece) < 5f) continue;
@@ -2377,6 +2396,7 @@ public partial class OsmMapGenerator
                 E("Cycle paths", cyclesAll, red, true);
                 E("Pavements", walksAll, paving, true);
                 E("Kerbs", kerbsAll, kerb, true);
+                E("Pavements dirt verges", vergesAll, gravel, true);
             }
             E("Cycle lanes", cycleLanesAll, red, true);
             E("Road markings", marksAll, marking, false);
