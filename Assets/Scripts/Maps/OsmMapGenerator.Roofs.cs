@@ -36,7 +36,7 @@ public partial class OsmMapGenerator
     /// </summary>
     public static bool PlainPitched(string kind, float wallTop, float area, bool arid, long id) =>
         kind == "yes" && wallTop <= 7.5f && area >= 20f && area <= 300f && !arid
-        && ((uint)(Math.Abs(id) * 2654435761L) >> 12) % 5 != 0;
+        && ((uint)(Math.Abs(id) * 2654435761L) >> 16) % 5 != 0;
 
     /// <summary>
     /// A pitched roof's material: roof:material or roof:colour where mapped; else in the tropics (within 23.5° of the
