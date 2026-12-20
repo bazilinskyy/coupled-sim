@@ -19,7 +19,8 @@ using V2 = System.Numerics.Vector2;
 /// and by its footprint: where buildings cover under 15 % (a small town, a suburb) one floor, two for a footprint over
 /// 120 m²; under 30 % two floors (one under 60 m², three over 400 m²); under 45 % three (two under 90 m², four over
 /// 600 m²); denser four (three under 90 m², five over 600 m²). By footprint alone, Luang Prabang's houses (a sixth of its
-/// ground built on, 150 m² each) stood three and four floors tall, as office blocks.</item>
+/// ground built on, 150 m² each) stood three and four floors tall, as office blocks. In a town of under 100 000 people
+/// two floors at most (three over 600 m²).</item>
 /// </list>
 /// Heights from the neighbours or the footprint are whole floors (3 m each plus 1 m), one floor more or less for a third
 /// of the buildings each (by the building's id: the same on every run), so a street does not stand at one height.
@@ -38,7 +39,7 @@ public partial class OsmMapGenerator
         if (t > 0f) return t;
         if (_guessedHeights == null) GuessHeights();
         if (_guessedHeights.TryGetValue(w.Id, out var g)) return g;
-        return KindHeight(w.Tag("building"), 100f) ?? FootprintHeight(100f, 0.3f, w.Id);
+        return KindHeight(w.Tag("building"), 100f) ?? FootprintHeight(100f, 0.3f, _map.Population, w.Id);
     }
 
     /// <summary>The height OpenStreetMap gives (height, else building:levels at 3 m a floor plus 1 m), or -1.</summary>
@@ -68,13 +69,18 @@ public partial class OsmMapGenerator
 
     /// <summary>A height by footprint (m²) and by the share of the ground within 100 m that buildings cover, with the id's
     /// floor more or less (see the class notes).</summary>
-    public static float FootprintHeight(float area, float coverage, long id)
+    public static float FootprintHeight(float area, float coverage, int population, long id)
     {
         int floors = coverage < 0.15f ? (area > 120f ? 2 : 1)
                    : coverage < 0.30f ? (area < 60f ? 1 : area > 400f ? 3 : 2)
                    : coverage < 0.45f ? (area < 90f ? 2 : area > 600f ? 4 : 3)
                    : (area < 90f ? 3 : area > 600f ? 5 : 4);
-        return Floors(floors * 3f + 1f, id);
+        // a town of under 100 000 people: two floors at most, three for a footprint over 600 m²; its big buildings are
+        // schools, markets and temples, not blocks (Luang Prabang's centre stood three and four floors tall)
+        // (after the floor more or less: no building of the town over it)
+        float h = Floors(floors * 3f + 1f, id);
+        if (population > 0 && population < 100000) h = Math.Min(h, (area > 600f ? 3 : 2) * 3f + 1f);
+        return h;
     }
 
     /// <summary>A height rounded to whole floors (3 m each plus 1 m), one floor more or less for a third of the ids each (from two floors).</summary>
@@ -158,7 +164,7 @@ public partial class OsmMapGenerator
         {
             // (no taller than 4 times the side of its footprint: a 50 m² building among towers is not one, 28 m at most)
             if (Around(c, 150f, 3) || Around(c, 400f, 5)) { _guessedHeights[w.Id] = Math.Min(Floors(Median(near), w.Id), 4f * (float)Math.Sqrt(area)); HeightsFromNeighbours++; }
-            else { _guessedHeights[w.Id] = FootprintHeight(area, Coverage(c), w.Id); HeightsByFootprint++; }
+            else { _guessedHeights[w.Id] = FootprintHeight(area, Coverage(c), _map.Population, w.Id); HeightsByFootprint++; }
         }
         Debug.Log($"OsmMapGenerator: building heights: {HeightsMapped} mapped, {HeightsByKind} by their kind, {HeightsFromNeighbours} from the mapped buildings around, {HeightsByFootprint} by their footprint and how built-up the ground around is");
     }
