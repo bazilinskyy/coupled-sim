@@ -625,8 +625,10 @@ public class TrafficCar : MonoBehaviour
             _car.ExternalSpeed = -back; _car.ExternalAcceleration = 0f;
             return;
         }
-        // (after backing up: waiting while the other comes by, until it is 8 m away or 10 s have gone)
-        if (_waitFor != null && Time.time < _waitUntil && Flat2(_waitFor.position - transform.position) < 8f * 8f)
+        // (after backing up: waiting while the other comes by, until it is past this one's rear or 8 m away from it once
+        // alongside, or 10 s have gone. "8 m away" alone let an articulated bus that backed up for a car 19 m off set off again
+        // at once, the car still waiting for it)
+        if (_waitFor != null && Time.time < _waitUntil && WaitingToLetBy(_waitFor))
         { Speed = 0f; Acceleration = Mathf.Min(Acceleration, 0f); LeaderDescription = $"letting {_waitFor.name} by"; }
         else _waitFor = null;
         // held: nothing ahead to stop for, wanting to drive, but not moving
@@ -824,6 +826,12 @@ public class TrafficCar : MonoBehaviour
     public float HeldByFixedFor => _guardHeldByFixed && _guardSince >= 0f ? Time.time - _guardSince : 0f;
     /// <summary>Held by the last check for over 4 s.</summary>
     bool HeldLong => _guardSince >= 0f && Time.time - _guardSince > 4f;
+    /// <summary>The vehicle it backed up for still to come by: ahead of its rear and within 40 m, or within 8 m.</summary>
+    bool WaitingToLetBy(Transform o)
+    {
+        var d = Flat(o.position - transform.position);
+        return d.sqrMagnitude < 8f * 8f || (d.sqrMagnitude < 40f * 40f && Vector3.Dot(d, Flat(transform.forward).normalized) > -VehicleLength / 2f);
+    }
     /// <summary>What holds it: the vehicle its last check stopped it for within 1.5 s, else what its rules wait for.</summary>
     Transform Holder => _guardWhomLast != null && Time.time - _guardWhomAt < 1.5f && _guardSince >= 0f ? _guardWhomLast : _blocker;
     /// <summary>Standing over 4 s (by its rules or its last check).</summary>
