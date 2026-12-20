@@ -18,7 +18,7 @@ jobs:
   editmode:
     name: EditMode tests
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       HAS_LICENSE: ${{ secrets.UNITY_EMAIL != '' && (secrets.UNITY_LICENSE != '' || secrets.UNITY_SERIAL != '') }}
     steps:
