@@ -543,6 +543,7 @@ public class TrafficCar : MonoBehaviour
                 if (Speed > vmax || vmax < 0.3f)
                 {
                     if (_guardSince < 0f) _guardSince = Time.time;
+                    _guardAt = Time.time;
                     _guardWhat = guardWhat;
                     Acceleration = Mathf.Min(Acceleration, (vmax - Speed) / dt);
                     Speed = Mathf.Min(Speed, vmax); GuardFrames++;
@@ -567,7 +568,11 @@ public class TrafficCar : MonoBehaviour
                 }
             }
         }
-        if (!LeaderDescription.Contains("[stopping ")) _guardSince = -1f;
+        // (held within the last 1.5 s, creeping at most, counts as held still: the check stops it, its speed is then nought
+        // and the check is not run while it stands, and it creeps off and is stopped again. In Eindhoven at rush hour an
+        // articulated bus stood 0.0 m short of an oncoming car in a narrow street, held on and off like that, so it never
+        // counted as held for 4 s, neither backed up, and the queue behind it stood ~60 s until both were recycled)
+        if (!LeaderDescription.Contains("[stopping ") && (Speed > 1f || Time.time - _guardAt > 1.5f)) _guardSince = -1f;
         if (Squeezing || SqueezingPast) Speed = Mathf.Min(Speed, 1.4f);
         // two vehicles each held by the other for over 4 s (one stopped to let the other through a narrow street, its nose
         // in the other's turn): the one placed later backs up, up to 4 m at walking pace into room clear behind it, and then
@@ -581,8 +586,11 @@ public class TrafficCar : MonoBehaviour
         // (a car and a rider: the car backs up, as a rider does not back up for a car; the rider walks back only when the car
         // has no room behind it. In Eindhoven a cyclist stood 0.0 m short of a car's nose, held by its check, the car standing
         // by its rules for the cyclist in its path, 2 m apart, for 94 s: a rider backed up only for a rider)
-        if (_reverseLeft <= 0f && Time.time >= _reverseAgain && _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var other)
-            && other._blocker == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider || other.ClearBehind() < 1f)
+        // (what holds each: its last check's vehicle of the last 1.5 s, else what its rules wait for. The bus's rules waited
+        // for a car standing 36 m ahead, its check for the oncoming car between them, which waited for the bus)
+        var holder = Holder;
+        if (_reverseLeft <= 0f && Time.time >= _reverseAgain && holder != null && holder.TryGetComponent<TrafficCar>(out var other)
+            && other.Holder == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider || other.ClearBehind() < 1f)
             // (not when the other backs up already, or waits for this one after it did: two cyclists backed up in the same
             // step, and each then let the other by)
             && other._reverseLeft <= 0f && other._waitFor != transform
@@ -617,8 +625,10 @@ public class TrafficCar : MonoBehaviour
             _car.ExternalSpeed = -back; _car.ExternalAcceleration = 0f;
             return;
         }
-        // (after backing up: waiting while the other comes by, until it is 8 m away or 10 s have gone)
-        if (_waitFor != null && Time.time < _waitUntil && Flat2(_waitFor.position - transform.position) < 8f * 8f)
+        // (after backing up: waiting while the other comes by, until it is past this one's rear or 8 m away from it once
+        // alongside, or 10 s have gone. "8 m away" alone let an articulated bus that backed up for a car 19 m off set off again
+        // at once, the car still waiting for it)
+        if (_waitFor != null && Time.time < _waitUntil && WaitingToLetBy(_waitFor))
         { Speed = 0f; Acceleration = Mathf.Min(Acceleration, 0f); LeaderDescription = $"letting {_waitFor.name} by"; }
         else _waitFor = null;
         // held: nothing ahead to stop for, wanting to drive, but not moving
@@ -810,12 +820,20 @@ public class TrafficCar : MonoBehaviour
 
     static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
 
-    float _guardSince = -1f; string _guardWhat; bool _guardHeldByFixed;
+    float _guardSince = -1f, _guardAt = -10f; string _guardWhat; bool _guardHeldByFixed;
     float _reverseLeft, _reverseAgain, _waitUntil; Transform _backFor, _waitFor;
     /// <summary>How long (s) the last check has held it for something fixed (a wall, a post, a parked car), 0 when not.</summary>
     public float HeldByFixedFor => _guardHeldByFixed && _guardSince >= 0f ? Time.time - _guardSince : 0f;
     /// <summary>Held by the last check for over 4 s.</summary>
     bool HeldLong => _guardSince >= 0f && Time.time - _guardSince > 4f;
+    /// <summary>The vehicle it backed up for still to come by: ahead of its rear and within 40 m, or within 8 m.</summary>
+    bool WaitingToLetBy(Transform o)
+    {
+        var d = Flat(o.position - transform.position);
+        return d.sqrMagnitude < 8f * 8f || (d.sqrMagnitude < 40f * 40f && Vector3.Dot(d, Flat(transform.forward).normalized) > -VehicleLength / 2f);
+    }
+    /// <summary>What holds it: the vehicle its last check stopped it for within 1.5 s, else what its rules wait for.</summary>
+    Transform Holder => _guardWhomLast != null && Time.time - _guardWhomAt < 1.5f && _guardSince >= 0f ? _guardWhomLast : _blocker;
     /// <summary>Standing over 4 s (by its rules or its last check).</summary>
     bool WaitingLong => _stoppedSince > 0f && Time.time - _stoppedSince > 4f;
     /// <summary>-debugTraffic: deadlocks broken by one vehicle backing up.</summary>
@@ -907,6 +925,9 @@ public class TrafficCar : MonoBehaviour
         {
             var c = _cars[i];
             if (c.t == transform || c.tc == null || c.tc.IsRider || c.tc._circuit == null || c.tc._tracker == null) continue;
+            // (not one that backed up for this car and lets it by: it does not come; both waited for each other until the
+            // one that backed up set off again into the same standoff)
+            if (c.tc._waitFor == transform && Time.time < c.tc._waitUntil) continue;
             if (Vector3.Dot(Flat(c.fwd).normalized, f) > -0.7f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
             var d = Flat(c.pos - me);
             float along = Vector3.Dot(d, f);
