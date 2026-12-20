@@ -568,11 +568,11 @@ public class TrafficCar : MonoBehaviour
                 }
             }
         }
-        // (held within the last half second counts as held still: the check stops it, its speed is then nought and the check
-        // is not run while it stands, and on the next step it creeps off and is stopped again. In Eindhoven at rush hour an
+        // (held within the last 1.5 s, creeping at most, counts as held still: the check stops it, its speed is then nought
+        // and the check is not run while it stands, and it creeps off and is stopped again. In Eindhoven at rush hour an
         // articulated bus stood 0.0 m short of an oncoming car in a narrow street, held on and off like that, so it never
         // counted as held for 4 s, neither backed up, and the queue behind it stood ~60 s until both were recycled)
-        if (!LeaderDescription.Contains("[stopping ") && (Speed > 0.01f || Time.time - _guardAt > 0.5f)) _guardSince = -1f;
+        if (!LeaderDescription.Contains("[stopping ") && (Speed > 1f || Time.time - _guardAt > 1.5f)) _guardSince = -1f;
         if (Squeezing || SqueezingPast) Speed = Mathf.Min(Speed, 1.4f);
         // two vehicles each held by the other for over 4 s (one stopped to let the other through a narrow street, its nose
         // in the other's turn): the one placed later backs up, up to 4 m at walking pace into room clear behind it, and then
@@ -586,8 +586,11 @@ public class TrafficCar : MonoBehaviour
         // (a car and a rider: the car backs up, as a rider does not back up for a car; the rider walks back only when the car
         // has no room behind it. In Eindhoven a cyclist stood 0.0 m short of a car's nose, held by its check, the car standing
         // by its rules for the cyclist in its path, 2 m apart, for 94 s: a rider backed up only for a rider)
-        if (_reverseLeft <= 0f && Time.time >= _reverseAgain && _blocker != null && _blocker.TryGetComponent<TrafficCar>(out var other)
-            && other._blocker == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider || other.ClearBehind() < 1f)
+        // (what holds each: its last check's vehicle of the last 1.5 s, else what its rules wait for. The bus's rules waited
+        // for a car standing 36 m ahead, its check for the oncoming car between them, which waited for the bus)
+        var holder = Holder;
+        if (_reverseLeft <= 0f && Time.time >= _reverseAgain && holder != null && holder.TryGetComponent<TrafficCar>(out var other)
+            && other.Holder == transform && (other.HeldLong || other.WaitingLong) && (!IsRider || other.IsRider || other.ClearBehind() < 1f)
             // (not when the other backs up already, or waits for this one after it did: two cyclists backed up in the same
             // step, and each then let the other by)
             && other._reverseLeft <= 0f && other._waitFor != transform
@@ -821,6 +824,8 @@ public class TrafficCar : MonoBehaviour
     public float HeldByFixedFor => _guardHeldByFixed && _guardSince >= 0f ? Time.time - _guardSince : 0f;
     /// <summary>Held by the last check for over 4 s.</summary>
     bool HeldLong => _guardSince >= 0f && Time.time - _guardSince > 4f;
+    /// <summary>What holds it: the vehicle its last check stopped it for within 1.5 s, else what its rules wait for.</summary>
+    Transform Holder => _guardWhomLast != null && Time.time - _guardWhomAt < 1.5f && _guardSince >= 0f ? _guardWhomLast : _blocker;
     /// <summary>Standing over 4 s (by its rules or its last check).</summary>
     bool WaitingLong => _stoppedSince > 0f && Time.time - _stoppedSince > 4f;
     /// <summary>-debugTraffic: deadlocks broken by one vehicle backing up.</summary>
