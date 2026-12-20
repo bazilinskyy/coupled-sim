@@ -543,6 +543,7 @@ public class TrafficCar : MonoBehaviour
                 if (Speed > vmax || vmax < 0.3f)
                 {
                     if (_guardSince < 0f) _guardSince = Time.time;
+                    _guardAt = Time.time;
                     _guardWhat = guardWhat;
                     Acceleration = Mathf.Min(Acceleration, (vmax - Speed) / dt);
                     Speed = Mathf.Min(Speed, vmax); GuardFrames++;
@@ -567,7 +568,11 @@ public class TrafficCar : MonoBehaviour
                 }
             }
         }
-        if (!LeaderDescription.Contains("[stopping ")) _guardSince = -1f;
+        // (held within the last half second counts as held still: the check stops it, its speed is then nought and the check
+        // is not run while it stands, and on the next step it creeps off and is stopped again. In Eindhoven at rush hour an
+        // articulated bus stood 0.0 m short of an oncoming car in a narrow street, held on and off like that, so it never
+        // counted as held for 4 s, neither backed up, and the queue behind it stood ~60 s until both were recycled)
+        if (!LeaderDescription.Contains("[stopping ") && (Speed > 0.01f || Time.time - _guardAt > 0.5f)) _guardSince = -1f;
         if (Squeezing || SqueezingPast) Speed = Mathf.Min(Speed, 1.4f);
         // two vehicles each held by the other for over 4 s (one stopped to let the other through a narrow street, its nose
         // in the other's turn): the one placed later backs up, up to 4 m at walking pace into room clear behind it, and then
@@ -810,7 +815,7 @@ public class TrafficCar : MonoBehaviour
 
     static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
 
-    float _guardSince = -1f; string _guardWhat; bool _guardHeldByFixed;
+    float _guardSince = -1f, _guardAt = -10f; string _guardWhat; bool _guardHeldByFixed;
     float _reverseLeft, _reverseAgain, _waitUntil; Transform _backFor, _waitFor;
     /// <summary>How long (s) the last check has held it for something fixed (a wall, a post, a parked car), 0 when not.</summary>
     public float HeldByFixedFor => _guardHeldByFixed && _guardSince >= 0f ? Time.time - _guardSince : 0f;
@@ -907,6 +912,9 @@ public class TrafficCar : MonoBehaviour
         {
             var c = _cars[i];
             if (c.t == transform || c.tc == null || c.tc.IsRider || c.tc._circuit == null || c.tc._tracker == null) continue;
+            // (not one that backed up for this car and lets it by: it does not come; both waited for each other until the
+            // one that backed up set off again into the same standoff)
+            if (c.tc._waitFor == transform && Time.time < c.tc._waitUntil) continue;
             if (Vector3.Dot(Flat(c.fwd).normalized, f) > -0.7f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
             var d = Flat(c.pos - me);
             float along = Vector3.Dot(d, f);
