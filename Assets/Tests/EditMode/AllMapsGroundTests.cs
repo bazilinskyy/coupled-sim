@@ -37,7 +37,9 @@ namespace CoupledSim.Tests
         // (building a map takes up to 3 minutes: Eindhoven's took 156-187 s, near NUnit's default limit of 180 s)
         // (15 min: Eindhoven with its far city and the motorway corridor takes six to seven minutes to build on the CI
         // runners, past the 6 min this had)
-        [TestCaseSource(nameof(Maps)), Timeout(900000)]
+        // (30 min: with the house windows Eindhoven took 11 min and Boulder 12.5 min on a quiet runner, and 16.5 and 17.7 min
+        // with two runs at once, past the 15 min this had)
+        [TestCaseSource(nameof(Maps)), Timeout(1800000)]
         public void EverythingStandsOnTheGround(string map)
         {
             var catType = TypeNamed("MapCatalog");
