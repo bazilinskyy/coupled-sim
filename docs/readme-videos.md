@@ -93,7 +93,7 @@ latitude), so a clip there gets a summer date (`date=01-20`) unless it is meant 
 | dusk_sydney | 0 | `map=Sydney;time=16:50;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
 | dusk_barcelona | 0 | `map=Barcelona;time=21:20;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
 | drone_tue | 6 | `location=51.4479,5.4904,500;time=10:30;weather=Clear` | `own=driver` | 9 / 20 | 0, 20 | `-smokeFly 0.3,0.05,0.5,0 -droneView chase` |
-| drone_delft | 6 | `map=Delft;time=10:30;weather=Clear;droneSwarm=10` | `own=driver` | 5 / 20 | 0, 20 | `-smokeFly 0.25,0.06,0.55,0 -droneView chase` |
+| drone_delft | 6 | `map=Delft;time=10:30;weather=Clear;droneSwarm=10` | `own=driver` | 5 / 20 | 0, 20 | `-smokeFly 0.5,0.06,0.5,0 -droneView chase` |
 
 The two first-person clips at the top of the README (as in a human-factors experiment) are made the same way, without
 the autopilot:
@@ -101,7 +101,7 @@ the autopilot:
 | Clip | Role | `-smokeParams` | Camera | `-videoStart` / `-videoSeconds` | Window | Extra |
 |---|---|---|---|---|---|---|
 | ped_zebra_eindhoven | 1 | `map=Eindhoven;start=51.448383,5.488484,330;time=08:15;weather=Clear;maxCyclists=250` | `driver` | 2 / 32 | 1, 26 | `-smokeWalkPlan "wait:3;turn:-53:1.0;go:5.2;turn:90:1.2;wait:2;turn:-70:1.0;wait:1.5;turn:140:1.6;wait:1.2;turn:-70:1.0;wait:0.5;go:7.3;turn:-90:1.2;wait:5"` |
-| tor_boulder | 0 | `map=Boulder;start=39.980965,-105.222687,118;destination=39.962811,-105.178607;takeOverAt=34;takeOverBudget=7;time=10:30;weather=Clear` | `driver:45` | 18 / 28 | 4, 22 | `-autopilot -driverCar ToyotaCorolla -liveReflections 0` |
+| tor_boulder | 0 | `map=Boulder;start=39.969085,-105.194253,298;destination=39.996294,-105.251670;takeOverAt=34;takeOverBudget=7;time=10:30;weather=Clear` | `driver:45` | 4 / 46 | 18, 22 | `-autopilot -driverCar ToyotaCorolla -liveReflections 0` |
 
 **A walk on foot, step by step:** `-smokeWalkPlan` walks a pedestrian participant over game time, in steps of seconds:
 `wait:s` stands, `turn:deg:s` turns the body that many degrees (positive to the right) in that time, `go:s` walks
