@@ -48,6 +48,7 @@ public class TrafficCar : MonoBehaviour
         if (Heavy)
         {
             idm.TimeHeadway = 1.6f + 0.6f * U(); idm.MaxAcceleration = 0.5f + 0.25f * U(); idm.ComfortableDeceleration = 1.6f;
+            idm.LowSpeedBoost = 0.5f;   // (a lorry or a bus pulls away at about 1 m/s²)
             MaxSpeed = (80f + 8f * U()) / 3.6f;
         }
         else
@@ -55,6 +56,7 @@ public class TrafficCar : MonoBehaviour
             float n = Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(1e-6f, U()))) * Mathf.Cos(2f * Mathf.PI * U());
             idm.TimeHeadway = Mathf.Clamp(1.3f * Mathf.Exp(0.25f * n), 0.9f, 2.4f);
             idm.MaxAcceleration = 0.9f + 0.6f * U(); idm.ComfortableDeceleration = 1.8f + 0.8f * U();
+            idm.LowSpeedBoost = 1f;   // (pulling away at about 2-3 m/s²: IntelligentDriverModel.LowSpeedBoost)
         }
         // (its reaction moving off, MoveOffDelay: drawn after the rest, so those stay as they were)
         float r = Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(1e-6f, U()))) * Mathf.Cos(2f * Mathf.PI * U());
