@@ -20,6 +20,10 @@ public struct MapInfo
     /// <summary>Bumps in the elevation data narrower than this (m) taken out of the terrain: structures the elevation
     /// model kept (0: none; Tokyo's has a paved dome several metres high beside a street near Shibuya crossing).</summary>
     public float TerrainBumps;
+    /// <summary>The terrain smoothed over this distance (m, a Gaussian's standard deviation) after the bumps are taken out
+    /// (0: not): a coarse global model in a city of towers (GEDTM30, 30 m, round Avenida Paulista in São Paulo) leaves the
+    /// blocks' remains as humps 10-17 m high with 20-35% slopes between them, and cars went over the crests airborne.</summary>
+    public float TerrainSmooth;
     /// <summary>The terrain file when it is not StreamingAssets/Maps/{Name}.height.bin.gz (a map of any place: <see cref="PlaceData"/>).</summary>
     public string TerrainFile;
     /// <summary>A map of any place: where its real-world data files lie ({prefix}.trees.csv, ...), else StreamingAssets/Maps/{Name}.</summary>
@@ -77,7 +81,7 @@ public static class MapCatalog
         new MapInfo { Name = "Montreal", City = "Montreal", Country = "Canada", Continent = "North America", Population = 1800000, Latitude = 45.5017, Longitude = -73.5673, UtcOffsetJune = -4, Area = "downtown" },
         new MapInfo { Name = "Boulder", City = "Boulder", Country = "United States", Continent = "North America", Population = 105000, Latitude = 40.0176, Longitude = -105.2797, UtcOffsetJune = -6, Area = "Pearl Street" },
         // South America
-        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista" },
+        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista", TerrainBumps = 140f, TerrainSmooth = 15f },
         new MapInfo { Name = "Montevideo", City = "Montevideo", Country = "Uruguay", Continent = "South America", Population = 1300000, Latitude = -34.9060, Longitude = -56.1990, UtcOffsetJune = -3, Area = "Centro" },
         new MapInfo { Name = "Cusco", City = "Cusco", Country = "Peru", Continent = "South America", Population = 430000, Latitude = -13.5170, Longitude = -71.9785, UtcOffsetJune = -5, Area = "Plaza de Armas" },
         // Oceania
