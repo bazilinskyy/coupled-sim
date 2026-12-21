@@ -2426,11 +2426,15 @@ public class TrafficCar : MonoBehaviour
     }
 
     /// <summary>The gap a car keeps behind a cyclist (or a moped rider): the model's own gap less 3 m and 0.8 s at its speed, so
-    /// it stays 5 m and about 2 s back and slows early, as drivers do behind a rider. A rider behind a rider stops 0.6-1.2 m
+    /// it stays 5 m and about 2 s back and slows early, as drivers do behind a rider. Standing, it is 1 m (3 m back, as a
+    /// driver stops behind a cyclist at a light), growing to the 3 m by 3 m/s: with 3 m standing too, a car moved off only
+    /// once the rider ahead was 5 m clear, and a cyclist cutting in at the stop line as the light turned green held the
+    /// queue behind it some 3 s longer (in Montreal the participant's autopilot, fourth in the queue, moved off 11 s after
+    /// the green). A rider behind a rider stops 0.6-1.2 m
     /// behind its back wheel, not the model's 2 m (cyclists waiting at a light stand close together: a queue of riders 4.3
     /// m apart, wheel to wheel 2.5 m, was half as long again as it is); the model's gap is kept for everything else, which
     /// is placed with it in mind (a stop line, a conflict).</summary>
-    float BehindRider(float gap, TrafficCar otc, Transform ot) => !IsRider ? (RiderOf(otc, ot) ? gap - 3f - 0.8f * Speed : gap)
+    float BehindRider(float gap, TrafficCar otc, Transform ot) => !IsRider ? (RiderOf(otc, ot) ? gap - Mathf.Lerp(1f, 3f, Speed / 3f) - 0.8f * Speed : gap)
         : RiderOf(otc, ot) ? gap + 2f - StandGap : gap;
     /// <summary>The gap this rider keeps standing behind another rider (0.6-1.2 m, its own).</summary>
     float StandGap => _standGap > 0f ? _standGap : (_standGap = 0.6f + (Mathf.Abs(name.GetHashCode()) % 7) * 0.1f);
