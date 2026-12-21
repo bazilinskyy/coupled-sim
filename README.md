@@ -129,7 +129,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 <table>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/ped_zebra_eindhoven.mp4"><img src="ReadmeFiles/videos/ped_zebra_eindhoven.jpg" alt="Crossing at a zebra on the TU/e campus, first person"></a><br>🇳🇱&nbsp;<b>Crossing at a zebra, first person</b><br><sub>Eindhoven, Netherlands, 08:15 · pedestrian, own view · 26 s, 31.9 MB<br>walks to the zebra on De Zaale, looks left and right, crosses as cars and cyclists pass</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/tor_boulder.mp4"><img src="ReadmeFiles/videos/tor_boulder.jpg" alt="A take-over request on US-36 towards the Front Range, driver's view"></a><br>🇺🇸&nbsp;<b>A take-over request on US-36</b><br><sub>Boulder, Colorado, USA, 10:30 · driver of an automated car, driver's view · 22 s, 5.4 MB<br>on the autopilot into Boulder, the Front Range ahead; TAKE OVER on the windscreen and the cluster, 7 s to respond</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/tor_boulder.mp4"><img src="ReadmeFiles/videos/tor_boulder.jpg" alt="A take-over request on US-36 towards the Front Range, driver's view"></a><br>🇺🇸&nbsp;<b>A take-over request on US-36</b><br><sub>Boulder, Colorado, USA, 10:30 · driver of an automated car, driver's view · 22 s, 5.5 MB<br>on the autopilot into Boulder, the Front Range ahead; TAKE OVER on the windscreen and the cluster, 7 s to respond</sub></td>
 </tr>
 </table>
 
@@ -137,8 +137,8 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rush_eindhoven.mp4"><img src="ReadmeFiles/videos/rush_eindhoven.jpg" alt="Rush hour on the TU/e campus"></a><br>🇳🇱&nbsp;<b>Rush hour on the TU/e campus</b><br><sub>Eindhoven, Netherlands, 08:15 · cyclist, chase camera · 20 s, 15.2 MB<br>by bicycle through Atlas along De Zaale</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/cycle_ghent.mp4"><img src="ReadmeFiles/videos/cycle_ghent.jpg" alt="Cycling in Ghent"></a><br>🇧🇪&nbsp;<b>Cycling in Ghent</b><br><sub>Ghent, Belgium, 10:30 · cyclist, chase camera · 20 s, 18.5 MB<br>from cobblestones onto asphalt, then a red light</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rush_eindhoven.mp4"><img src="ReadmeFiles/videos/rush_eindhoven.jpg" alt="Rush hour on the TU/e campus"></a><br>🇳🇱&nbsp;<b>Rush hour on the TU/e campus</b><br><sub>Eindhoven, Netherlands, 08:15 · cyclist, chase camera · 20 s, 15.3 MB<br>by bicycle through Atlas along De Zaale</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/cycle_ghent.mp4"><img src="ReadmeFiles/videos/cycle_ghent.jpg" alt="Cycling in Ghent"></a><br>🇧🇪&nbsp;<b>Cycling in Ghent</b><br><sub>Ghent, Belgium, 10:30 · cyclist, chase camera · 20 s, 24.1 MB<br>across Sint-Michielsplein and on with the traffic</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/walk_boulder.mp4"><img src="ReadmeFiles/videos/walk_boulder.jpg" alt="Walking on the Pearl Street Mall"></a><br>🇺🇸&nbsp;<b>Walking on the Pearl Street Mall</b><br><sub>Boulder, Colorado, USA, 08:30 · pedestrian, chase camera · 20 s, 25.3 MB<br>past a dog and pigeons</sub></td>
@@ -146,7 +146,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drone_delft.mp4"><img src="ReadmeFiles/videos/drone_delft.jpg" alt="A drone over Delft"></a><br>🇳🇱&nbsp;<b>A drone over Delft</b><br><sub>Delft, Netherlands, 10:30 · drone pilot, chase view · 20 s, 15.5 MB<br>over the tiled roofs of the old town</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_barcelona.mp4"><img src="ReadmeFiles/videos/dusk_barcelona.jpg" alt="Evening in Barcelona"></a><br>🇪🇸&nbsp;<b>Evening in Barcelona</b><br><sub>Barcelona, Spain, 21:20 · driver, chase camera · 20 s, 17.3 MB<br>the windows lit</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_barcelona.mp4"><img src="ReadmeFiles/videos/dusk_barcelona.jpg" alt="Evening in Barcelona"></a><br>🇪🇸&nbsp;<b>Evening in Barcelona</b><br><sub>Barcelona, Spain, 21:20 · driver, chase camera · 20 s, 20.6 MB<br>the windows lit</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rain_london.mp4"><img src="ReadmeFiles/videos/rain_london.jpg" alt="Heavy rain in London"></a><br>🇬🇧&nbsp;<b>Heavy rain in London</b><br><sub>London, UK, 17:30 · driver, driver's view · 20 s, 5.0 MB<br>left-hand traffic, from a right-hand drive car</sub></td>
@@ -165,7 +165,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/race_stellenbosch.mp4"><img src="ReadmeFiles/videos/race_stellenbosch.jpg" alt="A race cyclist in Stellenbosch"></a><br>🇿🇦&nbsp;<b>A race cyclist in Stellenbosch</b><br><sub>Stellenbosch, South Africa, 10:30 · race cyclist, chase camera · 20 s, 26.4 MB<br>on the road in the WTOS kit</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drive_saopaulo.mp4"><img src="ReadmeFiles/videos/drive_saopaulo.jpg" alt="Avenida Paulista, São Paulo"></a><br>🇧🇷&nbsp;<b>Avenida Paulista, São Paulo</b><br><sub>São Paulo, Brazil, 16:00 · driver, chase camera · 20 s, 19.5 MB<br>driving a Toyota Corolla along the avenue</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drive_saopaulo.mp4"><img src="ReadmeFiles/videos/drive_saopaulo.jpg" alt="Avenida Paulista, São Paulo"></a><br>🇧🇷&nbsp;<b>Avenida Paulista, São Paulo</b><br><sub>São Paulo, Brazil, 16:00 · driver, chase camera · 20 s, 27.0 MB<br>driving a Toyota Corolla through a junction and along the avenue</sub></td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
