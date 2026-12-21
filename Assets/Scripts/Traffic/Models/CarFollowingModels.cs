@@ -55,21 +55,30 @@ namespace CoupledSim.Traffic
         public float Delta = 4f;
         /// <summary>Hardest braking the model may ask for (m/s², positive).</summary>
         public float MaxDeceleration = 9f;
+        /// <summary>Harder speeding up at low speed: the maximum acceleration times 1 + this at a standstill, falling
+        /// linearly to 1 at <see cref="BoostUpTo"/>. Drivers pull away at 2-2.9 m/s² and speed up more gently as they go
+        /// (urban acceleration profiles: Bokare and Maurya, 2017; Wang et al., 2004); with one figure, about 1.2 m/s², a
+        /// queue left a green light about 2.7 s a car, the 4th crossing the stop line 12.6 s after the green, against the
+        /// Highway Capacity Manual's 1.9-2 s and 9.6 s; 1 gives 2.3 s and 10.2 s. 0: the model as published.</summary>
+        public float LowSpeedBoost = 0f;
+        /// <summary>The speed (m/s) up to which <see cref="LowSpeedBoost"/> works.</summary>
+        public float BoostUpTo = 10f;
 
         public float Acceleration(float speed, in Leader leader, float dt)
         {
             float v0 = Math.Max(0.1f, DesiredSpeed);
+            float aMax = MaxAcceleration * (1f + LowSpeedBoost * Math.Max(0f, 1f - Math.Max(0f, speed) / BoostUpTo));
             float free = 1f - (float)Math.Pow(Math.Max(0f, speed) / v0, Delta);
             float interaction = 0f;
             if (leader.Present)
             {
                 float dv = speed - leader.Speed;
                 float sStar = MinimumGap + Math.Max(0f, speed * TimeHeadway +
-                    speed * dv / (2f * (float)Math.Sqrt(MaxAcceleration * ComfortableDeceleration)));
+                    speed * dv / (2f * (float)Math.Sqrt(aMax * ComfortableDeceleration)));
                 float s = Math.Max(0.1f, leader.Gap);
                 interaction = (sStar / s) * (sStar / s);
             }
-            float a = MaxAcceleration * (free - interaction);
+            float a = aMax * (free - interaction);
             return Math.Max(-MaxDeceleration, a);
         }
     }

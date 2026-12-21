@@ -89,6 +89,45 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void IdmPullsAwayHarderAtLowSpeed()
+        {
+            var plain = new IntelligentDriverModel { DesiredSpeed = 13.9f, TimeHeadway = 1.3f, MaxAcceleration = 1.2f };
+            var boosted = new IntelligentDriverModel { DesiredSpeed = 13.9f, TimeHeadway = 1.3f, MaxAcceleration = 1.2f, LowSpeedBoost = 1f };
+            Assert.AreEqual(2.4f, boosted.Acceleration(0f, Leader.None, 0.05f), 0.01f);
+            Assert.AreEqual(plain.Acceleration(12f, Leader.None, 0.05f), boosted.Acceleration(12f, Leader.None, 0.05f), 1e-4f);
+
+            // a queue of 8 standing 2 m apart leaving a green light, each driver reacting 0.9 s after the one ahead moves:
+            // the 4th crosses the line (1 m ahead of the first's front) sooner with the boost, and the queue leaves under
+            // 2.5 s a car (about 2.6 s without; 2.3 s with it)
+            float Fourth(IntelligentDriverModel m, out float headway)
+            {
+                const int n = 8; const float L = 4.5f, dt = 0.02f;
+                var x = new float[n]; var v = new float[n]; var go = new float[n]; var cross = new float[n];
+                for (int i = 0; i < n; i++) { x[i] = -1f - L / 2f - i * (L + 2f); go[i] = i == 0 ? 0.9f : float.MaxValue; cross[i] = -1f; }
+                for (float t = 0f; t < 60f && cross[n - 1] < 0f; t += dt)
+                {
+                    var a = new float[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (t < go[i]) continue;
+                        a[i] = m.Acceleration(v[i], i == 0 ? Leader.None : Leader.Vehicle(x[i - 1] - x[i] - L, v[i - 1]), dt);
+                    }
+                    for (int i = 0; i < n; i++)
+                    {
+                        v[i] = Math.Max(0f, v[i] + a[i] * dt); x[i] += v[i] * dt;
+                        if (i + 1 < n && go[i + 1] == float.MaxValue && v[i] > 0.1f) go[i + 1] = t + 0.9f;
+                        if (cross[i] < 0f && x[i] + L / 2f >= 0f) cross[i] = t;
+                    }
+                }
+                headway = (cross[n - 1] - cross[2]) / (n - 3);
+                return cross[3];
+            }
+            float tPlain = Fourth(plain, out float hPlain), tBoost = Fourth(boosted, out float hBoost);
+            Assert.Less(tBoost, tPlain - 1f, $"4th car: {tBoost:F1} s boosted, {tPlain:F1} s plain");
+            Assert.Less(hBoost, 2.5f, $"headway {hBoost:F2} s boosted ({hPlain:F2} s plain)");
+        }
+
+        [Test]
         public void MobilChangesToFasterLaneWhenSafe()
         {
             Assert.IsTrue(Mobil.ShouldChange(accelCurrent: -1.5f, accelTarget: 0.8f,
