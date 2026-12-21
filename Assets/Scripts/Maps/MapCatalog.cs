@@ -24,6 +24,10 @@ public struct MapInfo
     /// (0: not): a coarse global model in a city of towers (GEDTM30, 30 m, round Avenida Paulista in São Paulo) leaves the
     /// blocks' remains as humps 10-17 m high with 20-35% slopes between them, and cars went over the crests airborne.</summary>
     public float TerrainSmooth;
+    /// <summary>The signals' cycle (s) where the city runs them on fixed time, coordinated along its streets, as most dense
+    /// downtowns do (Manhattan about 90 s, Barcelona's Eixample 90 s, Tokyo 100-120 s); 0: vehicle-actuated, as in the
+    /// Netherlands, Belgium, the UK (SCOOT), Australia and New Zealand (SCATS) and suburban North America.</summary>
+    public float SignalCycle;
     /// <summary>The terrain file when it is not StreamingAssets/Maps/{Name}.height.bin.gz (a map of any place: <see cref="PlaceData"/>).</summary>
     public string TerrainFile;
     /// <summary>A map of any place: where its real-world data files lie ({prefix}.trees.csv, ...), else StreamingAssets/Maps/{Name}.</summary>
@@ -66,25 +70,25 @@ public static class MapCatalog
         new MapInfo { Name = "Delft", City = "Delft", Country = "Netherlands", Continent = "Europe", Population = 105000, Latitude = 52.01125, Longitude = 4.359, UtcOffsetJune = 2, Area = "historic centre: Markt, canals" },
         // Europe
         new MapInfo { Name = "London", City = "London", Country = "United Kingdom", Continent = "Europe", Population = 8900000, Latitude = 51.5114, Longitude = -0.1235, UtcOffsetJune = 1, LeftHandTraffic = true, Area = "Covent Garden, Strand" },
-        new MapInfo { Name = "Barcelona", City = "Barcelona", Country = "Spain", Continent = "Europe", Population = 1600000, Latitude = 41.3870, Longitude = 2.1700, UtcOffsetJune = 2, Area = "Plaça de Catalunya, Eixample" },
+        new MapInfo { Name = "Barcelona", City = "Barcelona", Country = "Spain", Continent = "Europe", Population = 1600000, Latitude = 41.3870, Longitude = 2.1700, UtcOffsetJune = 2, Area = "Plaça de Catalunya, Eixample", SignalCycle = 90f },
         new MapInfo { Name = "Ghent", City = "Ghent", Country = "Belgium", Continent = "Europe", Population = 265000, Latitude = 51.0543, Longitude = 3.7210, UtcOffsetJune = 2, Area = "historic centre" },
         // Asia
-        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", TerrainBumps = 50f },
-        new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1" },
+        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", TerrainBumps = 50f, SignalCycle = 100f },
+        new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1", SignalCycle = 90f },
         new MapInfo { Name = "LuangPrabang", City = "Luang Prabang", Country = "Laos", Continent = "Asia", Population = 56000, Latitude = 19.8890, Longitude = 102.1360, UtcOffsetJune = 7, Area = "old town" },
         // Africa
         // (Cairo: downtown on the Nile's floodplain, GEDTM30 left its blocks as humps up to 45 m apart, 12% of the ground
         // steeper than 20%; opened at 300 m and smoothed over 45 m, none is and 0.4% is steeper than 8%)
-        new MapInfo { Name = "Cairo", City = "Cairo", Country = "Egypt", Continent = "Africa", Population = 10000000, Latitude = 30.0444, Longitude = 31.2357, UtcOffsetJune = 3, Area = "Tahrir Square, downtown", TerrainBumps = 300f, TerrainSmooth = 45f },
+        new MapInfo { Name = "Cairo", City = "Cairo", Country = "Egypt", Continent = "Africa", Population = 10000000, Latitude = 30.0444, Longitude = 31.2357, UtcOffsetJune = 3, Area = "Tahrir Square, downtown", TerrainBumps = 300f, TerrainSmooth = 45f, SignalCycle = 90f },
         new MapInfo { Name = "Nairobi", City = "Nairobi", Country = "Kenya", Continent = "Africa", Population = 4400000, Latitude = -1.2864, Longitude = 36.8172, UtcOffsetJune = 3, LeftHandTraffic = true, Area = "central business district" },
         new MapInfo { Name = "Stellenbosch", City = "Stellenbosch", Country = "South Africa", Continent = "Africa", Population = 175000, Latitude = -33.9360, Longitude = 18.8610, UtcOffsetJune = 2, LeftHandTraffic = true, Area = "town centre" },
         // North America
-        new MapInfo { Name = "NewYork", City = "New York", Country = "United States", Continent = "North America", Population = 8300000, Latitude = 40.7580, Longitude = -73.9855, UtcOffsetJune = -4, Area = "Midtown Manhattan, Times Square" },
-        new MapInfo { Name = "Montreal", City = "Montreal", Country = "Canada", Continent = "North America", Population = 1800000, Latitude = 45.5017, Longitude = -73.5673, UtcOffsetJune = -4, Area = "downtown" },
+        new MapInfo { Name = "NewYork", City = "New York", Country = "United States", Continent = "North America", Population = 8300000, Latitude = 40.7580, Longitude = -73.9855, UtcOffsetJune = -4, Area = "Midtown Manhattan, Times Square", SignalCycle = 90f },
+        new MapInfo { Name = "Montreal", City = "Montreal", Country = "Canada", Continent = "North America", Population = 1800000, Latitude = 45.5017, Longitude = -73.5673, UtcOffsetJune = -4, Area = "downtown", SignalCycle = 80f },
         new MapInfo { Name = "Boulder", City = "Boulder", Country = "United States", Continent = "North America", Population = 105000, Latitude = 40.0176, Longitude = -105.2797, UtcOffsetJune = -6, Area = "Pearl Street" },
         // South America
-        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista", TerrainBumps = 140f, TerrainSmooth = 15f },
-        new MapInfo { Name = "Montevideo", City = "Montevideo", Country = "Uruguay", Continent = "South America", Population = 1300000, Latitude = -34.9060, Longitude = -56.1990, UtcOffsetJune = -3, Area = "Centro" },
+        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista", TerrainBumps = 140f, TerrainSmooth = 15f, SignalCycle = 100f },
+        new MapInfo { Name = "Montevideo", City = "Montevideo", Country = "Uruguay", Continent = "South America", Population = 1300000, Latitude = -34.9060, Longitude = -56.1990, UtcOffsetJune = -3, Area = "Centro", SignalCycle = 80f },
         new MapInfo { Name = "Cusco", City = "Cusco", Country = "Peru", Continent = "South America", Population = 430000, Latitude = -13.5170, Longitude = -71.9785, UtcOffsetJune = -5, Area = "Plaza de Armas" },
         // Oceania
         new MapInfo { Name = "Sydney", City = "Sydney", Country = "Australia", Continent = "Oceania", Population = 5300000, Latitude = -33.8700, Longitude = 151.2070, UtcOffsetJune = 10, LeftHandTraffic = true, Area = "central business district" },

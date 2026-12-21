@@ -22,6 +22,8 @@ using V2 = System.Numerics.Vector2;
 public partial class OsmMapGenerator
 {
     public int SignalHeads, PedestrianSignalHeads, SignalJunctions, TurnArrowHeads;
+    /// <summary>Junctions whose signals run on fixed time (the city's MapInfo.SignalCycle).</summary>
+    public int FixedTimeJunctions;
     public TrafficLightsSystem Signals { get; private set; }
 
     static readonly bool _noSignals = Array.IndexOf(CommandLine.Args, "-noSignals") >= 0;
@@ -393,15 +395,27 @@ public partial class OsmMapGenerator
                                 }
             }
             var manager = go.AddComponent<TrafficLightsManager>();
+            // a city on fixed time (MapInfo.SignalCycle): the stages in turn every cycle, whoever waits; the turn arrows' and a
+            // crossing's pedestrian stage keep their greens, the two directions share the rest of the cycle after each
+            // change's amber and all-red as their greens stand (main 24 : crossing 16)
+            bool fixedTime = _map.SignalCycle > 0f;
+            if (fixedTime)
+            {
+                float kept = 0f, shared = 0f;
+                for (int k = 0; k < stages.Count; k++) if (stages[k].turns || !twoPhase && k > 0) kept += stages[k].green; else shared += stages[k].green;
+                float scale = Mathf.Max(1f, (_map.SignalCycle - stages.Count * (Amber + AllRed) - kept) / Mathf.Max(1f, shared));
+                for (int k = 0; k < stages.Count; k++)
+                    if (!(stages[k].turns || !twoPhase && k > 0)) { var st = stages[k]; st.green *= scale; stages[k] = st; }
+            }
             // junctions do not all switch at once: a start in the main road's green from the junction's node (the same for every agent)
             manager.ConfigureActuated(initial.ToArray(), events.ToArray(), n, tStart, tEnd,
                 stages.Select(x => x.min).ToArray(), stages.Select(x => x.max).ToArray(), stages.Select(x => x.green).ToArray(),
-                (float)(((ulong)cluster.Key * 2654435761UL) % 1000UL) / 1000f * MinMainGreen);
-            manager.Waiting = demand.Waiting;
-            manager.Coming = demand.Coming;
+                (float)(((ulong)cluster.Key * 2654435761UL) % 1000UL) / 1000f * (fixedTime ? stages[0].green : MinMainGreen));
+            if (!fixedTime) { manager.Waiting = demand.Waiting; manager.Coming = demand.Coming; }
+            else FixedTimeJunctions++;
             if (_debugSignals)
                 Debug.Log($"SignalDebug: junction {cluster.Key}: stages " + string.Join(", ", stages.Select((x, k) =>
-                    $"{x.name} {x.min:F0}-{x.max:F0} s ({(demand.HasDetectors(k) ? "detected" : "no detectors")})")));
+                    fixedTime ? $"{x.name} {x.green:F0} s (fixed time)" : $"{x.name} {x.min:F0}-{x.max:F0} s ({(demand.HasDetectors(k) ? "detected" : "no detectors")})")));
             managers.Add(manager);
             SignalJunctions++;
         }
