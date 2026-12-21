@@ -33,5 +33,22 @@ namespace CoupledSim.Tests
             }
             Assert.AreEqual(At(0.2f).cars, At(24.2f).cars, 1e-4f, "midnight wraps");
         }
+
+        static (float cyclists, float pedestrians) Wx(string w)
+        {
+            var wt = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Weather")).First(t => t != null);
+            return ((float, float))MT.GetMethod("WeatherFactors", BindingFlags.Public | BindingFlags.Static).Invoke(null, new[] { Enum.Parse(wt, w) });
+        }
+
+        [Test]
+        public void FewerRideAndWalkInRainAndSnow()
+        {
+            Assert.AreEqual(1f, Wx("Clear").cyclists, 1e-4f, "a dry day");
+            Assert.Less(Wx("HeavyRain").cyclists, Wx("LightRain").cyclists, "heavier rain, fewer cyclists");
+            Assert.Less(Wx("LightRain").cyclists, 1f, "fewer cyclists in rain");
+            Assert.Less(Wx("HeavySnow").cyclists, Wx("LightSnow").cyclists, "heavier snow, fewer cyclists");
+            foreach (var w in new[] { "LightRain", "HeavyRain", "LightSnow", "HeavySnow" })
+                Assert.GreaterOrEqual(Wx(w).pedestrians, Wx(w).cyclists, $"walking falls less than cycling in {w}");
+        }
     }
 }
