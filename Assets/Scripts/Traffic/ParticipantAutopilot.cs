@@ -38,7 +38,7 @@ public class ParticipantAutopilot : MonoBehaviour
         for (int i = 0; i < Path.Count; i++) { float d = (Path[i] - transform.position).sqrMagnitude; if (d < best) { best = d; _index = i; } }
         if (_walker != null) _walker.UseExternalInput = true;
         if (_rider != null) _rider.UseExternalInput = true;
-        if (_rider != null) LookAhead = 7f;
+        if (_rider != null) LookAhead = 7f;   // (the most a rider aims ahead below 28 km/h)
         // a race cyclist rides at about 32-35 km/h on the flat (some 180 W)
         if (_rider != null && _rider.Type == CoupledSim.TwoWheelers.TwoWheelerType.RaceBike) Effort = 0.45f;
     }
@@ -50,7 +50,11 @@ public class ParticipantAutopilot : MonoBehaviour
         // the point to head for: the first point of the path at least LookAhead ahead
         int step = _back ? -1 : 1;
         float v = _body != null ? _body.linearVelocity.magnitude : 0f;
-        float lookAhead = _rider != null ? Mathf.Max(LookAhead, v * 0.9f) : Mathf.Max(LookAhead, 2.5f);   // (further ahead when fast; a walker 2.5 m, so it does not weave from point to point)
+        // (a rider: about a second ahead, at least 3.5 m, at most LookAhead unless fast; a walker 2.5 m, so it does not weave
+        // from point to point) (a rider aiming 7 m ahead at a cyclist's pace cut a right-angled corner in Ghent by 1.5 m,
+        // over the pavement, into a sign's post, and stood there pedalling for the rest of the clip)
+        float lookAhead = _rider != null ? Mathf.Clamp(v * 0.9f, 3.5f, Mathf.Max(LookAhead, v * 0.9f)) : Mathf.Max(LookAhead, 2.5f);
+        if (_rider != null && SharpBendWithin(lookAhead + 2f)) lookAhead = Mathf.Max(3f, Mathf.Min(lookAhead, v * 0.7f));   // (closer still in a sharp bend)
         while (_index + step >= 0 && _index + step < Path.Count && Flat(Path[_index] - p).magnitude < lookAhead) _index += step;
         bool end = _index + step < 0 || _index + step >= Path.Count;
         if (end && Flat(Path[_index] - p).magnitude < 1.5f)
@@ -128,6 +132,23 @@ public class ParticipantAutopilot : MonoBehaviour
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+
+    /// <summary>Whether the path turns by more than 40 degrees between its own pieces within <paramref name="metres"/> of
+    /// the point it heads for.</summary>
+    bool SharpBendWithin(float metres)
+    {
+        int step = _back ? -1 : 1; float run = 0f;
+        for (int k = 0; k < 8 && run < metres; k++)
+        {
+            int a = _index - step + step * k, b = a + step, c = b + step;
+            if (a < 0 || a >= Path.Count || c < 0 || c >= Path.Count) break;
+            var ab = Flat(Path[b] - Path[a]); var bc = Flat(Path[c] - Path[b]);
+            run += ab.magnitude;
+            if (ab.sqrMagnitude < 0.04f || bc.sqrMagnitude < 0.04f) continue;
+            if (Vector3.Angle(ab, bc) > 40f) return true;
+        }
+        return false;
+    }
     float Speed2() => _body != null ? _body.linearVelocity.sqrMagnitude : 0f;
     static readonly bool DebugTraffic = System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0;
     float _nextDebug;
