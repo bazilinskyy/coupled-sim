@@ -5374,7 +5374,9 @@ public partial class OsmMapGenerator
     {
         var a = c - dir * (length / 2) - n * (width / 2); var b = c + dir * (length / 2) - n * (width / 2);
         var e = c + dir * (length / 2) + n * (width / 2); var f = c - dir * (length / 2) + n * (width / 2);
-        mb.Quad(P(a, y), P(f, y), P(e, y), P(b, y), new Vector2(a.X, a.Y) / uvScale, new Vector2(f.X, f.Y) / uvScale, new Vector2(e.X, e.Y) / uvScale, new Vector2(b.X, b.Y) / uvScale);
+        // (a, b, e, f: clockwise seen from above, so it faces up; a, f, e, b faced down, drawn from below as well: lit by the
+        // ground's colour of the ambient light alone, without the sun, every patch lay on the road as a dark brown board)
+        mb.Quad(P(a, y), P(b, y), P(e, y), P(f, y), new Vector2(a.X, a.Y) / uvScale, new Vector2(b.X, b.Y) / uvScale, new Vector2(e.X, e.Y) / uvScale, new Vector2(f.X, f.Y) / uvScale);
     }
 
     static void Disc(MeshBuilder mb, V2 c, float radius, float y)
