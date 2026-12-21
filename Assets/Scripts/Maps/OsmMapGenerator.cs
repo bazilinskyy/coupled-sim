@@ -5419,10 +5419,11 @@ public partial class OsmMapGenerator
 
     void EmitRoadDetails(Transform world)
     {
-        var patch = Mat("Asphalt patch", Color.white, 0.25f, Tex("asphalt_patch", 128, (x, y, r) => Noise(new Color(0.16f, 0.16f, 0.17f), r, 0.3f)));
-        // (with the photo textures: the same asphalt, newer and a little darker, so a repair reads as one and not as a slab)
+        var patch = Mat("Asphalt patch", Color.white, 0.2f, Tex("asphalt_patch", 128, (x, y, r) => Noise(new Color(0.16f, 0.16f, 0.17f), r, 0.3f)));
+        // (with the photo textures: the same asphalt at the road's scale, newer and a little darker, so a repair reads as one
+        // and not as a slab; at 77% of the road's tint a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-            GroundPhoto(patch, "asphalt", 3f, new Color(0.6f, 0.6f, 0.65f));
+            GroundPhoto(patch, "asphalt", 4f, new Color(0.7f, 0.7f, 0.77f));
         var manhole = Mat("Manhole cover", Color.white, 0.45f, Tex("manhole", 128, (x, y, r) =>
         {
             float u = x / 128f - 0.5f, v = y / 128f - 0.5f, d = Mathf.Sqrt(u * u + v * v);
