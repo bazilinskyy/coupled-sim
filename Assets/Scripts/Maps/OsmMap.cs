@@ -93,7 +93,11 @@ public class OsmMap : MonoBehaviour
     void OnDestroy()
     {
         if (Current == this) Current = null;
+        if (EnvironmentController.Instance != null && Generator != null && Generator.HorizonReach > 0f) EnvironmentController.Instance.ClearAirFog = -1f;
     }
+
+    /// <summary>The clear weather's fog density on a map with land on the horizon (EnvironmentController.ClearAirFog).</summary>
+    const float HorizonClearAirFog = 0.00008f;
 
     float _nextLights = -1f, _lights = -1f;
 
@@ -114,6 +118,8 @@ public class OsmMap : MonoBehaviour
         if (Generator != null && Generator.SkylineReach > 0f)
             foreach (var cam in Camera.allCameras)
                 if (cam.farClipPlane < Generator.SkylineReach && cam.farClipPlane > 100f) cam.farClipPlane = Generator.SkylineReach;
+        // clear air as clear as the land on the horizon's own haze (5% at 3 km, a third at 8 km), not the city's
+        if (env != null && Generator != null && Generator.HorizonReach > 0f && env.ClearAirFog < 0f) env.ClearAirFog = HorizonClearAirFog;
         // and to the land on the horizon (Boulder's mountains)
         // (cameras rendered by hand too, as the video's and the smoke test's: they are not enabled)
         if (Generator != null && Generator.HorizonReach > 0f)
