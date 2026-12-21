@@ -2268,14 +2268,20 @@ public class TrafficCar : MonoBehaviour
         // own and 6 m more; a junction 20-30 m beyond it kept the cars behind a car at the kerb for 90 s in Eindhoven)
         if (!rd.IsRider && rd.Speed < 0.5f && !_onCall) dist = Mathf.Min(dist, ra + VehicleLength + 6f);
         // (on a call: the oncoming give way to it, stopping at their verge)
-        if (OncomingWithin(start, _onCall ? 15f : dist + 40f)) { NoPass(rd, "oncoming within the pass and 40 m"); return; }
+        // (passing a rider: the oncoming within its way out there, as far as its side comes and 0.5 m; a cyclist coming the
+        // other way at the far kerb is no reason to stay behind one, and with 6 m either side cars followed riders for
+        // over 20 s, some 45 a 100 s in London and Montreal)
+        if (OncomingWithin(start, _onCall ? 15f : dist + 40f, rd.IsRider && !_onCall ? Mathf.Abs(target) + hw : -1f)) { NoPass(rd, "oncoming within the pass and 40 m"); return; }
         var d0 = Flat(_circuit.GetRoutePoint(start).direction).normalized;
         for (float d = 0f; d <= dist; d += 5f)
         {
             var rp = _circuit.GetRoutePoint(start + d); var dd = Flat(rp.direction).normalized;
             // (on a call also into a junction, which it crosses slowly)
             if (Vector3.Angle(d0, dd) > 30f) { NoPass(rd, "a bend"); return; }
-            if (!_onCall && MapTraffic.JunctionNear(rp.position, 8f) == true) { NoPass(rd, "a junction"); return; }
+            // (across a junction it goes straight over, past a rider: allowed, as in the Netherlands, where overtaking at a
+            // junction is forbidden except past a bicycle or a moped, RVV 1990 art. 11; the bend check above keeps it to
+            // going straight, its rules at the junction still hold)
+            if (!_onCall && !rd.IsRider && MapTraffic.JunctionNear(rp.position, 8f) == true) { NoPass(rd, "a junction"); return; }
             var side = Vector3.Cross(Vector3.up, dd);
             if (MapTraffic.SeenGroundAt(rp.position + side * (target - _kerbSide * hw)) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
@@ -2313,7 +2319,7 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>Whether a vehicle or a rider comes the other way within <paramref name="dist"/> m along its route, near
     /// its way (within 6 m of it).</summary>
-    bool OncomingWithin(float start, float dist)
+    bool OncomingWithin(float start, float dist, float reach = -1f)
     {
         var me = transform.position; var f = Flat(transform.forward).normalized;
         foreach (var c in _cars)
@@ -2321,7 +2327,9 @@ public class TrafficCar : MonoBehaviour
             if (c.t == transform || Vector3.Dot(Flat(c.fwd).normalized, f) > -0.5f || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
             float along0 = Vector3.Dot(Flat(c.pos - me), f);
             if (along0 < -5f || along0 > dist + 10f) continue;
-            if (AlongRoute(start, c.pos, along0, out float a, out float across) && a <= dist && Mathf.Abs(across) < 6f) return true;
+            // (reach: how far out this car's side comes; the other's body within it and 0.5 m)
+            float within = reach < 0f ? 6f : reach + HalfWidth(c.t) + 0.5f;
+            if (AlongRoute(start, c.pos, along0, out float a, out float across) && a <= dist && Mathf.Abs(across) < within) return true;
         }
         return false;
     }
