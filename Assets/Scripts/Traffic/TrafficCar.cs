@@ -1674,6 +1674,7 @@ public class TrafficCar : MonoBehaviour
             _recentGreen.Add((light, light.transform.position, LightFacing(light.transform), ph));
     }
     float _lineSide = float.NaN;
+    static int _dischargeLogs;
     /// <summary>Its front crossing the stop line of a light turned green in the last 40 s (the head stands at the line,
     /// facing the traffic): counted by its place among the cars that stood in the queue at the green.</summary>
     void NoteCrossing()
@@ -1694,6 +1695,7 @@ public class TrafficCar : MonoBehaviour
             if (_standFrom < 0f || _standFrom >= ph.greenAt || _standTo < ph.greenAt - 0.05f) return;   // (not standing in the queue at the green)
             if (++ph.n > DischargeSum.Length) return;
             DischargeSum[ph.n - 1] += Time.time - ph.greenAt; DischargeN[ph.n - 1]++;
+            if (ph.n <= 3 && _dischargeLogs++ < 40) Debug.Log($"TrafficDebug: queue at {g.light.name} ({g.pos.x:F0},{g.pos.z:F0}): {name} crosses {ph.n}{(ph.n == 1 ? "st" : ph.n == 2 ? "nd" : "rd")} at {Time.time - ph.greenAt:F1} s after the green (t={Time.time:F1})");
             return;
         }
     }
