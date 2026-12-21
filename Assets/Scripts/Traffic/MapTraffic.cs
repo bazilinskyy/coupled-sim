@@ -238,6 +238,23 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     }
 
     /// <summary>
+    /// Fewer people ride and walk in rain and snow: cyclists and pedestrians by the weather, against a dry day. In Montreal's
+    /// counts rain took a quarter to a half off cycling by the hour, the heavier the more (Miranda-Moreno and Nosal, 2011),
+    /// and snow more than rain (Nordic and Canadian winter counts: half or less on a snowy day); walking falls less, by a
+    /// tenth to a third. Cars as on a dry day (drivers' trips change little; some riders take the car).
+    /// </summary>
+    public static (float cyclists, float pedestrians) WeatherFactors(Weather w) => w switch
+    {
+        Weather.Overcast => (0.95f, 1f),
+        Weather.LightRain => (0.75f, 0.9f),
+        Weather.HeavyRain => (0.5f, 0.7f),
+        Weather.Fog => (0.9f, 1f),
+        Weather.LightSnow => (0.5f, 0.85f),
+        Weather.HeavySnow => (0.25f, 0.65f),
+        _ => (1f, 1f),
+    };
+
+    /// <summary>
     /// The densities for this map: the base figures (per km in an average city by day) times the city's factors
     /// (TrafficDensity: CROWD's cars and pedestrians, the country's cycling) and the hour's (auto, with a time of day:
     /// <see cref="HourlyFactors"/>) or the preset's (rush hour: cars 1.6x,
@@ -279,8 +296,12 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             MaxPedestrians = Mathf.RoundToInt(MaxPedestrians * Mathf.Clamp(f.Pedestrians, 1f, 1.5f));
         }
         if (!_setCars) CarsPerKm *= f.Cars * cars;
-        if (!_setCyclists) CyclistsPerKm *= f.Cyclists * cyc;
-        if (!_setPedestrians) PedestriansPerKm *= f.Pedestrians * peds;
+        // (the weather: fewer riding and walking in rain and snow)
+        var env = EnvironmentController.Instance;
+        var (wc, wp) = env != null ? WeatherFactors(env.Weather) : (1f, 1f);
+        if (wc < 1f || wp < 1f) preset += $", {env.Weather}: cyclists x{wc:F2}, pedestrians x{wp:F2}";
+        if (!_setCyclists) CyclistsPerKm *= f.Cyclists * cyc * wc;
+        if (!_setPedestrians) PedestriansPerKm *= f.Pedestrians * peds * wp;
         if (!_setBus) BusShare = Mathf.Clamp(BusShare * bus, 0f, 0.5f);
         Debug.Log($"MapTraffic: densities {CarsPerKm:F1} cars, {CyclistsPerKm:F1} cyclists and {PedestriansPerKm:F1} pedestrians per km, {BusShare * 100f:F0} % buses, at most {MaxCars} vehicles, {MaxCyclists} cyclists, {MaxPedestrians} pedestrians ({preset}; city factors: cars {f.Cars:F2}, pedestrians {f.Pedestrians:F2}, cyclists {f.Cyclists:F2}, from {f.From})");
     }

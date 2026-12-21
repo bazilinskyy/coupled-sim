@@ -73,7 +73,9 @@ public static class MapCatalog
         new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1" },
         new MapInfo { Name = "LuangPrabang", City = "Luang Prabang", Country = "Laos", Continent = "Asia", Population = 56000, Latitude = 19.8890, Longitude = 102.1360, UtcOffsetJune = 7, Area = "old town" },
         // Africa
-        new MapInfo { Name = "Cairo", City = "Cairo", Country = "Egypt", Continent = "Africa", Population = 10000000, Latitude = 30.0444, Longitude = 31.2357, UtcOffsetJune = 3, Area = "Tahrir Square, downtown" },
+        // (Cairo: downtown on the Nile's floodplain, GEDTM30 left its blocks as humps up to 45 m apart, 12% of the ground
+        // steeper than 20%; opened at 300 m and smoothed over 45 m, none is and 0.4% is steeper than 8%)
+        new MapInfo { Name = "Cairo", City = "Cairo", Country = "Egypt", Continent = "Africa", Population = 10000000, Latitude = 30.0444, Longitude = 31.2357, UtcOffsetJune = 3, Area = "Tahrir Square, downtown", TerrainBumps = 300f, TerrainSmooth = 45f },
         new MapInfo { Name = "Nairobi", City = "Nairobi", Country = "Kenya", Continent = "Africa", Population = 4400000, Latitude = -1.2864, Longitude = 36.8172, UtcOffsetJune = 3, LeftHandTraffic = true, Area = "central business district" },
         new MapInfo { Name = "Stellenbosch", City = "Stellenbosch", Country = "South Africa", Continent = "Africa", Population = 175000, Latitude = -33.9360, Longitude = 18.8610, UtcOffsetJune = 2, LeftHandTraffic = true, Area = "town centre" },
         // North America
