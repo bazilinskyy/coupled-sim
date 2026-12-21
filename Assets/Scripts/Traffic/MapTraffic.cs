@@ -1119,6 +1119,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             ped.Seed = Seed * 7919 + count;
             if (prefab.name.Contains("Child")) ped.AgeGroup = CoupledSim.Pedestrians.AgeGroup.Child;
             else if (rng.NextDouble() < 1.0 / 6.0) ped.AgeGroup = CoupledSim.Pedestrians.AgeGroup.Older;
+            // (no slower than people in a city street walk: adults 1.0 m/s, children 0.9, older people 0.8; the 0.6 m/s the
+            // model's distribution allows, 2.7 standard deviations under an adult's mean, looked like loitering)
+            ped.MinWalkingSpeed = ped.AgeGroup == CoupledSim.Pedestrians.AgeGroup.Older ? 0.8f : ped.AgeGroup == CoupledSim.Pedestrians.AgeGroup.Child ? 0.9f : 1.0f;
             var anim = go.GetComponentInChildren<Animator>();
             if (anim != null) anim.enabled = true;
             // (walking from motion capture: a man's or a woman's walk, one of several normal walks, its own step phase)

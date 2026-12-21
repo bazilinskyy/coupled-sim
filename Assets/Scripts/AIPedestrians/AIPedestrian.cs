@@ -32,6 +32,10 @@ public class AIPedestrian : MonoBehaviour
     [Tooltip("Use the sampled walking speed instead of moveSpeed (PedestrianWaypoint speed changes still apply as factors).")]
     public bool SampleWalkingSpeed = true;
     public PedestrianProfile Profile = PedestrianProfile.Default;
+    /// <summary>The least free walking speed (m/s) a sampled profile keeps (0: as drawn). The map's own crowd (MapTraffic)
+    /// sets it: drawn down to 0.6 m/s, an adult walker paced over a zebra next to the participants at 0.65 m/s, back and forth,
+    /// and read as someone loitering there.</summary>
+    [System.NonSerialized] public float MinWalkingSpeed;
     public SocialForceParameters SocialForce = SocialForceParameters.Default;
 
     [Header("Animation")]
@@ -126,6 +130,7 @@ public class AIPedestrian : MonoBehaviour
             int seed = Seed >= 0 ? Seed : StableHash(name);
             var rng = new System.Random(seed);
             Profile = PedestrianProfile.Sample(rng, AgeGroup);
+            if (MinWalkingSpeed > 0f && Profile.WalkingSpeed < MinWalkingSpeed) Profile.WalkingSpeed = MinWalkingSpeed;
             Profile.SampleSignalCompliance(new System.Random(seed ^ 0x5eed51));
             _crossingModel = new GapAcceptanceModel(Profile, rng);
             if (SampleWalkingSpeed)

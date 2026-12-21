@@ -65,6 +65,35 @@ public sealed class TerrainHeight
         foreach (var v in _h) { Min = Mathf.Min(Min, v); Max = Mathf.Max(Max, v); }
     }
 
+    /// <summary>Smooths the terrain with a Gaussian of standard deviation <paramref name="sigma"/> m (along x, then z; the
+    /// grid's edge repeated beyond it): after <see cref="RemoveBumps"/>, whose flat-topped result meets the slopes in kinks,
+    /// so a road over a crest bends gently instead of at an edge.</summary>
+    public void Smooth(float sigma)
+    {
+        int r = Mathf.CeilToInt(3f * sigma / _step);
+        if (r < 1) return;
+        var w = new float[2 * r + 1];
+        for (int k = -r; k <= r; k++) w[k + r] = Mathf.Exp(-0.5f * (k * _step / sigma) * (k * _step / sigma));
+        var tmp = new float[_h.Length]; var dst = new float[_h.Length];
+        for (int j = 0; j < _nz; j++)
+            for (int i = 0; i < _nx; i++)
+            {
+                float a = 0f, s = 0f;
+                for (int k = -r; k <= r; k++) { int ii = Mathf.Clamp(i + k, 0, _nx - 1); a += w[k + r] * _h[j * _nx + ii]; s += w[k + r]; }
+                tmp[j * _nx + i] = a / s;
+            }
+        for (int j = 0; j < _nz; j++)
+            for (int i = 0; i < _nx; i++)
+            {
+                float a = 0f, s = 0f;
+                for (int k = -r; k <= r; k++) { int jj = Mathf.Clamp(j + k, 0, _nz - 1); a += w[k + r] * tmp[jj * _nx + i]; s += w[k + r]; }
+                dst[j * _nx + i] = a / s;
+            }
+        _h = dst;
+        Min = float.MaxValue; Max = float.MinValue;
+        foreach (var v in _h) { Min = Mathf.Min(Min, v); Max = Mathf.Max(Max, v); }
+    }
+
     // the lowest (or highest) value within k cells, along x then z (a square window)
     float[] Filter(float[] src, int k, bool min)
     {

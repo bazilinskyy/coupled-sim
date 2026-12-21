@@ -122,6 +122,12 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
     /// <summary>The least fog density (exponential squared): the haze of clear air.</summary>
     public const float MinHaze = 0.00028f;
 
+    /// <summary>The fog density of clear weather (exponential squared) where it is set (0 or more), else 0.0005 and at least
+    /// <see cref="MinHaze"/>. OsmMap sets it on a map with land on the horizon: that land fades by its own, far thinner
+    /// haze (CoupledSim/HorizonLand), and in the city's haze, nine tenths at 3 km, the map's own ground a few kilometres
+    /// off lay pale as a lake between the green plains and hills beside it (Boulder's corridor along US 36).</summary>
+    [System.NonSerialized] public float ClearAirFog = -1f;
+
     public static EnvironmentController Instance { get; private set; }
 
     void Awake()
@@ -761,8 +767,10 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         Weather.Fog => 0.03f,
         Weather.LightSnow => 0.005f,
         Weather.HeavySnow => 0.014f,
-        _ => 0.0005f,
+        _ => ClearAirFog >= 0f ? ClearAirFog : 0.0005f,
     };
+
+    float LeastHaze => ClearAirFog >= 0f ? Mathf.Min(MinHaze, ClearAirFog) : MinHaze;
 
     void Apply(bool force)
     {
@@ -807,7 +815,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             // distant city and the surroundings photo fade into the sky instead of ending at a line
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = Mathf.Max(fog, MinHaze);
+            RenderSettings.fogDensity = Mathf.Max(fog, LeastHaze);
             Rain = rain;
             SetRain(rain);
             SetSurfaces(rain > 0 ? Mathf.Clamp01(0.4f + rain) : 0f, snow);
@@ -839,7 +847,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         // distant city and the surroundings photo fade into the sky instead of ending at a line
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogDensity = Mathf.Max(fog, MinHaze);
+        RenderSettings.fogDensity = Mathf.Max(fog, LeastHaze);
         RenderSettings.fogColor = Color.Lerp(new Color(0.05f, 0.06f, 0.08f), Color.Lerp(new Color(0.7f, 0.76f, 0.85f), new Color(0.62f, 0.64f, 0.66f), clouds), day);
         OvercastSky = clouds >= 0.7f || fog > 0.004f;
 
