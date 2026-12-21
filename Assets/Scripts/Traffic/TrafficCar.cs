@@ -417,11 +417,13 @@ public class TrafficCar : MonoBehaviour
 
         _activeLights.Clear();
         _greenArrows.Clear();
+        _recentGreen.Clear();
         for (int i = 0; i < _lights.Count; i++)
         {
             var light = _lights[i];
             if (light == null) continue;
             var st = light.State;
+            if (DebugTraffic) NoteLight(light, st);
             if (st == LightState.GREEN && light.Arrow != CarTrafficLight.TurnArrow.None)
                 _greenArrows.Add(new CachedLight { light = light, pos = light.transform.position, facing = LightFacing(light.transform), state = st, arrow = light.Arrow });
             if (st != LightState.RED && st != LightState.YELLOW && st != LightState.RED_AND_YELLOW) continue;
@@ -506,6 +508,7 @@ public class TrafficCar : MonoBehaviour
         _leaderSpeed = leader.Speed;
         if (Speed > 0.3f) _stoppedSince = 0f; else if (_stoppedSince == 0f) _stoppedSince = Time.time;
         if (_stoppedSince > 0f) { _standFrom = _stoppedSince; _standTo = Time.time; }
+        NoteCrossing();
         Acceleration = Model.Acceleration(Speed, leader, dt);
         // (merging: a gap in the lane it merges into, or giving way to the one merging into its lane)
         if (!IsRider && Time.time >= _nextMerge)
@@ -1617,8 +1620,7 @@ public class TrafficCar : MonoBehaviour
                     // the front of the car stops a metre before the line (the model keeps its minimum gap, 2 m, to the
                     // obstacle: the obstacle is put 1 m past the line)
                     float toLine = along + ahead - VehicleLength / 2f - 1f;
-                    NoteLight(l);
-                    if (toLine < -0.5f) { _redGo = false; _redSince = -1f; NoteCrossing(l.light); continue; }   // over the line already: clear the junction
+                    if (toLine < -0.5f) { _redGo = false; _redSince = -1f; continue; }   // over the line already: clear the junction
                     // (one rider in twelve crosses on red when nothing comes, after standing a moment at the line, as many
                     // do in Dutch towns: no vehicle within 15 m of it, none coming towards it within 8 s)
                     // (on a call: slowing to walking pace at the line and going on as soon as nothing comes, the traffic
@@ -1660,21 +1662,38 @@ public class TrafficCar : MonoBehaviour
     public static readonly int[] DischargeN = new int[8];
     float _standFrom = -1f, _standTo = -1f;
     CarTrafficLight _crossed;
-    void NoteLight(in CachedLight l)
+    static readonly List<(CarTrafficLight light, Vector3 pos, Vector3 facing, LightPhase ph)> _recentGreen = new List<(CarTrafficLight, Vector3, Vector3, LightPhase)>();
+    static void NoteLight(CarTrafficLight light, LightState st)
     {
-        if (!DebugTraffic || l.light == null) return;
-        if (!_lightPhase.TryGetValue(l.light, out var ph)) { _lightPhase[l.light] = new LightPhase { last = l.state }; return; }
-        if (l.state == LightState.GREEN && ph.last != LightState.GREEN) { ph.greenAt = Time.time; ph.n = 0; }
-        ph.last = l.state;
+        if (!_lightPhase.TryGetValue(light, out var ph)) { _lightPhase[light] = new LightPhase { last = st }; return; }
+        if (st == LightState.GREEN && ph.last != LightState.GREEN) { ph.greenAt = Time.time; ph.n = 0; }
+        ph.last = st;
+        if (st == LightState.GREEN && ph.greenAt >= 0f && Time.time - ph.greenAt < 40f)
+            _recentGreen.Add((light, light.transform.position, LightFacing(light.transform), ph));
     }
-    void NoteCrossing(CarTrafficLight light)
+    float _lineSide = float.NaN;
+    /// <summary>Its front crossing the stop line of a light turned green in the last 40 s (the head stands at the line,
+    /// facing the traffic): counted by its place among the cars that stood in the queue at the green.</summary>
+    void NoteCrossing()
     {
-        if (!DebugTraffic || light == null || light == _crossed) return;
-        _crossed = light;
-        if (IsRider || _automated || !_lightPhase.TryGetValue(light, out var ph) || ph.greenAt < 0f) return;
-        if (_standFrom < 0f || _standFrom >= ph.greenAt || _standTo < ph.greenAt - 0.05f) return;   // (not standing in the queue at the green)
-        if (++ph.n > DischargeSum.Length) return;
-        DischargeSum[ph.n - 1] += Time.time - ph.greenAt; DischargeN[ph.n - 1]++;
+        if (!DebugTraffic || IsRider || _automated || _recentGreen.Count == 0) return;
+        var me = transform.position; var fwd = Flat(transform.forward).normalized;
+        var front = me + fwd * VehicleLength / 2f;
+        for (int k = 0; k < _recentGreen.Count; k++)
+        {
+            var g = _recentGreen[k];
+            if (Flat2(g.pos - me) > 12f * 12f || Vector3.Dot(g.facing, fwd) > -0.7f) continue;
+            float side = Vector3.Dot(Flat(front - g.pos), g.facing);
+            if (_crossed != g.light) { _crossed = g.light; _lineSide = side; continue; }
+            bool crossed = _lineSide > 0f && side <= 0f;
+            _lineSide = side;
+            if (!crossed) continue;
+            var ph = g.ph;
+            if (_standFrom < 0f || _standFrom >= ph.greenAt || _standTo < ph.greenAt - 0.05f) return;   // (not standing in the queue at the green)
+            if (++ph.n > DischargeSum.Length) return;
+            DischargeSum[ph.n - 1] += Time.time - ph.greenAt; DischargeN[ph.n - 1]++;
+            return;
+        }
     }
     static string DischargeReport() => string.Join(", ", Enumerable.Range(0, DischargeSum.Length).Where(i => DischargeN[i] > 0).Select(i => $"{i + 1}: {DischargeSum[i] / DischargeN[i]:F1} s ({DischargeN[i]})"));
 
