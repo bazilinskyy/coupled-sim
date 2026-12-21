@@ -680,7 +680,7 @@ public class TrafficCar : MonoBehaviour
             }
             if (Mathf.Abs(off) < 0.4f) _offLogged = false;
             // (-debugCar "Map traffic Map route 24 15": that vehicle's every line, with its heading)
-            if (DebugCar != null && System.Array.IndexOf(DebugCar.Split(','), name) >= 0) Debug.Log($"TrafficDebug: {name}: {line} y={transform.position.y:F2} heading {transform.eulerAngles.y:F0} yaw rate {_car.YawRate * Mathf.Rad2Deg:F0}°/s");
+            if (DebugCar != null && System.Array.IndexOf(DebugCar.Split(','), name) >= 0) Debug.Log($"TrafficDebug: {name}: {line} gap={LeaderGap:F2} acc={Acceleration:F2} y={transform.position.y:F2} heading {transform.eulerAngles.y:F0} yaw rate {_car.YawRate * Mathf.Rad2Deg:F0}°/s");
             // the participant's autopilot: every 5 s
             if (Time.time >= _nextParticipantLog && GetComponent<AutomatedDriving>() != null)
             {
@@ -1533,7 +1533,8 @@ public class TrafficCar : MonoBehaviour
                     if (BodyDist(p, c) >= myReach + wide && BodyDist((segFrom + p) / 2f, c) >= myReach + wide) continue;
                     if (along - step < 0.5f && Vector3.Dot(Flat(c.pos - me), myFwd) < 0f) continue;   // (behind it)
                     what = $"{c.name} standing in the way at {along:F0} m";
-                    _blocker = c.t; return Queue(BehindRider(along - step / 2f - VehicleLength / 2f, c.tc, c.t), 0f, start, offset, ref what);
+                    float sa = c.tc != null ? CentreAhead(c, start, offset, me, myFwd) : -1f;
+                    _blocker = c.t; return Queue(BehindRider(sa > 0f ? sa - (VehicleLength + c.tc.VehicleLength) / 2f : along - step / 2f - VehicleLength / 2f, c.tc, c.t), 0f, start, offset, ref what);
                 }
 
             for (int i = 0; i < _nearCars.Count; i++)
@@ -1559,8 +1560,10 @@ public class TrafficCar : MonoBehaviour
                     if (at < 1f) continue;   // (beside this vehicle: the side-by-side rule above)
                     float leaderSpeed = c.tc != null ? c.tc.Speed : SpeedOf(c.t);
                     what = $"car {c.name} at {at:F0} m";
-                    // (centre to centre: half of each one's length; a participant's car without TrafficCar taken as 4.5 m)
-                    _blocker = c.t; return Queue(BehindRider(at - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f - RoomToGoRound(c.tc), c.tc, c.t), leaderSpeed, start, offset, ref what);
+                    // (centre to centre: half of each one's length; a participant's car without TrafficCar taken as 4.5 m; one
+                    // going its way measured where its middle is along the route, CentreAhead)
+                    float ca = CentreAhead(c, start, offset, me, myFwd);
+                    _blocker = c.t; return Queue(BehindRider((ca > 0f ? ca : at) - (VehicleLength + (c.tc != null ? c.tc.VehicleLength : 4.5f)) / 2f - RoomToGoRound(c.tc), c.tc, c.t), leaderSpeed, start, offset, ref what);
                 }
             }
             if (YieldToPedestrians)
@@ -2451,6 +2454,20 @@ public class TrafficCar : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// How far ahead along its route (from this vehicle's middle) the middle of a vehicle going its way is (-1: not going
+    /// its way, or not along its route). The walk ahead finds a vehicle at the first sample within reach of its body, 2 m
+    /// apart: that sample marks its back already, and less half of each one's length the gap came out some 3.5 m short
+    /// (a car standing 3.1 m behind another took it for 0.1 m and waited until the one ahead was 4 m on before it even
+    /// began to move off: a queue left a green light 4.5-7 s a car, against about 2 s).
+    /// </summary>
+    float CentreAhead(in CachedCar c, float start, float offset, Vector3 me, Vector3 myFwd)
+    {
+        var f = Flat(myFwd).normalized;
+        if (Vector3.Dot(Flat(c.fwd).normalized, f) < 0.7f) return -1f;
+        if (!AlongRoute(start, c.pos, Vector3.Dot(Flat(c.pos - me), f) - offset, out float a, out _)) return -1f;
+        return a + offset > 0f ? a + offset : -1f;
+    }
     /// <summary>Where p is against its route: how far along it from route distance s, and how far to the right of its line.</summary>
     bool AlongRoute(float s, Vector3 p, float along0, out float along, out float across)
     {
