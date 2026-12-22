@@ -79,7 +79,7 @@ latitude), so a clip there gets a summer date (`date=01-20`) unless it is meant 
 
 | Clip | Role | `-smokeParams` | Camera | `-videoStart` / `-videoSeconds` | Window | Extra |
 |---|---|---|---|---|---|---|
-| rush_eindhoven | 2 | `map=Eindhoven;start=51.44844,5.48535,90;destination=51.44838,5.49000;time=08:15;weather=Clear;mapTraffic=42;maxCars=280;maxCyclists=360` | `chase=rel:0,3.4,-7.5,0,13,64` | 4 / 40 | 5, 20 | `-videoListener 1` |
+| rush_eindhoven | 2 | `map=Eindhoven;start=51.44844,5.48535,90;destination=51.44838,5.49000;time=08:15;weather=Clear;mapTraffic=42;maxCars=280;maxCyclists=360` | `chase=rel:0,3.4,-7.5,0,13,64` | 4 / 40 | 14, 20 | `-videoListener 1` |
 | cycle_ghent | 2 | `map=Ghent;time=10:30;weather=Clear;start=51.054091,3.718936,235` | `chase=rel:0,1.8,-3.6,0,8,62` | 6 / 40 | 2, 20 | `-videoListener 1` |
 | walk_boulder | 1 | `map=Boulder;time=08:30;weather=Clear;start=40.01795,-105.2788,90;animalMix=Dog:1,Deer:1,Pigeon:6;animalRole=1;animalRadius=30;animalAhead=12` | `chase=rel:0,1.9,-3.2,0,6,62` | 6 / 30 | 0, 20 | |
 | race_stellenbosch | 7 | `map=Stellenbosch;time=10:30;date=01-20;weather=Clear;animalMix=Horse:1,Dog:1,Pigeon:4` | `chase=rel:0,1.8,-3.8,0,8,62` | 6 / 30 | 2, 20 | `-videoListener 1` |
@@ -88,8 +88,8 @@ latitude), so a clip there gets a summer date (`date=01-20`) unless it is meant 
 | bus_nairobi | 0 | `map=Nairobi;time=10:00;weather=Clear` | `chase=rel:0,5,-16,0,12,60` | 6 / 30 | 0, 20 | `-autopilot 35 -driverCar ArticulatedBus` |
 | moped_hcmc | 4 | `map=HoChiMinhCity;time=17:30;weather=Clear` | `chase=rel:0,2.4,-4.5,0,12,62` | 6 / 30 | 0, 20 | |
 | rain_london | 0 | `map=London;time=17:30;weather=HeavyRain;animalMix=Fox:1,Pigeon:6` | `own=driver:45` | 6 / 48 | 0, 20 | `-autopilot 35 -driverCar ToyotaCorolla` |
-| snow_montreal | 0 | `map=Montreal;time=15:00;weather=LightSnow;animalMix=Husky:1,Pigeon:4` | `chase=rel:0,2.3,-6.5,0,9,58` | 30 / 24 | 6, 18 | `-autopilot 40` |
-| dusk_newyork | 0 | `map=NewYork;time=20:25;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 0, 20 | `-autopilot 40` |
+| snow_montreal | 0 | `map=Montreal;time=15:00;weather=LightSnow;animalMix=Husky:1,Pigeon:4` | `chase=rel:0,2.3,-6.5,0,9,58` | 8 / 60 | 0, 20 | `-autopilot 40` |
+| dusk_newyork | 0 | `map=NewYork;time=20:25;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 40 | 0, 20 | `-autopilot 40` |
 | dusk_sydney | 0 | `map=Sydney;time=16:50;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
 | dusk_barcelona | 0 | `map=Barcelona;time=21:20;weather=Clear` | `chase=rel:0,2.4,-6.5,0,10,60` | 8 / 24 | 2, 20 | `-autopilot 40` |
 | drone_tue | 6 | `location=51.4479,5.4904,500;time=10:30;weather=Clear` | `own=driver` | 9 / 20 | 0, 20 | `-smokeFly 0.3,0.05,0.5,0 -droneView chase` |
