@@ -371,9 +371,17 @@ public partial class OsmMapGenerator
             bool fixedTime = _map.SignalCycle > 0f;
             if (fixedTime)
             {
-                float kept = 0f, shared = 0f;
-                for (int k = 0; k < stages.Count; k++) if (stages[k].turns || !twoPhase && k > 0) kept += stages[k].green; else shared += stages[k].green;
-                float scale = Mathf.Max(1f, (_map.SignalCycle - stages.Count * (Amber + AllRed) - kept) / Mathf.Max(1f, shared));
+                // each change in turn as its events run: the pedestrians' blinking green (the cars' light still green), amber,
+                // all-red or red-and-amber
+                var cycleStages = new List<(float green, bool kept, float change)>();
+                for (int k = 0; k < stages.Count; k++)
+                {
+                    var st = stages[k]; var next = stages[(k + 1) % stages.Count];
+                    bool both = st.cars.carStreetLights.Length > 0 && next.cars.carStreetLights.Length > 0;
+                    float change = (st.peds != null ? PedestrianBlink : 0f) + Amber + (redAmber && both ? AllRed - 0.5f + 2f : AllRed);
+                    cycleStages.Add((st.green, st.turns || !twoPhase && k > 0, change));
+                }
+                float scale = CycleScale(_map.SignalCycle, cycleStages);
                 for (int k = 0; k < stages.Count; k++)
                     if (!(stages[k].turns || !twoPhase && k > 0)) { var st = stages[k]; st.green *= scale; stages[k] = st; }
             }
@@ -661,6 +669,17 @@ public partial class OsmMapGenerator
             r.sharedMaterial = _figureMat[f];
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+    }
+
+    /// <summary>A fixed-time junction's factor on its shared greens so that one cycle (every stage's green and the change
+    /// after it) lasts <paramref name="cycle"/> s; the kept greens (turn arrows, a crossing's pedestrian stage) stay. At
+    /// least 1. (The changes were taken as amber and all-red only, 5 s, leaving out the pedestrians' 5 s of blinking
+    /// green before the amber: Barcelona's 90 s cycle ran 101 s.)</summary>
+    static float CycleScale(float cycle, IList<(float green, bool kept, float change)> stages)
+    {
+        float kept = 0f, shared = 0f, changes = 0f;
+        foreach (var (green, isKept, change) in stages) { changes += change; if (isKept) kept += green; else shared += green; }
+        return Mathf.Max(1f, (cycle - changes - kept) / Mathf.Max(1f, shared));
     }
 
     /// <summary>The controller of each signal node (its lowest node id): signals under ClusterReach apart work together,
