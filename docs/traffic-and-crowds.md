@@ -112,6 +112,18 @@ lines; a vehicle's box for fixed objects is pitched with it, so on a steep road 
 `-debugLaneAt x,z` (or `x,y,z`, with the ground's height there on a hilly map) logs the lane points, the ground seen
 and the surfaces under a line across there.
 
+## Checking the traffic every night
+
+`Tools/realism_check.py` runs the scenes of the README's clips (the table in [readme-videos.md](readme-videos.md), at
+least 60 s each) as smoke tests with `-debugTraffic` and reports, per scene: frames in which two vehicles overlap, how
+long the participant stood (in all, and longest at a time), the widest signal controller (`SignalSpan:` lines), the
+simulator's exceptions (not the editor's own), and the signals' greens, waits for green and main-road cycles
+(`SignalTimes:` lines: medians, 90th percentiles, longest; a wait counts from the first vehicle or pedestrian waiting
+for the green). A scene fails with overlaps, a stand of over 60 s at a time, a controller wider than 100 m or an
+exception. `Tools/realism_nightly.sh` runs it on GitHub's master in a checkout of its own and keeps a report per night
+(`~/realism/DATE/report.md`, with the change from the night before); on lin5080 cron runs it at 02:30. To measure
+existing logs: `python3 Tools/realism_check.py report LOG...`.
+
 ## Data
 
 CROWD: City Road Observations With Dashcams ([crowd-dataset/crowd](https://github.com/crowd-dataset/crowd)), CC BY 4.0.
