@@ -246,6 +246,11 @@ public partial class OsmMapGenerator
             }
 
             if (_debugSignals)
+            {
+                float span = 0f; foreach (var q1 in cluster) foreach (var q2 in cluster) span = Math.Max(span, V2.Distance(_pos[q1], _pos[q2]));
+                Debug.Log($"SignalSpan: junction {cluster.Key} span {span:F0} m, {cluster.Count()} nodes, {ch.Count} car heads, {cp.Count} ped heads");
+            }
+            if (_debugSignals)
                 Debug.Log($"SignalDebug: junction {cluster.Key} at {_pos[cluster.Key]}: {(twoPhase ? "two phases" : "one direction")}, main {main}; car heads "
                     + string.Join(", ", ch.Select(h => $"{h.Node} travel {h.Travel} phase {h.Phase}{(h.TurnLane ? " +arrow" : "")}"))
                     + "; pedestrian heads " + string.Join(", ", cp.Select(h => $"{h.Node} (degree {Degree(h.Node)}, {at[h.Node].Count} road(s)) road {h.Road} at {h.Pos} facing {h.Facing} phase {h.Phase}")));
