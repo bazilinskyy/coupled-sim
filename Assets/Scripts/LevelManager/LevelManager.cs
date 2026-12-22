@@ -43,6 +43,8 @@ public class LevelManager
                 if (p.name.ToLower() == "map" && MapCatalog.IndexOf(p.value) >= 0) return MapCatalog.Maps[MapCatalog.IndexOf(p.value)].Name;
                 if (p.name.ToLower() == "map" && OsmMap.IsRoadNetworkFile(p.value)) return p.value;
                 if (p.name.ToLower() == "location" && OsmMap.TryParseLocation(p.value, out _, out _, out _)) return p.value;
+                if (p.name.ToLower() == "map" && OsmMap.MapProblem(p.value) is string why)
+                    Debug.LogError($"Trial parameter map: {why}; building the experiment's map instead");
             }
         if (!string.IsNullOrEmpty(LocationOverride)) return LocationOverride;
         if (MapOverride >= 0 && MapOverride < MapCatalog.Maps.Length) return MapCatalog.Maps[MapOverride].Name;

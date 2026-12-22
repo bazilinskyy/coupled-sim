@@ -185,6 +185,13 @@ public class OsmMap : MonoBehaviour
     public static bool IsRoadNetworkFile(string s) => s != null &&
         (s.EndsWith(".xodr", StringComparison.OrdinalIgnoreCase) || s.EndsWith(".net.xml", StringComparison.OrdinalIgnoreCase) || s.EndsWith(".net.xml.gz", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Null when a "map" value can be built (a map of the catalogue by name or city, a road network file, or
+    /// "lat,lon[,radius]"); otherwise why not, naming the maps there are. (A map name not in the catalogue was ignored
+    /// without a word, so map=Amsterdam built the experiment's own map, Eindhoven.)</summary>
+    public static string MapProblem(string s) =>
+        string.IsNullOrEmpty(s) || MapCatalog.IndexOf(s) >= 0 || IsRoadNetworkFile(s) || TryParseLocation(s, out _, out _, out _) ? null
+        : $"\"{s}\" is not a map of the catalogue ({string.Join(", ", MapCatalog.Names())}), a road network file (.xodr, .net.xml) or lat,lon[,radius]";
+
     public static string ResolveRoadNetwork(string name) => Path.IsPathRooted(name) ? name : Path.Combine(Application.streamingAssetsPath, "Maps", name);
 
     /// <summary>SUMO's netconvert: SUMO_HOME/bin, else on the PATH.</summary>
