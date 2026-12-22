@@ -104,6 +104,24 @@ public class TrafficLightsManager : MonoBehaviour
     /// <summary>-debugTraffic counts: changes of stage, of them ended by a gap in the traffic, by the maximum green, and
     /// returns to the main road's green with no one waiting.</summary>
     public static int Changes, GapOuts, MaxOuts, ReturnsToMain;
+    /// <summary>-debugTraffic times (s) over all junctions: each green as it ended, each wait of a stage from the end of its
+    /// green to its next green (amber and all-red included: about what a driver stopped at the light waits), and each
+    /// cycle of the main road's stage, from one green to the next.</summary>
+    public static readonly List<float> GreenTimes = new List<float>(), StageWaits = new List<float>(), MainCycles = new List<float>();
+    float[] _endedAt;
+    float _mainGreenAt = -1f, _now;
+
+    /// <summary>-debugTraffic: the median, 90th percentile and longest of the green, wait and cycle times so far.</summary>
+    public static string TimesReport()
+    {
+        string Of(List<float> l)
+        {
+            if (l.Count == 0) return "none";
+            var v = new List<float>(l); v.Sort();
+            return $"{v.Count}, median {v[v.Count / 2]:F0} s, 90% {v[Mathf.Min(v.Count - 1, (int)(v.Count * 0.9f))]:F0} s, longest {v[v.Count - 1]:F0} s";
+        }
+        return $"greens {Of(GreenTimes)}; waits for green {Of(StageWaits)}; main-road cycles {Of(MainCycles)}";
+    }
 
     /// <summary>
     /// Actuated control: <paramref name="stages"/> stages, stage 0 the main road's (where the junction rests while no one
@@ -129,10 +147,12 @@ public class TrafficLightsManager : MonoBehaviour
     {
         if (_target >= 0)
         {
+            _now = now;
             CurrentTimer += dt;
             RunTransition(triggeredEvents);
             return;
         }
+        _now = now;
         _green += dt;
         if (_green < _minGreen[_stage] || _stageCount < 2) return;
         int next;
@@ -158,6 +178,9 @@ public class TrafficLightsManager : MonoBehaviour
         }
         if (next < 0) return;
         Changes++;
+        GreenTimes.Add(_green);
+        if (_endedAt == null || _endedAt.Length != _stageCount) { _endedAt = new float[_stageCount]; for (int k = 0; k < _stageCount; k++) _endedAt[k] = -1f; }
+        _endedAt[_stage] = now;
         _target = next;
         CurrentIndex = _transitionStart[_stage * _stageCount + next];
         _transitionEnd = _transitionEndAt[_stage * _stageCount + next];
@@ -178,6 +201,8 @@ public class TrafficLightsManager : MonoBehaviour
         {
             _stage = _target;
             _target = -1;
+            if (_endedAt != null && _endedAt.Length == _stageCount && _endedAt[_stage] >= 0f) StageWaits.Add(_now - _endedAt[_stage]);
+            if (_stage == 0) { if (_mainGreenAt >= 0f) MainCycles.Add(_now - _mainGreenAt); _mainGreenAt = _now; }
             _green = CurrentTimer;
             CurrentTimer = 0f;
         }
