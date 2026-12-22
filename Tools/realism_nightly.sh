@@ -14,7 +14,8 @@ locks=(); [ -n "$REALISM_LOCKS" ] && locks=(--lock-gate "$HOME/lin5080-gate.lock
 echo "$(date) realism check of $(git log --oneline -1)"
 python3 Tools/realism_check.py run --project "$NIGHT" --unity "$UNITY" --out "$OUT" "${locks[@]}" "$@"
 status=$?
-# keep a month of logs (the reports stay)
+# the smoke runs' own logs and videos in the checkout: a week; the check's logs: a month (the reports stay)
+find "$NIGHT/ExperimentLogs" -type f -mtime +7 -delete 2>/dev/null
 find "$OUT" -mindepth 2 -name '*.log' -mtime +30 -delete; find "$OUT" -mindepth 2 -maxdepth 2 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null
 echo "$(date) done, exit $status"
 exit $status
