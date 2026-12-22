@@ -246,7 +246,7 @@ namespace CoupledSim.Tests
             var lift = type.GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
             float Lift(float x, float z, int layer) => (float)lift.Invoke(t, new object[] { x, z, layer });
             Assert.AreEqual(-20f, Lift(20f, 20f, 0), 1e-3f, "no bridge: the valley");
-            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(40f, 20f) }, 8f, 0, null, null });
+            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(40f, 20f) }, 8f, 0, null, null, false });
             Assert.AreEqual(0f, Lift(20f, 20f, 0), 1e-3f, "on the bridge: straight between its ends");
             Assert.AreEqual(-20f, Lift(20f, 40f, 0), 1e-3f, "beside it: the valley");
         }
@@ -261,10 +261,26 @@ namespace CoupledSim.Tests
             var type = t.GetType();
             var lift = type.GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
             var add = type.GetMethod("AddBridge");
-            add.Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(20f, 20f) }, 8f, 1, 0f, 10f });
-            add.Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(20f, 20f), new Vector2(40f, 20f) }, 8f, 1, 10f, 0f });
+            add.Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(20f, 20f) }, 8f, 1, 0f, 10f, false });
+            add.Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(20f, 20f), new Vector2(40f, 20f) }, 8f, 1, 10f, 0f, false });
             Assert.AreEqual(8f, (float)lift.Invoke(t, new object[] { 24f, 20f, 1 }), 1e-3f, "over the second piece");
             Assert.AreEqual(8f, (float)lift.Invoke(t, new object[] { 16f, 21f, 1 }), 1e-3f, "over the first piece");
+        }
+
+        [Test]
+        public void ARampEndsSquareAtItsFoot()
+        {
+            // a ramp from 4 m at x=0 down to the ground at x=20 on a slope rising to the east beyond it: past its foot the
+            // slope, not the foot's height as wide round it as the road
+            int n = 5; float step = 10f;
+            var h = new float[n * n];
+            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) h[j * n + i] = Mathf.Max(0, i - 2) * step * 0.2f;
+            var t = Terrain(h, n, step);
+            var type = t.GetType();
+            var lift = type.GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
+            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(20f, 20f) }, 12f, 0, 4f, 0f, true });
+            Assert.AreEqual(2f, (float)lift.Invoke(t, new object[] { 10f, 20f, 0 }), 1e-3f, "on the ramp");
+            Assert.AreEqual(1f, (float)lift.Invoke(t, new object[] { 25f, 20f, 0 }), 1e-3f, "beyond its foot: the slope");
         }
 
         [Test]
@@ -277,11 +293,11 @@ namespace CoupledSim.Tests
             var t = Terrain(h, n, step);
             var type = t.GetType();
             var lift = type.GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
-            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(40f, 20f) }, 8f, 1, null, null });
+            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(0f, 20f), new Vector2(40f, 20f) }, 8f, 1, null, null, false });
             Assert.AreEqual(0f, (float)lift.Invoke(t, new object[] { 20f, 20f, 1 }), 1e-3f, "the overpass");
             Assert.AreEqual(-20f, (float)lift.Invoke(t, new object[] { 20f, 20f, 0 }), 1e-3f, "the road under it");
             // a second deck over the first (layer 2), from x=20 down to the valley's middle: each layer its own deck
-            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(20f, 0f), new Vector2(20f, 40f) }, 8f, 2, null, null });
+            type.GetMethod("AddBridge").Invoke(t, new object[] { new System.Collections.Generic.List<Vector2> { new Vector2(20f, 0f), new Vector2(20f, 40f) }, 8f, 2, null, null, false });
             Assert.AreEqual(0f, (float)lift.Invoke(t, new object[] { 20f, 20f, 1 }), 1e-3f, "layer 1 keeps its own deck under layer 2");
             Assert.AreEqual(-20f, (float)lift.Invoke(t, new object[] { 20f, 20f, 2 }), 1e-3f, "layer 2 follows its own ends (both in the valley)");
         }

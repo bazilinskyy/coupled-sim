@@ -115,11 +115,12 @@ and the surfaces under a line across there.
 ## Checking the traffic every night
 
 `Tools/realism_check.py` runs the scenes of the README's clips (the table in [readme-videos.md](readme-videos.md), at
-least 60 s each) as smoke tests with `-debugTraffic` and reports, per scene: frames in which two vehicles overlap, how
+least 60 s each) as smoke tests with `-debugTraffic` and reports, per scene: frames in which two vehicles overlap, vehicles that fell under their lane or were put over a step in
+the road (places: `LaneSteps:` lines), how
 long the participant stood (in all, and longest at a time), the widest signal controller (`SignalSpan:` lines), the
 simulator's exceptions (not the editor's own), and the signals' greens, waits for green and main-road cycles
 (`SignalTimes:` lines: medians, 90th percentiles, longest; a wait counts from the first vehicle or pedestrian waiting
-for the green). A scene fails with overlaps, a stand of over 60 s at a time, a controller wider than 100 m or an
+for the green). A scene fails with overlaps, a fallen vehicle, a stand of over 60 s at a time, a controller wider than 100 m or an
 exception. `Tools/realism_nightly.sh` runs it on GitHub's master in a checkout of its own and keeps a report per night
 (`~/realism/DATE/report.md`, with the change from the night before); on lin5080 cron runs it at 02:30. To measure
 existing logs: `python3 Tools/realism_check.py report LOG...`.
