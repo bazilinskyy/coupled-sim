@@ -137,7 +137,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rush_eindhoven.mp4"><img src="ReadmeFiles/videos/rush_eindhoven.jpg" alt="Rush hour on the TU/e campus"></a><br>🇳🇱&nbsp;<b>Rush hour on the TU/e campus</b><br><sub>Eindhoven, Netherlands, 08:15 · cyclist, chase camera · 20 s, 15.3 MB<br>by bicycle through Atlas along De Zaale</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rush_eindhoven.mp4"><img src="ReadmeFiles/videos/rush_eindhoven.jpg" alt="Rush hour on the TU/e campus"></a><br>🇳🇱&nbsp;<b>Rush hour on the TU/e campus</b><br><sub>Eindhoven, Netherlands, 08:15 · cyclist, chase camera · 20 s, 18.2 MB<br>by bicycle through Atlas along De Zaale</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/cycle_ghent.mp4"><img src="ReadmeFiles/videos/cycle_ghent.jpg" alt="Cycling in Ghent"></a><br>🇧🇪&nbsp;<b>Cycling in Ghent</b><br><sub>Ghent, Belgium, 10:30 · cyclist, chase camera · 20 s, 24.1 MB<br>across Sint-Michielsplein and on with the traffic</sub></td>
 </tr>
 <tr>
@@ -150,14 +150,14 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rain_london.mp4"><img src="ReadmeFiles/videos/rain_london.jpg" alt="Heavy rain in London"></a><br>🇬🇧&nbsp;<b>Heavy rain in London</b><br><sub>London, UK, 17:30 · driver, driver's view · 20 s, 5.0 MB<br>left-hand traffic, from a right-hand drive car</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/snow_montreal.mp4"><img src="ReadmeFiles/videos/snow_montreal.jpg" alt="Snow in Montreal"></a><br>🇨🇦&nbsp;<b>Snow in Montreal</b><br><sub>Montreal, Canada, 15:00 · driver, chase camera · 18 s, 34.1 MB<br>light snow, driving on the autopilot</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/snow_montreal.mp4"><img src="ReadmeFiles/videos/snow_montreal.jpg" alt="Snow in Montreal"></a><br>🇨🇦&nbsp;<b>Snow in Montreal</b><br><sub>Montreal, Canada, 15:00 · driver, chase camera · 20 s, 25.5 MB<br>light snow, driving on the autopilot</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_newyork.mp4"><img src="ReadmeFiles/videos/dusk_newyork.jpg" alt="Dusk in Midtown New York"></a><br>🇺🇸&nbsp;<b>Dusk in Midtown New York</b><br><sub>New York, USA, 20:25 · driver, chase camera · 20 s, 16.5 MB<br>with the skyline around the map</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_newyork.mp4"><img src="ReadmeFiles/videos/dusk_newyork.jpg" alt="Dusk in Midtown New York"></a><br>🇺🇸&nbsp;<b>Dusk in Midtown New York</b><br><sub>New York, USA, 20:25 · driver, chase camera · 20 s, 16.9 MB<br>with the skyline around the map</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_sydney.mp4"><img src="ReadmeFiles/videos/dusk_sydney.jpg" alt="Dusk in Sydney"></a><br>🇦🇺&nbsp;<b>Dusk in Sydney</b><br><sub>Sydney, Australia, 16:50 · driver, chase camera · 20 s, 13.4 MB<br>left-hand traffic</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/moped_hcmc.mp4"><img src="ReadmeFiles/videos/moped_hcmc.jpg" alt="A moped in Ho Chi Minh City"></a><br>🇻🇳&nbsp;<b>A moped in Ho Chi Minh City</b><br><sub>Ho Chi Minh City, Vietnam, 17:30 · moped rider, chase camera · 20 s, 15.6 MB<br>at the evening rush, by the Nguyen Hue walking street</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/moped_hcmc.mp4"><img src="ReadmeFiles/videos/moped_hcmc.jpg" alt="A moped in Ho Chi Minh City"></a><br>🇻🇳&nbsp;<b>A moped in Ho Chi Minh City</b><br><sub>Ho Chi Minh City, Vietnam, 17:30 · moped rider, chase camera · 20 s, 16.7 MB<br>at the evening rush, by the Nguyen Hue walking street</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/escooter_tokyo.mp4"><img src="ReadmeFiles/videos/escooter_tokyo.jpg" alt="An e-scooter in Tokyo"></a><br>🇯🇵&nbsp;<b>An e-scooter in Tokyo</b><br><sub>Tokyo, Japan, 11:00 · e-scooter rider, chase camera · 20 s, 11.9 MB<br>left-hand traffic</sub></td>
 </tr>
 <tr>
