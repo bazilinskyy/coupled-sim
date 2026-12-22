@@ -272,5 +272,24 @@ namespace CoupledSim.Tests
                 Assert.That(g.Max(n => n.Item2) - g.Min(n => n.Item2), Is.LessThanOrEqualTo(100f), $"controller {g.Key}");
             Assert.That(nodes.Select(n => c[n.Item1]).Distinct().Count(), Is.InRange(3, 6));
         }
+
+        static float CycleScale(float cycle, params (float green, bool kept, float change)[] stages)
+        {
+            var m = TypeNamed("OsmMapGenerator").GetMethod("CycleScale", BindingFlags.NonPublic | BindingFlags.Static);
+            return (float)m.Invoke(null, new object[] { cycle, stages.ToList() });
+        }
+
+        [Test]
+        public void AFixedCycleLastsItsLength()
+        {
+            // two directions with pedestrians: each change 5 s of blinking green, 3 s amber, 2 s all-red
+            float s = CycleScale(90f, (24f, false, 10f), (16f, false, 10f));
+            Assert.That(24f * s + 16f * s + 20f, Is.EqualTo(90f).Within(0.01f));
+            // turn arrows keep their 7 s
+            s = CycleScale(100f, (18f, false, 10f), (7f, true, 5f), (13f, false, 10f), (7f, true, 5f));
+            Assert.That(18f * s + 7f + 13f * s + 7f + 30f, Is.EqualTo(100f).Within(0.01f));
+            // a cycle too short for the stages: greens as they stand
+            Assert.That(CycleScale(30f, (24f, false, 10f), (16f, false, 10f)), Is.EqualTo(1f));
+        }
     }
 }
