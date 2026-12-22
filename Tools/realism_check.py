@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Realism check: runs the scenes of the README's clips (docs/readme-videos.md) as smoke tests with -debugTraffic and
+reports what went wrong in each: cars overlapping, the participant standing long, signal controllers wider than
+100 m, exceptions, and the signals' greens, waits and cycles. Meant to run every night on a workstation, on master,
+so that a change that makes the traffic worse is seen before it reaches a clip or an experiment.
+
+    python3 Tools/realism_check.py run --project ~/repos/coupled-sim-night --unity ~/unity/6000.6.9f1/Editor/Unity \\
+        --out ~/realism [--scenes dusk_sydney,rain_london] [--port 7795] [--lock-gate F --lock-editor F]
+    python3 Tools/realism_check.py report LOG [LOG ...]      (the measures of existing smoke-test logs)
+
+`run` writes OUT/DATE/<scene>.log, OUT/DATE/report.json and OUT/DATE/report.md (with the change from the night
+before), and prints the report. It exits 1 when a scene fails one of the limits below.
+"""
+import argparse, datetime, fcntl, json, os, re, shlex, subprocess, sys
+from pathlib import Path
+
+# limits a scene fails on
+MAX_OVERLAP_FRAMES = 0          # frames in which two vehicles' bodies overlap
+MAX_STAND_STRETCH = 60          # longest the participant stands still at a time (s)
+MAX_CONTROLLER_SPAN = 100       # widest signal controller (m), as OsmMapGenerator's ClusterSpan
+MIN_SECONDS = 60               # game seconds a scene runs at least (a clip's window is shorter than a long red)
+IGNORED_EXCEPTIONS = ("DllNotFoundException: UnityOpenXR",)
+
+ROW = re.compile(r"^\| (\w+) \| (\d+) \| `([^`]*)` \| `([^`]*)` \| (\d+) / (\d+) \| [^|]* \|(.*)\|\s*$")
+
+
+def scenes(doc):
+    """The README's clips from the recipe table: name, role, smoke parameters, game seconds, extra arguments (drone
+    flights are left out: no traffic of their own to judge)."""
+    out = []
+    for line in Path(doc).read_text(encoding="utf-8").splitlines():
+        m = ROW.match(line)
+        if not m:
+            continue
+        name, role, params, _cam, start, secs, extra = m.groups()
+        extra = shlex.split(extra.strip().strip("`"))
+        if "-smokeFly" in extra:
+            continue
+        out.append({"name": name, "role": int(role), "params": params, "seconds": max(MIN_SECONDS, int(start) + int(secs)), "extra": extra})
+    return out
+
+
+def measures(log_text):
+    """What a smoke-test log with -debugTraffic says about the run."""
+    m = {}
+    reports = re.findall(r"TrafficDebug: t=(\d+) s, \d+ frames, car-overlap frames (\d+)", log_text)
+    m["game_seconds"] = int(reports[-1][0]) if reports else None
+    m["overlap_frames"] = int(reports[-1][1]) if reports else None
+    speeds = [float(v) for v in re.findall(r"TrafficDebug: participant t=[\d.]+ .*? v=([\d.]+)", log_text)]
+    m["samples"] = len(speeds)
+    m["standing_s"] = sum(1 for v in speeds if v < 0.5)
+    longest = run = 0
+    for v in speeds:
+        run = run + 1 if v < 0.5 else 0
+        longest = max(longest, run)
+    m["longest_stand_s"] = longest
+    spans = [float(s) for s in re.findall(r"SignalSpan: junction \d+ span (\d+) m", log_text)]
+    m["controllers"] = len(spans)
+    m["widest_controller_m"] = max(spans) if spans else None
+    times = re.findall(r"SignalTimes: t=\d+ s, (.*)", log_text)
+    m["signal_times"] = times[-1].strip() if times else None
+    lines = log_text.splitlines()
+    exc = [l for i, l in enumerate(lines) if re.match(r"^\w+Exception\b", l) and not l.startswith(IGNORED_EXCEPTIONS)
+           and not editor_only(lines[i + 1:i + 6])]
+    m["exceptions"] = len(exc)
+    m["first_exception"] = exc[0][:200] if exc else None
+    m["compile_errors"] = log_text.count("error CS")
+    return m
+
+
+def editor_only(stack):
+    """An exception the editor throws on its own (its search index at start-up), not the simulator's code."""
+    text = "\n".join(stack)
+    return "UnityEditor." in text and "Assets/" not in text
+
+
+def problems(m):
+    p = []
+    if m["game_seconds"] is None:
+        p.append("no traffic report (did not run?)")
+    if m["compile_errors"]:
+        p.append(f"{m['compile_errors']} compile errors")
+    if (m["overlap_frames"] or 0) > MAX_OVERLAP_FRAMES:
+        p.append(f"{m['overlap_frames']} overlap frames")
+    if m["longest_stand_s"] > MAX_STAND_STRETCH:
+        p.append(f"participant stood {m['longest_stand_s']} s at a time")
+    if (m["widest_controller_m"] or 0) > MAX_CONTROLLER_SPAN:
+        p.append(f"a signal controller {m['widest_controller_m']:.0f} m wide")
+    if m["exceptions"]:
+        p.append(f"{m['exceptions']} exceptions ({m['first_exception']})")
+    return p
+
+
+def run_scene(sc, args, outdir):
+    log = outdir / f"{sc['name']}.log"
+    extra = list(sc["extra"])
+    if "-autopilot" not in extra:
+        extra = ["-autopilot"] + extra
+    cmd = [args.unity, "-batchmode", "-projectPath", str(args.project), "-executeMethod", "SmokeTest.Run",
+           "-netPort", str(args.port), "-smokeStartTimeout", "2400", "-smokeOut", str(outdir / sc["name"]),
+           "-logFile", str(log), "-smokeGameSeconds", str(sc["seconds"]), "-smokeSeconds", "6000",
+           "-smokeExperiment", "4", "-smokeRole", str(sc["role"]), "-smokeParams", sc["params"], "-debugTraffic"] + extra
+    gate = open(args.lock_gate, "w") if args.lock_gate else None
+    editor = open(args.lock_editor, "w") if args.lock_editor else None
+    try:
+        # (the GPU is shared: hold the editor lock shared, taken through the gate, as the other runs on the machine do)
+        if gate: fcntl.flock(gate, fcntl.LOCK_EX)
+        if editor: fcntl.flock(editor, fcntl.LOCK_SH)
+        if gate: fcntl.flock(gate, fcntl.LOCK_UN); gate.close(); gate = None
+        for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
+            try: os.remove(Path(args.project) / f)
+            except FileNotFoundError: pass
+        subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        if editor: editor.close()
+        if gate: gate.close()
+    return log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+
+
+def table(results, before):
+    lines = ["| Scene | Overlap frames | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|"]
+    for name, m in results.items():
+        b = before.get(name, {})
+        def d(k, fmt="{}"):
+            v, w = m.get(k), b.get(k)
+            s = "-" if v is None else fmt.format(v)
+            return s + (f" (was {fmt.format(w)})" if w is not None and v is not None and w != v else "")
+        lines.append(f"| {name} | {d('overlap_frames')} | {d('standing_s')} s ({d('longest_stand_s')} s) | "
+                     f"{d('widest_controller_m', '{:.0f}')} m | {d('exceptions')} | {'; '.join(m['problems']) or 'none'} |")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--project", required=True, type=Path)
+    r.add_argument("--unity", required=True)
+    r.add_argument("--out", required=True, type=Path)
+    r.add_argument("--scenes", help="comma-separated clip names (default: all)")
+    r.add_argument("--port", type=int, default=7795)
+    r.add_argument("--lock-gate"); r.add_argument("--lock-editor")
+    p = sub.add_parser("report")
+    p.add_argument("logs", nargs="+")
+    args = ap.parse_args()
+
+    if args.cmd == "report":
+        for f in args.logs:
+            m = measures(Path(f).read_text(encoding="utf-8", errors="replace"))
+            m["problems"] = problems(m)
+            print(f, json.dumps(m, indent=1))
+        return 0
+
+    todo = scenes(args.project / "docs" / "readme-videos.md")
+    if args.scenes:
+        want = set(args.scenes.split(","))
+        todo = [s for s in todo if s["name"] in want]
+    day = datetime.date.today().isoformat()
+    outdir = args.out / day
+    outdir.mkdir(parents=True, exist_ok=True)
+    commit = subprocess.run(["git", "-C", str(args.project), "log", "--oneline", "-1"], capture_output=True, text=True).stdout.strip()
+    results = {}
+    for sc in todo:
+        m = measures(run_scene(sc, args, outdir))
+        m["problems"] = problems(m)
+        results[sc["name"]] = m
+        print(f"{sc['name']}: {'; '.join(m['problems']) or 'fine'}", flush=True)
+    earlier = sorted(d for d in args.out.iterdir() if d.is_dir() and d.name < day and (d / "report.json").exists())
+    before = json.loads((earlier[-1] / "report.json").read_text())["scenes"] if earlier else {}
+    (outdir / "report.json").write_text(json.dumps({"date": day, "commit": commit, "scenes": results}, indent=1))
+    md = f"# Realism check {day}\n\n{commit}" + (f", compared with {earlier[-1].name}" if earlier else "") + "\n\n" + table(results, before) + "\n\n"
+    md += "\n".join(f"- {n}: signals {m['signal_times']}" for n, m in results.items() if m.get("signal_times")) + "\n"
+    (outdir / "report.md").write_text(md)
+    print(md)
+    return 1 if any(m["problems"] for m in results.values()) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
