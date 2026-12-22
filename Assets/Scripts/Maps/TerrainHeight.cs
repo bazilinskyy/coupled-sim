@@ -217,13 +217,15 @@ public sealed class TerrainHeight
 
     // ---- bridges: their decks run straight from one end's ground to the other's
 
-    struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; }
+    struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; public bool OpenEnd; }
     readonly List<Bridge> _bridges = new List<Bridge>();
 
     /// <summary>A bridge from its line; <paramref name="layer"/> 1 and up: above other roads or the ground: it lifts only the geometry
     /// of its own layer (the generator's "... bridge L{layer}" meshes and that layer's lines), not what passes under it (nor
-    /// other decks stacked over or under it). Layer 0: a bridge over water or a small valley, lifting everything on it.</summary>
-    public void AddBridge(List<Vector2> line, float width, int layer = 0, float? startHeight = null, float? endHeight = null)
+    /// other decks stacked over or under it). Layer 0: a bridge over water or a small valley, lifting everything on it. With
+    /// <paramref name="openEnd"/> it ends square at its last point, where the ground goes on (a ramp's foot: its round end, as
+    /// wide as the road, held the road beyond it at the foot's height, a step up a hill).</summary>
+    public void AddBridge(List<Vector2> line, float width, int layer = 0, float? startHeight = null, float? endHeight = null, bool openEnd = false)
     {
         if (line.Count < 2) return;
         float ha = startHeight ?? At(line[0].x, line[0].y), hb = endHeight ?? At(line[line.Count - 1].x, line[line.Count - 1].y);
@@ -233,7 +235,7 @@ public sealed class TerrainHeight
         {
             float seg = Vector2.Distance(line[i], line[i + 1]);
             _bridges.Add(new Bridge { A = line[i], B = line[i + 1], HalfWidth = width / 2f + 1.5f,
-                HA = Mathf.Lerp(ha, hb, total > 0 ? run / total : 0), HB = Mathf.Lerp(ha, hb, total > 0 ? (run + seg) / total : 1), Layer = Mathf.Max(0, layer) });
+                HA = Mathf.Lerp(ha, hb, total > 0 ? run / total : 0), HB = Mathf.Lerp(ha, hb, total > 0 ? (run + seg) / total : 1), Layer = Mathf.Max(0, layer), OpenEnd = openEnd && i + 2 == line.Count });
             run += seg;
         }
     }
@@ -255,7 +257,9 @@ public sealed class TerrainHeight
         {
             if (b.Layer != 0 && b.Layer != layer) continue;
             var ab = b.B - b.A; float l2 = ab.sqrMagnitude;
-            float t = l2 > 1e-6f ? Mathf.Clamp01(Vector2.Dot(p - b.A, ab) / l2) : 0f;
+            float t = l2 > 1e-6f ? Vector2.Dot(p - b.A, ab) / l2 : 0f;
+            if (b.OpenEnd && t > 1f) continue;
+            t = Mathf.Clamp01(t);
             float d2 = (b.A + ab * t - p).sqrMagnitude;
             if (d2 >= b.HalfWidth * b.HalfWidth) continue;
             float h = Mathf.Lerp(b.HA, b.HB, t);

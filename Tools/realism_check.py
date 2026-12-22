@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Realism check: runs the scenes of the README's clips (docs/readme-videos.md) as smoke tests with -debugTraffic and
-reports what went wrong in each: cars overlapping, the participant standing long, signal controllers wider than
+reports what went wrong in each: cars overlapping or falling under their lane, the participant standing long, signal controllers wider than
 100 m, exceptions, and the signals' greens, waits and cycles. Meant to run every night on a workstation, on master,
 so that a change that makes the traffic worse is seen before it reaches a clip or an experiment.
 
@@ -46,6 +46,9 @@ def measures(log_text):
     reports = re.findall(r"TrafficDebug: t=(\d+) s, \d+ frames, car-overlap frames (\d+)", log_text)
     m["game_seconds"] = int(reports[-1][0]) if reports else None
     m["overlap_frames"] = int(reports[-1][1]) if reports else None
+    for key, words in (("over_step", "put over a step in the road"), ("fell", "fell under their lane")):
+        n = re.findall(words + r" (\d+)", log_text)
+        m[key] = int(n[-1]) if n else None
     speeds = [float(v) for v in re.findall(r"TrafficDebug: participant t=[\d.]+ .*? v=([\d.]+)", log_text)]
     m["samples"] = len(speeds)
     m["standing_s"] = sum(1 for v in speeds if v < 0.5)
@@ -82,6 +85,8 @@ def problems(m):
         p.append(f"{m['compile_errors']} compile errors")
     if (m["overlap_frames"] or 0) > MAX_OVERLAP_FRAMES:
         p.append(f"{m['overlap_frames']} overlap frames")
+    if m.get("fell"):
+        p.append(f"{m['fell']} vehicles fell under their lane")
     if m["longest_stand_s"] > MAX_STAND_STRETCH:
         p.append(f"participant stood {m['longest_stand_s']} s at a time")
     if (m["widest_controller_m"] or 0) > MAX_CONTROLLER_SPAN:
@@ -120,14 +125,14 @@ def run_scene(sc, args, outdir):
 
 
 def table(results, before):
-    lines = ["| Scene | Overlap frames | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|"]
+    lines = ["| Scene | Overlap frames | Fell / put over a step | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|---|"]
     for name, m in results.items():
         b = before.get(name, {})
         def d(k, fmt="{}"):
             v, w = m.get(k), b.get(k)
             s = "-" if v is None else fmt.format(v)
             return s + (f" (was {fmt.format(w)})" if w is not None and v is not None and w != v else "")
-        lines.append(f"| {name} | {d('overlap_frames')} | {d('standing_s')} s ({d('longest_stand_s')} s) | "
+        lines.append(f"| {name} | {d('overlap_frames')} | {d('fell')} / {d('over_step')} | {d('standing_s')} s ({d('longest_stand_s')} s) | "
                      f"{d('widest_controller_m', '{:.0f}')} m | {d('exceptions')} | {'; '.join(m['problems']) or 'none'} |")
     return "\n".join(lines)
 

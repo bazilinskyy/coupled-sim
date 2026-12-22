@@ -434,6 +434,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
         var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
         LampsOutOfLanes(driven);
+        if (TrafficCar.DebugTraffic) LogLaneSteps(driven);
         // (the signals' detectors where the lanes are: a turn arrow's band where the routes turning its way run)
         if (gen.Signals != null && gen.Signals.LightManagers != null)
         {
@@ -484,6 +485,83 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
             yield return new WaitForSeconds(240f + 240f * R());
         }
+    }
+
+    /// <summary>
+    /// The surface a vehicle on a lane at <paramref name="p"/> stands on: of those under and over that place (5 m up, 15 m
+    /// down), the one nearest to the lane's height. (The highest was taken: under a footbridge less than 5 m up, cars were
+    /// put on its deck, and stood there with a sign's pole before them, in Sao Paulo.)
+    /// </summary>
+    public static bool SurfaceAt(Vector3 p, out Vector3 on)
+    {
+        on = p; float best = float.MaxValue;
+        int n = Physics.RaycastNonAlloc(p + Vector3.up * 5f, Vector3.down, _surfaceHits, 20f, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var h = _surfaceHits[i];
+            if (h.collider.attachedRigidbody != null || h.normal.y < 0.5f) continue;
+            float d = Mathf.Abs(h.point.y - p.y);
+            if (d < best) { best = d; on = h.point; }
+        }
+        return best < float.MaxValue;
+    }
+    static readonly RaycastHit[] _surfaceHits = new RaycastHit[32];
+
+    /// <summary>A surface vehicles drive on (the ground, roads, pavements, bridge decks), not something standing on it.</summary>
+    public static bool DrivenOn(Collider c)
+    {
+        var n = c.name;
+        foreach (var s in _drivenOn) if (n.StartsWith(s, StringComparison.Ordinal)) return true;
+        return false;
+    }
+    static readonly string[] _drivenOn = { "Ground", "Road", "Bridge decks", "Pavements", "Kerbs", "Cycle", "BGT ", "Green areas", "Zebra", "Paving", "Quay" };
+
+    /// <summary>
+    /// -debugTraffic: the places where a lane's surface steps up (over 0.25 m a metre), drops (over 0.6 m) or has a hole:
+    /// the surface under the lane followed as a car's wheels would, a point a metre. Cars stand at such a step, or fall
+    /// through (LaneSteps lines: the ten largest, their places and the surfaces there).
+    /// </summary>
+    static void LogLaneSteps(List<List<Vector3>> driven)
+    {
+        const float up = 0.25f, down = 0.6f;
+        var found = new List<(float size, Vector3 at, string text)>();
+        var hits = new RaycastHit[32];
+        for (int k = 0; k < driven.Count; k++)
+        {
+            float cur = float.NaN; string on = null;
+            foreach (var q in driven[k])
+            {
+                float from = (float.IsNaN(cur) ? q.y : cur) + 3f;
+                int n = Physics.RaycastNonAlloc(new Vector3(q.x, from, q.z), Vector3.down, hits, 12f, ~0, QueryTriggerInteraction.Ignore);
+                var under = hits.Take(n).Where(h => h.collider.attachedRigidbody == null && h.normal.y > 0.3f).OrderByDescending(h => h.point.y).ToList();
+                if (float.IsNaN(cur))
+                {
+                    if (under.Count == 0) continue;
+                    var near = under.OrderBy(h => Mathf.Abs(h.point.y - q.y)).First();
+                    cur = near.point.y; on = near.collider.name; continue;
+                }
+                string All() => string.Join(", ", under.Select(h => $"{h.collider.name} {h.point.y:F2}"));
+                var step = under.LastOrDefault(h => h.point.y > cur + up && h.point.y < cur + 1.6f);
+                if (step.collider != null)
+                {
+                    found.Add((step.point.y - cur, q, $"up {step.point.y - cur:F2} m from {on} {cur:F2} to {step.collider.name}, lane at {q.y:F2}; there: {All()}"));
+                    cur = step.point.y; on = step.collider.name; continue;
+                }
+                var next = under.FirstOrDefault(h => h.point.y <= cur + up);
+                if (next.collider == null) { found.Add((99f, q, $"hole after {on} {cur:F2}, lane at {q.y:F2}; there: {All()}")); cur = float.NaN; continue; }
+                if (next.point.y < cur - down) found.Add((cur - next.point.y, q, $"down {cur - next.point.y:F2} m from {on} {cur:F2} to {next.collider.name}, lane at {q.y:F2}; there: {All()}"));
+                cur = next.point.y; on = next.collider.name;
+            }
+        }
+        // (one line a place: several lanes run over the same one)
+        var told = new List<Vector3>(); int places = 0;
+        foreach (var f in found.OrderByDescending(f => f.size))
+        {
+            if (told.Any(t => Flat(t - f.at).sqrMagnitude < 8f * 8f)) continue;
+            told.Add(f.at); places++;
+            if (places <= 10) Debug.Log($"LaneSteps: at ({f.at.x:F1},{f.at.z:F1}) {f.text}");
+        }
+        Debug.Log($"LaneSteps: {places} places where a lane's surface steps ({found.Count} lane metres)");
     }
 
     // -debugTraffic on a map with corridors: the first vehicles that leave its area, and how
@@ -702,7 +780,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (VehicleAt(rp.position, rp.direction, 3.5f, 1.4f)) continue;
             placed.Add(rp.position); placedLane.Add((rp.position, rp.direction));
             var pos = rp.position;
-            if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
+            if (SurfaceAt(pos, out var on)) pos.y = on.y;
             var dir = rp.direction; dir.y = 0;
             spawn.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(dir.normalized, Vector3.up));
             var p = spawnParams;
@@ -832,7 +910,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 for (float d = first; d < len; d += 2f, next += 2f)
                 {
                     var q = Vector3.Lerp(a, b, d / Mathf.Max(len, 1e-3f));
-                    if (Physics.Raycast(q + Vector3.up * 3f, Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) q.y = hit.point.y;
+                    if (SurfaceAt(q, out var on)) q.y = on.y;
                     Vector3? ok = null;
                     // (on paving first, up to 1.5 m aside: a footway mapped a metre beside the drawn path had its
                     // pedestrians walk along the grass verge; on grass only where nothing paved is near, as on a park path)
@@ -903,7 +981,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 for (int j = n; j >= 0; j--) leg.Add(st[k + dir * j]);
                 return leg;
             }
-            Vector3 OnGround(Vector3 q) => Physics.Raycast(q + Vector3.up * 3f, Vector3.down, out var h, 6f, ~0, QueryTriggerInteraction.Ignore) ? h.point : q;
+            Vector3 OnGround(Vector3 q) => SurfaceAt(q, out var h) ? h : q;
             bool PavedAt(Vector3 q, out Vector3 g)
             {
                 g = q;
@@ -1463,7 +1541,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // and without their routes a car moved up onto a cycle crossing and kept a rider waiting 70 s, in Eindhoven)
             if (used.Add(ride)) { CycleRoutes.Add(ride); _laneCells = null; TreesOffLanes(new[] { DrivenLine(ride) }, 0.4f); }
             var pos = rp.position;
-            if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
+            if (SurfaceAt(pos, out var on)) pos.y = on.y;
             var dir = rp.direction; dir.y = 0;
             spawn.SetPositionAndRotation(pos + Vector3.up * 0.05f, Quaternion.LookRotation(dir.normalized, Vector3.up));
             var p = spawnParams;
@@ -1744,7 +1822,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         if ((start.position - at).sqrMagnitude > 9f || Vector3.Angle(Flat(fwd), ahead) > 45f)
         {
             var p = start.position;
-            if (Physics.Raycast(p + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) p.y = hit.point.y + 0.1f;
+            if (MapTraffic.SurfaceAt(p, out var on)) p.y = on.y + 0.1f;
             var rb = me.GetComponent<Rigidbody>();
             var rot = Quaternion.LookRotation(ahead.normalized, Vector3.up);
             if (rb != null) { rb.position = p; rb.rotation = rot; rb.linearVelocity = Vector3.zero; }
@@ -1887,7 +1965,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         if (bd > 1f)
         {
             var p0 = path[i0]; var dir = path[Mathf.Min(i0 + 1, path.Count - 1)] - p0; dir.y = 0;
-            if (Physics.Raycast(p0 + Vector3.up * 3f, Vector3.down, out var hit, 10f, ~0, QueryTriggerInteraction.Ignore)) p0.y = hit.point.y + 0.05f;
+            if (SurfaceAt(p0, out var on)) p0.y = on.y + 0.05f;
             var rot = Quaternion.LookRotation(dir.sqrMagnitude > 1e-4f ? dir.normalized : me.transform.forward, Vector3.up);
             var rb = me.GetComponent<Rigidbody>();
             if (rb != null) { rb.position = p0; rb.rotation = rot; rb.linearVelocity = Vector3.zero; }
@@ -3133,7 +3211,7 @@ public class MapRouteRecycler : MonoBehaviour
     void MoveTo(WaypointCircuit.RoutePoint start, float progress)
     {
         var p = start.position;
-        if (Physics.Raycast(p + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) p.y = hit.point.y + 0.1f;
+        if (MapTraffic.SurfaceAt(p, out var on)) p.y = on.y + 0.1f;
         var rot = Quaternion.LookRotation(new Vector3(start.direction.x, 0, start.direction.z), Vector3.up);
         float speed = _rb != null ? _rb.linearVelocity.magnitude : 0f;
         if (_rb != null) { _rb.position = p; _rb.rotation = rot; _rb.linearVelocity = rot * Vector3.forward * speed; }
@@ -3148,6 +3226,17 @@ public class MapRouteRecycler : MonoBehaviour
         _nextCheck = Time.time + 0.5f;
         var c = _tracker.Circuit;
         float d = Mathf.Repeat(_tracker.ProgressDistance, c.Length);
+        // (well under its lane: it fell through the ground, at a step or a hole in a map's surface; to its route's start, or,
+        // the participant's or with no start free, back on its lane)
+        var lane = c.GetRoutePoint(d);
+        if (transform.position.y < lane.position.y - BelowLane)
+        {
+            Fallen++;
+            if (TrafficCar.DebugTraffic && Fallen <= 20) Debug.Log($"TrafficDebug: {name} fell under its lane at {transform.position} (the lane at {lane.position.y:F1})");
+            if (_rb != null) _rb.linearVelocity = Vector3.zero;
+            if (!Recycle || !Restart(c, false)) MoveTo(lane, d);
+            return;
+        }
         if (Recycle && Time.time >= _nextMoveOn && HeldByFixedFor() > 10f) { _nextMoveOn = Time.time + 5f; MoveOnPast(c, d); }
         if (_tc == null) TryGetComponent(out _tc);
         if (Recycle && Time.time >= _nextMoveOn && _tc != null && _tc.StandoffFor > 12f) { _nextMoveOn = Time.time + 3f; if (TakeAnotherWay(c)) return; }
@@ -3160,6 +3249,38 @@ public class MapRouteRecycler : MonoBehaviour
         // map, is never driven)
         if (d < c.OpenLength - 15f || !Recycle) return;
         Restart(c, false);
+    }
+
+    /// <summary>Vehicles that fell under their lane and were put back, and vehicles lifted over a step in the road
+    /// (-debugTraffic's summary).</summary>
+    public static int Fallen, Lifted;
+    const float BelowLane = 6f;
+
+    /// <summary>Held at a step in the road's surface (where a map's surfaces do not meet): put on its lane at the first place
+    /// 3-12 m further on with no one within its length of it. False: none is free, it waits.</summary>
+    public bool OverStep(float length)
+    {
+        if (_tracker == null || _tracker.Circuit == null) return false;
+        var c = _tracker.Circuit;
+        for (float s = _tracker.ProgressDistance + 3f; s <= _tracker.ProgressDistance + 12f; s += 1.5f)
+        {
+            var rp = c.GetRoutePoint(s);
+            if (!SurfaceFree(rp.position, length / 2f + 2.5f)) continue;
+            MoveTo(rp, s);
+            _recent.Add((rp.position, Time.time));
+            Lifted++;
+            return true;
+        }
+        return false;
+    }
+
+    bool SurfaceFree(Vector3 at, float radius)
+    {
+        foreach (var other in Physics.OverlapSphere(at, radius, ~0, QueryTriggerInteraction.Ignore))
+            if (other.attachedRigidbody != null && other.attachedRigidbody != _rb) return false;
+        foreach (var a in AnimalAgent.All) if (a != null && (a.transform.position - at).sqrMagnitude < radius * radius) return false;
+        _recent.RemoveAll(r => Time.time - r.time > 3f);
+        return !_recent.Exists(r => (r.pos - at).sqrMagnitude < 4f * radius * radius);
     }
 
     /// <summary>Standoffs left out of sight so far (-debugTraffic's summary).</summary>
