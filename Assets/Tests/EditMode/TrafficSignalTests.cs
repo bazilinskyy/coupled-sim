@@ -242,5 +242,35 @@ namespace CoupledSim.Tests
                 if (s.name == section) return ((Array)s.GetType().GetField("pedestrianLights").GetValue(s)).Length;
             return 0;
         }
+
+        static Dictionary<long, long> Controllers(params (long id, float x, float y)[] nodes)
+        {
+            var pos = nodes.ToDictionary(n => n.id, n => new System.Numerics.Vector2(n.x, n.y));
+            var m = TypeNamed("OsmMapGenerator").GetMethod("SignalControllers", BindingFlags.NonPublic | BindingFlags.Static);
+            return (Dictionary<long, long>)m.Invoke(null, new object[] { nodes.Select(n => n.id).OrderBy(i => i).ToList(), pos });
+        }
+
+        [Test]
+        public void SignalsNearEachOtherShareAController()
+        {
+            // a crossroads: four heads 12-20 m apart, and a signalised crossing 60 m along one arm
+            var c = Controllers((1, 0, 0), (2, 12, 0), (3, 0, 12), (4, 12, 12), (5, 66, 6));
+            Assert.That(new long[] { 1, 2, 3, 4, 5 }.Select(i => c[i]).Distinct().Count(), Is.EqualTo(1));
+            // two crossroads 200 m apart work apart
+            c = Controllers((1, 0, 0), (2, 12, 0), (3, 200, 0), (4, 212, 0));
+            Assert.That(c[1], Is.EqualTo(c[2])); Assert.That(c[3], Is.EqualTo(c[4])); Assert.That(c[1], Is.Not.EqualTo(c[3]));
+        }
+
+        [Test]
+        public void AChainOfCrossingsIsNotOneController()
+        {
+            // signalised crossings every 30 m along a high street, 330 m: each joins its neighbours, but no controller is
+            // wider than 100 m (they were once all one, 224 m wide in Sydney, with long reds for lights far apart)
+            var nodes = Enumerable.Range(0, 12).Select(i => ((long)(i + 1), i * 30f, 0f)).ToArray();
+            var c = Controllers(nodes);
+            foreach (var g in nodes.GroupBy(n => c[n.Item1]))
+                Assert.That(g.Max(n => n.Item2) - g.Min(n => n.Item2), Is.LessThanOrEqualTo(100f), $"controller {g.Key}");
+            Assert.That(nodes.Select(n => c[n.Item1]).Distinct().Count(), Is.InRange(3, 6));
+        }
     }
 }

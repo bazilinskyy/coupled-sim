@@ -33,7 +33,7 @@ public partial class OsmMapGenerator
     public const float MainGreen = 24f, SideGreen = 16f, Amber = 3f, AllRed = 2f, PedestrianBlink = 5f, TurnGreen = 7f;
     // signals within 40 m of each other work together; up to 75 m apart, too, while the controller's signals stay within
     // 100 m of each other (the crossing of a dual carriageway, whose signals stand before each of its carriageways)
-    const float ClusterRadius = 40f, ClusterReach = 75f, ClusterSpan = 100f;
+    const float ClusterReach = 75f, ClusterSpan = 100f;
 
     sealed class Head
     {
@@ -207,40 +207,10 @@ public partial class OsmMapGenerator
                 peds.Add(new PedHead { Pos = _pos[c] + nrm * side * (width / 2f + 0.5f) + dir * 2.6f, Facing = -nrm * side, Road = dir, Node = c, Side = side });
         }
 
-        // ---- controllers: signals within 40 m of each other work together
+        // ---- controllers: signals near each other work together (SignalControllers)
         var all = signalNodes.Concat(crossingNodes).Distinct().OrderBy(id => id).ToList();
-        var parent = all.ToDictionary(id => id, id => id);
-        long Find(long x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
-        var members = all.ToDictionary(id => id, id => new List<long> { id });
-        void Join(long x, long y)
-        {
-            long ra = Find(x), rb = Find(y);
-            if (ra == rb) return;
-            long lo = Math.Min(ra, rb), hi = Math.Max(ra, rb);
-            parent[hi] = lo;
-            members[lo].AddRange(members[hi]);
-            members.Remove(hi);
-        }
-        bool Compact(long x, long y)
-        {
-            foreach (var m in members[Find(x)])
-                foreach (var n in members[Find(y)])
-                    if (V2.Distance(_pos[m], _pos[n]) > ClusterSpan) return false;
-            return true;
-        }
-        for (int a = 0; a < all.Count; a++)
-            for (int b = a + 1; b < all.Count; b++)
-                if (V2.Distance(_pos[all[a]], _pos[all[b]]) < ClusterRadius) Join(all[a], all[b]);
-        // (then by distance, nearest first)
-        var pairs = new List<(float d, long a, long b)>();
-        for (int a = 0; a < all.Count; a++)
-            for (int b = a + 1; b < all.Count; b++)
-            {
-                float d = V2.Distance(_pos[all[a]], _pos[all[b]]);
-                if (d >= ClusterRadius && d < ClusterReach) pairs.Add((d, all[a], all[b]));
-            }
-        foreach (var (_, a, b) in pairs.OrderBy(x => x.d))
-            if (Find(a) != Find(b) && Compact(a, b)) Join(a, b);
+        var controllerOf = SignalControllers(all, _pos);
+        long Find(long x) => controllerOf[x];
 
         var lightsRoot = new GameObject("Traffic signals").transform;
         lightsRoot.SetParent(root, false);
@@ -691,5 +661,42 @@ public partial class OsmMapGenerator
             r.sharedMaterial = _figureMat[f];
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+    }
+
+    /// <summary>The controller of each signal node (its lowest node id): signals under ClusterReach apart work together,
+    /// the nearest pairs first, as long as no controller becomes wider than ClusterSpan. (Pairs under 40 m once joined
+    /// whatever the width, so a chain of crossings along a high street became one controller 224 m wide in Sydney, its
+    /// lights 200 m apart switching together, with reds of over half a minute.)</summary>
+    static Dictionary<long, long> SignalControllers(IList<long> all, IReadOnlyDictionary<long, V2> pos)
+    {
+        var parent = all.ToDictionary(id => id, id => id);
+        long Find(long x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        var members = all.ToDictionary(id => id, id => new List<long> { id });
+        void Join(long x, long y)
+        {
+            long ra = Find(x), rb = Find(y);
+            if (ra == rb) return;
+            long lo = Math.Min(ra, rb), hi = Math.Max(ra, rb);
+            parent[hi] = lo;
+            members[lo].AddRange(members[hi]);
+            members.Remove(hi);
+        }
+        bool Compact(long x, long y)
+        {
+            foreach (var m in members[Find(x)])
+                foreach (var n in members[Find(y)])
+                    if (V2.Distance(pos[m], pos[n]) > ClusterSpan) return false;
+            return true;
+        }
+        var pairs = new List<(float d, long a, long b)>();
+        for (int a = 0; a < all.Count; a++)
+            for (int b = a + 1; b < all.Count; b++)
+            {
+                float d = V2.Distance(pos[all[a]], pos[all[b]]);
+                if (d < ClusterReach) pairs.Add((d, all[a], all[b]));
+            }
+        foreach (var (_, a, b) in pairs.OrderBy(x => x.d))
+            if (Find(a) != Find(b) && Compact(a, b)) Join(a, b);
+        return all.ToDictionary(id => id, Find);
     }
 }
