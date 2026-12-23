@@ -59,6 +59,9 @@ public partial class OsmMapGenerator
     }
     /// <summary>Cycle paths and pavements on such bridges.</summary>
     public readonly Dictionary<List<Vector3>, int> BridgeLines = new Dictionary<List<Vector3>, int>();
+    /// <summary>Objects that stand on an elevated bridge (its traffic lights, crossings and signs), with its deck's number:
+    /// lifted with that deck (the others stand on the ground, also those under a bridge).</summary>
+    public readonly Dictionary<Transform, int> OnDecks = new Dictionary<Transform, int>();
 
     public readonly List<Road> Roads = new List<Road>();
     /// <summary>The trees placed (they sway in the wind: TreeSway).</summary>
@@ -1026,7 +1029,7 @@ public partial class OsmMapGenerator
         r.sharedMaterial = mat;
         // (paint has no thickness: the markings lie a few cm over the surface they are painted on, and their shadow on it
         // drew a dark rim along each stripe, so a zebra in Eindhoven looked like slabs laid on the road)
-        if (name.StartsWith("Road markings") || name.StartsWith("Cycle lanes") || name == "Zebra crossings" || name == "Stop lines") r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        if (name.StartsWith("Road markings") || name.StartsWith("Cycle lanes") || name.StartsWith("Zebra crossings") || name.StartsWith("Stop lines")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         if (collider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
         go.isStatic = true;
         _emitted.Add(go);
@@ -2388,8 +2391,8 @@ public partial class OsmMapGenerator
                 }
             }
             // 0: on the ground; else the bridge's layer: each layer its own meshes, lifted only by its own bridges
-            int bi = elevated && Terrain != null ? DeckLevel(w) : 0;
-            MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
+            int bi = DeckUnder(w);
+            MeshBuilder Get(Dictionary<int, MeshBuilder> d) => OfDeck(d, bi);
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             // (a footbridge's or cycle bridge's slab stays concrete all over)
@@ -2575,7 +2578,7 @@ public partial class OsmMapGenerator
         JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
         foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).Union(decksAll.Keys).OrderBy(k => k).ToList())
         {
-            var sfx = bi > 0 ? " bridge L" + bi : "";
+            var sfx = DeckSuffix(bi);
             GameObject E(string n, Dictionary<int, MeshBuilder> d, Material m, bool c) => d.TryGetValue(bi, out var mb) ? Emit(world, n + sfx, mb, m, c) : null;
             // on the ground of a map with the national topography's surfaces (TopographyGround): the roads only as invisible
             // driving surfaces, no generated cycle paths, pavements and kerbs (bridges above other roads keep theirs: the
@@ -2612,12 +2615,14 @@ public partial class OsmMapGenerator
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
 
         // zebra crossings at OSM crossing nodes on car roads
-        var zebras = new MeshBuilder();
+        var zebrasAll = new Dictionary<int, MeshBuilder>();
         var drawnCrossings = new List<V2>();
         var crossingRoot = new GameObject("Pedestrian crossings").transform;
         crossingRoot.SetParent(root, false);
         foreach (var (w, line, width) in roadWays)
         {
+            int deck = DeckUnder(w); float mark = 0.04f + Math.Max(0, Layer(w)) * 0.02f;   // (as high as the road is built, and 2 cm)
+            var zebras = OfDeck(zebrasAll, deck);
             for (int i = 0; i < w.NodeIds.Count; i++)
             {
                 if (!_data.Nodes.TryGetValue(w.NodeIds[i], out var node) || node.Tag("highway") != "crossing" || !_pos.ContainsKey(node.Id)) continue;
@@ -2644,7 +2649,7 @@ public partial class OsmMapGenerator
                         {
                             var c0 = p + nrm * o + dir * (along - 0.15f); var c1 = p + nrm * o + dir * (along + 0.15f);
                             var c2 = p + nrm * (o + 0.5f) + dir * (along + 0.15f); var c3 = p + nrm * (o + 0.5f) + dir * (along - 0.15f);
-                            zebras.Quad(P(c0, 0.04f), P(c1, 0.04f), P(c2, 0.04f), P(c3, 0.04f), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                            zebras.Quad(P(c0, mark), P(c1, mark), P(c2, mark), P(c3, mark), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
                         }
                 }
                 else if (marked)
@@ -2653,7 +2658,7 @@ public partial class OsmMapGenerator
                     {
                         var c0 = p + nrm * o - dir * 2f; var c1 = p + nrm * o + dir * 2f;
                         var c2 = p + nrm * (o + 0.5f) + dir * 2f; var c3 = p + nrm * (o + 0.5f) - dir * 2f;
-                        zebras.Quad(P(c0, 0.04f), P(c1, 0.04f), P(c2, 0.04f), P(c3, 0.04f), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                        zebras.Quad(P(c0, mark), P(c1, mark), P(c2, mark), P(c3, mark), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
                     }
                 }
                 // a crossing in each direction, for AI pedestrians with behaviour models
@@ -2675,10 +2680,11 @@ public partial class OsmMapGenerator
                     pc.FarKerb = fk;
                     pc.Zebra = zebra;
                     Crossings.Add(pc);
+                    if (deck > 0) OnDecks[go.transform] = deck;
                 }
             }
         }
-        Emit(world, "Zebra crossings", zebras, marking, false);
+        foreach (var z in zebrasAll.OrderBy(z => z.Key)) Emit(world, "Zebra crossings" + DeckSuffix(z.Key), z.Value, marking, false);
 
         PlaceSigns(root, roadWays);
         PlaceTrafficSignals(root, roadWays, marking);
@@ -4488,6 +4494,7 @@ public partial class OsmMapGenerator
         if (PlaceRegisteredSigns(signs, roadWays)) return;
         float sideSign = _map.LeftHandTraffic ? -1f : 1f;
         var used = new HashSet<string>();
+        int deck = 0;
         void Sign(TrafficSignKind kind, V2 at, V2 travel, float width, int limit = 0)
         {
             if (SignCount >= MaxSigns || travel.LengthSquared() < 1e-6f) return;
@@ -4496,7 +4503,7 @@ public partial class OsmMapGenerator
             var p = at + right * (width / 2f + 0.7f);
             if (!Inside(p)) return;
             // one sign of a kind per 3 m cell
-            var key = $"{kind}{limit}:{Math.Round(p.X / 3f)}:{Math.Round(p.Y / 3f)}";
+            var key = $"{kind}{limit}:{Math.Round(p.X / 3f)}:{Math.Round(p.Y / 3f)}:{deck}";
             if (!used.Add(key)) return;
             var go = new GameObject($"Sign {kind}{(limit > 0 ? " " + limit : "")}");
             go.transform.SetParent(signs, false);
@@ -4507,6 +4514,7 @@ public partial class OsmMapGenerator
             s.Kind = kind; s.SpeedLimit = limit; s.Style = SignStyleFor(_map.Country);
             s.Size = width >= 7f ? 0.75f : 0.6f;
             go.SetActive(true);
+            if (deck > 0) OnDecks[go.transform] = deck;
             SignCount++;
         }
         foreach (var (w, line, width) in roadWays)
@@ -4514,6 +4522,7 @@ public partial class OsmMapGenerator
             var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
             if (ids.Count < 2) continue;
             int owDir = OneWayDir(w);
+            deck = DeckUnder(w);
             bool oneWay = owDir != 0;
             float total = Geometry2D.Length(line);
             for (int i = 0; i < ids.Count; i++)

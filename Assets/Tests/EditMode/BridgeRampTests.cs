@@ -283,6 +283,37 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TrafficLightsCrossingsAndSignsOfABridgeStandOnItsDeck()
+        {
+            // a street's bridge over a cutting, with traffic lights, a signalled crossing and a zebra on it, and traffic lights
+            // on the street in the cutting right under it
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 16f ? 0f : 8f;
+            string Tagged(int id, double x, double z, params string[] tags) => Node(id, x, z).Replace("/>", ">") +
+                string.Concat(tags.Select(t => t.Split('=')).Select(t => $"<tag k=\"{t[0]}\" v=\"{t[1]}\"/>")) + "</node>";
+            Build(Osm(
+                Node(1, 0, -120) + Tagged(21, 0, 0, "highway=traffic_signals") + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -20, 0) + Node(5, 20, 0) + Node(6, 120, 0) +
+                Tagged(22, -7, 0, "highway=traffic_signals") + Tagged(23, 3, 0, "highway=crossing", "crossing=traffic_signals") + Tagged(24, 11, 0, "highway=crossing", "crossing=zebra") +
+                Way(10, new[] { 1, 21, 2 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 22, 23, 24, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            var all = _root.GetComponentsInChildren<Transform>();
+            void Stand(string name, float height, int count)
+            {
+                var found = all.Where(t => t.name == name || t.name.StartsWith(name + " ")).ToList();
+                Assert.AreEqual(count, found.Count, name);
+                foreach (var t in found) Assert.AreEqual(height, t.position.y, 0.3f, $"{name} at {t.position}");
+            }
+            Stand("Signal 22", 8f + 5f, 2); Stand("Signal 21", 5f, 2);
+            Stand("Pedestrian signal 23", 8f + 2.7f, 2);
+            Stand("Crossing 23", 8.1f, 2); Stand("Crossing 24", 8.1f, 2);
+            Stand("Sign PedestrianCrossing", 8.1f, 2);
+            float[] Heights(string mesh) => all.Where(t => t.name == mesh).SelectMany(t => t.GetComponent<MeshFilter>().sharedMesh.vertices).Select(v => v.y).ToArray();
+            Assert.IsNotEmpty(Heights("Stop lines bridge L1")); Assert.IsNotEmpty(Heights("Stop lines")); Assert.IsNotEmpty(Heights("Zebra crossings bridge L1"));
+            foreach (float y in Heights("Stop lines bridge L1").Concat(Heights("Zebra crossings bridge L1"))) Assert.AreEqual(8.05f, y, 0.06f, "paint on the deck");
+            foreach (float y in Heights("Stop lines")) Assert.AreEqual(0.04f, y, 0.06f, "paint on the street under it");
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);

@@ -40,6 +40,9 @@ public partial class OsmMapGenerator
         public V2 Stop, Travel;
         public float Width;
         public bool OneWay;
+        /// <summary>The raised deck the approach is on (0: the ground), and how much higher its surface is built (m).</summary>
+        public int Deck;
+        public float Rise;
         public long Node;
         public int Phase;
         /// <summary>The approach has a lane only for turning across the oncoming traffic (left, or right in left-hand traffic): it gets a turn-arrow head and its own phase.</summary>
@@ -65,6 +68,7 @@ public partial class OsmMapGenerator
     sealed class PedHead
     {
         public V2 Pos, Facing, Road;
+        public int Deck;
         public long Node;
         public int Side;
         public int Phase;
@@ -183,7 +187,7 @@ public partial class OsmMapGenerator
                         float along = V2.Dot(cp - stop, t);
                         if (along > -2.5f && along < 25f && Math.Abs(Cross(t, cp - stop)) < width / 2f + 1f) stop += t * (along - 2.5f);   // (2.5 m before its node)
                     }
-                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0),
+                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, Deck = DeckUnder(w), Rise = Math.Max(0, Layer(w)) * 0.02f, TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0),
                         Rank = RoadRank(w), Upstream = Upstream(w, i, from, back + 80f) });
                 }
             }
@@ -204,7 +208,7 @@ public partial class OsmMapGenerator
             if (V2.DistanceSquared(a, b) < 1e-4f) continue;
             var dir = V2.Normalize(b - a); var nrm = new V2(dir.Y, -dir.X);
             foreach (var side in new[] { -1, 1 })
-                peds.Add(new PedHead { Pos = _pos[c] + nrm * side * (width / 2f + 0.5f) + dir * 2.6f, Facing = -nrm * side, Road = dir, Node = c, Side = side });
+                peds.Add(new PedHead { Pos = _pos[c] + nrm * side * (width / 2f + 0.5f) + dir * 2.6f, Facing = -nrm * side, Road = dir, Node = c, Side = side, Deck = DeckUnder(w) });
         }
 
         // ---- controllers: signals near each other work together (SignalControllers)
@@ -220,7 +224,7 @@ public partial class OsmMapGenerator
         var managers = new List<TrafficLightsManager>();
         var carLights = new List<CarTrafficLight>();
         var pedLights = new List<PedestrianTrafficLight>();
-        var stopLines = new MeshBuilder();
+        var stopLines = new Dictionary<int, MeshBuilder>();
         bool redAmber = _map.Country == "United Kingdom" || _map.Country == "Germany" || _map.Country == "Austria" || _map.Country == "Poland";
 
         foreach (var cluster in all.GroupBy(Find).OrderBy(g => g.Key))
@@ -271,11 +275,12 @@ public partial class OsmMapGenerator
             var turnByPhase = new[] { new List<CarTrafficLight>(), new List<CarTrafficLight>() };
             foreach (var h in ch)
             {
-                var light = PlaceCarSignal(lightsRoot, h, stopLines);
+                var light = PlaceCarSignal(lightsRoot, h, OfDeck(stopLines, h.Deck));
                 if (light == null) continue;
                 byPhase[h.Phase].Add(light);
                 carLights.Add(light);
-                if (h.TurnLane && PlaceArrowHead(lightsRoot, h, light) is CarTrafficLight arrowHead) { turnByPhase[h.Phase].Add(arrowHead); carLights.Add(arrowHead); }
+                if (h.TurnLane && PlaceArrowHead(lightsRoot, h, light) is CarTrafficLight arrowHead) { turnByPhase[h.Phase].Add(arrowHead); carLights.Add(arrowHead); if (h.Deck > 0) OnDecks[arrowHead.transform] = h.Deck; }
+                if (h.Deck > 0) OnDecks[light.transform] = h.Deck;
                 FlatLenses(light.Lenses, TrafficCar.LightFacing(light.transform));
             }
             var pedByPhase = new[] { new List<PedestrianTrafficLight>(), new List<PedestrianTrafficLight>() };
@@ -286,6 +291,7 @@ public partial class OsmMapGenerator
                 // the crossing trigger on the other kerb: its waiting pedestrians face this light
                 foreach (var pc in Crossings)
                     if (pc.name == $"Crossing {h.Node} {(h.Side > 0 ? "A" : "B")}") pc.Signal = light;
+                if (h.Deck > 0) OnDecks[light.transform] = h.Deck;
                 pedByPhase[h.Phase].Add(light);
                 pedLights.Add(light);
             }
@@ -402,7 +408,7 @@ public partial class OsmMapGenerator
             managers.Add(manager);
             SignalJunctions++;
         }
-        Emit(root.Find("World") ?? root, "Stop lines", stopLines, marking, false);
+        foreach (var l in stopLines.OrderBy(l => l.Key)) Emit(root.Find("World") ?? root, "Stop lines" + DeckSuffix(l.Key), l.Value, marking, false);
         Signals.LightManagers = managers.ToArray();
         Signals.CarLights = carLights.ToArray();
         Signals.PedestrianLights = pedLights.ToArray();
@@ -558,7 +564,8 @@ public partial class OsmMapGenerator
         float from = h.OneWay ? -h.Width / 2f + 0.25f : 0.1f, to = h.Width / 2f - 0.25f;
         if (_map.LeftHandTraffic) { var f = from; from = -to; to = -f; }
         var a = h.Stop + n * from; var b = h.Stop + n * to;
-        stopLines.Quad(P(a, 0.036f), P(a - t * 0.3f, 0.036f), P(b - t * 0.3f, 0.036f), P(b, 0.036f), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+        float y = 0.036f + h.Rise;
+        stopLines.Quad(P(a, y), P(a - t * 0.3f, y), P(b - t * 0.3f, y), P(b, y), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
         return go.GetComponent<CarTrafficLight>();
     }
 
