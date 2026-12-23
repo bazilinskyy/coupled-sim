@@ -259,6 +259,18 @@ public sealed class TerrainHeight
                 }
     }
 
+    // points of lowered roads' own surfaces (cm)
+    readonly HashSet<(int, int)> _level = new HashSet<(int, int)>();
+    static (int, int) Cm(float x, float z) => (Mathf.RoundToInt(x * 100f), Mathf.RoundToInt(z * 100f));
+
+    /// <summary>
+    /// Keeps a point of a lowered road's surface no higher than the road's middle there. Where a bridge ends right beside the
+    /// road under it, the road's edge lay on the slope up to the bridge, and its surface rose across the lane (2.4 m on
+    /// Wellington's motorway under Everton Terrace, where cars climbed up through the street above). By point, as the
+    /// street above may begin over the road's edge: that one stays up.
+    /// </summary>
+    public void KeepLevel(Vector3 p) => _level.Add(Cm(p.x, p.z));
+
     /// <summary>The height of the lowered road by a place, or infinity when none is.</summary>
     float LoweredRoadAt(float x, float z)
     {
@@ -489,6 +501,7 @@ public sealed class TerrainHeight
                     for (int i = 0; i < v.Length; i++)
                     {
                         var w = l2w.MultiplyPoint3x4(v[i]);
+                        float flatY = w.y;
                         float follow = farGround ? gen.FarGroundFollow(w.x, w.z) : 0f;
                         if ((farGround || beyondMap) && gen.HorizonSink(w.x, w.z) > 1f) sunk++;
                         if (farGround || beyondMap) flat++;
@@ -497,6 +510,7 @@ public sealed class TerrainHeight
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
                         if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
+                        if (layer == 0 && !ground && _level.Count > 0 && _level.Contains(Cm(w.x, w.z))) w.y = Mathf.Min(w.y, flatY + LoweredRoadAt(w.x, w.z));
                         if (ground && _lowered.Count > 0) w.y = Mathf.Min(w.y, LoweredRoadAt(w.x, w.z) - GroundDrop);
                         var lifted = w2l.MultiplyPoint3x4(w);
                         if (float.IsFinite(lifted.x) && float.IsFinite(lifted.y) && float.IsFinite(lifted.z)) v[i] = lifted;

@@ -271,6 +271,27 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ARoadUnderABridgeStaysLevelWhereTheBridgesEndStandsOverItsEdge()
+        {
+            // a motorway in a narrow cutting: the slope up to the street's bridge begins within its lane
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) >= 4f ? 8f : Mathf.Abs(z) < 7f ? 5f : 0f;
+            Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -4, 0) + Node(5, 4, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=motorway", "oneway=yes", "lanes=2") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            for (float z = -6f; z <= 6f; z += 0.5f)
+                foreach (float x in new[] { -3f, -2f, 0f, 2f, 3f })
+                {
+                    var road = Physics.RaycastAll(new Vector3(x, 6.5f, z), Vector3.down, 60f).Where(h => h.collider.name == "Roads").ToList();
+                    Assert.IsNotEmpty(road, $"the motorway at ({x},{z})");
+                    Assert.AreEqual(0.02f, road.Max(h => h.point.y), 0.1f, $"the motorway at ({x},{z})");
+                }
+            Assert.AreEqual(8f, Physics.RaycastAll(new Vector3(-5f, 40f, 0f), Vector3.down, 60f).Where(h => h.point.y < 8.6f).Max(h => h.point.y), 0.3f, "the street up to its bridge");
+        }
+
+        [Test]
         public void TheRoadBeyondABridgesEndDoesNotSagWhereItsEdgeHangsOverTheCutting()
         {
             // a street's bridge over a cutting that crosses it slantwise: at the bridge's ends one edge of the street is over it
