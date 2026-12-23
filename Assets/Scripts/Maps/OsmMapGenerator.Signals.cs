@@ -283,6 +283,7 @@ public partial class OsmMapGenerator
                 carLights.Add(light);
                 if (h.TurnLane && PlaceArrowHead(lightsRoot, h, light) is CarTrafficLight arrowHead) { turnByPhase[h.Phase].Add(arrowHead); carLights.Add(arrowHead); if (h.Deck > 0) OnDecks[arrowHead.transform] = h.Deck; }
                 if (h.Deck > 0) OnDecks[light.transform] = h.Deck;
+                foreach (var one in carLights.Skip(carLights.IndexOf(light))) Feet[one.transform] = PoleOf(h);
                 FlatLenses(light.Lenses, TrafficCar.LightFacing(light.transform));
             }
             var pedByPhase = new[] { new List<PedestrianTrafficLight>(), new List<PedestrianTrafficLight>() };
@@ -294,6 +295,7 @@ public partial class OsmMapGenerator
                 foreach (var pc in Crossings)
                     if (pc.name == $"Crossing {h.Node} {(h.Side > 0 ? "A" : "B")}") pc.Signal = light;
                 if (h.Deck > 0) OnDecks[light.transform] = h.Deck;
+                Feet[light.transform] = h.Pos;
                 pedByPhase[h.Phase].Add(light);
                 pedLights.Add(light);
             }
@@ -548,11 +550,14 @@ public partial class OsmMapGenerator
     }
 
     // the head hangs over the approach from a mast arm 4.25 m long, its pole beside the road (right, or left in left-hand traffic)
+    /// <summary>Where the pole of an approach's light stands: at the kerb its traffic keeps to.</summary>
+    V2 PoleOf(Head h) => h.Stop + new V2(h.Travel.Y, -h.Travel.X) * ((_map.LeftHandTraffic ? -1f : 1f) * (h.Width / 2f + h.Past));
+
     CarTrafficLight PlaceCarSignal(Transform parent, Head h, MeshBuilder stopLines)
     {
         var t = h.Travel;
         var right = new V2(t.Y, -t.X) * (_map.LeftHandTraffic ? -1f : 1f);
-        var pole = h.Stop + right * (h.Width / 2f + h.Past);
+        var pole = PoleOf(h);
         var head = pole - right * 4.25f;
         float ground = GroundAt(pole, 0.02f);
         var go = UnityEngine.Object.Instantiate(_assets.CarSignal, parent);

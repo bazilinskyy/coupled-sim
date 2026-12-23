@@ -430,8 +430,10 @@ public sealed class TerrainHeight
             {
                 // how high above the surface under it the flat map placed it (on the pavement, the road, the ground)
                 var p = t.position;
-                var s0 = SurfaceNear(p, p.y - 0.05f);
-                things.Add((t, s0.HasValue ? p.y - s0.Value : 0f, s0.HasValue && p.y - s0.Value < 1.5f));
+                // (a traffic light's head hangs metres up, and the head over the road some way from its pole: by the pole's foot)
+                bool post = gen.Feet.TryGetValue(t, out var foot);
+                var s0 = post ? SurfaceNear(new Vector3(foot.X, 0f, foot.Y), 0.05f) : SurfaceNear(p, p.y - 0.05f);
+                things.Add((t, s0.HasValue ? p.y - s0.Value : 0f, s0.HasValue && (post || p.y - s0.Value < 1.5f)));
                 return;
             }
             for (int i = 0; i < t.childCount; i++) Collect(t.GetChild(i));
@@ -540,8 +542,9 @@ public sealed class TerrainHeight
         {
             var p = t.position;
             int deck = gen.OnDecks.TryGetValue(t, out var on) ? on : 0;
-            float lifted = p.y + ((InBuildings(t) ? gen.BuildingLifts.At(p.x, p.z) : null) ?? Lift(p.x, p.z, deck));
-            var s1 = onSurface ? SurfaceNear(p, lifted - offset) : null;
+            var at = gen.Feet.TryGetValue(t, out var foot) ? new Vector3(foot.X, p.y, foot.Y) : p;
+            float lifted = p.y + ((InBuildings(t) ? gen.BuildingLifts.At(p.x, p.z) : null) ?? Lift(at.x, at.z, deck));
+            var s1 = onSurface ? SurfaceNear(at, lifted - offset) : null;
             if (deck > 0 && s1.HasValue && Mathf.Abs(s1.Value - (lifted - offset)) > 1f) s1 = null;   // (past the deck's edge: the ground far under it)
             t.position = new Vector3(p.x, s1.HasValue ? s1.Value + offset : lifted, p.z);
             objects++;
