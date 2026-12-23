@@ -189,6 +189,25 @@ public partial class OsmMapGenerator
     /// another of the same layer. Its surfaces and lines are lifted by the decks of that number.</summary>
     int DeckLevel(OsmWay w) => _deckLevels.TryGetValue(w, out int level) ? level : Math.Min(9, Math.Max(1, Layer(w)));
 
+    /// <summary>The number of the raised deck a road's way runs on; 0 on the ground (and on a bridge of layer 0).</summary>
+    int DeckUnder(OsmWay w) => Terrain != null && IsBridge(w) && Layer(w) >= 1 ? DeckLevel(w) : 0;
+
+    /// <summary>Whether a car road's bridge is built with pavements beside the carriageway (2.5 m each).</summary>
+    bool PavedDeck(OsmWay w)
+    {
+        var s = SidewalkOf(w, w.Tag("highway"));
+        return CarRoads.Contains(w.Tag("highway")) && s != "no" && s != "none" && s != "separate" && s != "verge";
+    }
+
+    /// <summary>How far past the carriageway's edge a post stands: as given, but on a raised bridge without pavements in the
+    /// parapet's middle, as the deck ends just past it (signs hung in the air beside such decks).</summary>
+    float PostFromEdge(OsmWay w, float usual) => DeckUnder(w) > 0 && !PavedDeck(w) ? 0.25f : usual;
+
+    /// <summary>The end of the name of a deck's meshes: TerrainHeight lifts them with that deck.</summary>
+    static string DeckSuffix(int deck) => deck > 0 ? " bridge L" + deck : "";
+
+    static MeshBuilder OfDeck(Dictionary<int, MeshBuilder> d, int deck) => d.TryGetValue(deck, out var m) ? m : d[deck] = new MeshBuilder();
+
     /// <summary>
     /// Bridges mapped on one layer though one passes over the other get numbers of their own: a point where both lie took the
     /// height of the nearer deck, so the road's surface on the one bent to the other (in Wellington the motorway's under

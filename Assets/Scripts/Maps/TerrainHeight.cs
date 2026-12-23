@@ -524,8 +524,10 @@ public sealed class TerrainHeight
         foreach (var (t, offset, onSurface) in things)
         {
             var p = t.position;
-            float lifted = p.y + ((InBuildings(t) ? gen.BuildingLifts.At(p.x, p.z) : null) ?? Lift(p.x, p.z, 0));
+            int deck = gen.OnDecks.TryGetValue(t, out var on) ? on : 0;
+            float lifted = p.y + ((InBuildings(t) ? gen.BuildingLifts.At(p.x, p.z) : null) ?? Lift(p.x, p.z, deck));
             var s1 = onSurface ? SurfaceNear(p, lifted - offset) : null;
+            if (deck > 0 && s1.HasValue && Mathf.Abs(s1.Value - (lifted - offset)) > 1f) s1 = null;   // (past the deck's edge: the ground far under it)
             t.position = new Vector3(p.x, s1.HasValue ? s1.Value + offset : lifted, p.z);
             objects++;
             if (s1.HasValue) placed++;
@@ -536,7 +538,7 @@ public sealed class TerrainHeight
         foreach (var l in gen.CyclePaths) LiftLine(l, gen.BridgeLines.TryGetValue(l, out var ly) ? ly : 0);
         foreach (var l in gen.Pavements) LiftLine(l, gen.BridgeLines.TryGetValue(l, out var ly) ? ly : 0);
         if (nonFinite > 0) Debug.LogWarning($"TerrainHeight: {nonFinite} vertices not lifted (the terrain gave no number there)");
-        Debug.Log($"TerrainHeight: map lifted onto the terrain ({Min:F1} .. {Max:F1} m around the centre; {meshes} surfaces, {objects} objects ({placed} set on the surface under them), {_bridges.Count} bridge segments) in {clock.Elapsed.TotalSeconds:F1} s: {Credit}");
+        Debug.Log($"TerrainHeight: map lifted onto the terrain ({Min:F1} .. {Max:F1} m around the centre; {meshes} surfaces, {objects} objects ({placed} set on the surface under them, {gen.OnDecks.Count} on raised bridges), {_bridges.Count} bridge segments) in {clock.Elapsed.TotalSeconds:F1} s: {Credit}");
         Debug.Log($"TerrainHeight: seconds for the objects' places {collectMs / 1000f:F1}, the surfaces' heights {liftMs / 1000f:F1}, their normals {normalsMs / 1000f:F1}, their colliders {colliderMs / 1000f:F1}, the objects set down {objectsMs / 1000f:F1}");
     }
 }
