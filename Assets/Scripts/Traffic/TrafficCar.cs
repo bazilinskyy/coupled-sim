@@ -265,6 +265,7 @@ public class TrafficCar : MonoBehaviour
     {
         public CarTrafficLight light;
         public Vector3 pos, facing;
+        public float height;   // (of its lenses)
         public LightState state;
         public CarTrafficLight.TurnArrow arrow;
         public bool hasLeftArrow, hasRightArrow;
@@ -427,7 +428,7 @@ public class TrafficCar : MonoBehaviour
             var st = light.State;
             if (DebugTraffic) NoteLight(light, st);
             if (st == LightState.GREEN && light.Arrow != CarTrafficLight.TurnArrow.None)
-                _greenArrows.Add(new CachedLight { light = light, pos = light.transform.position, facing = LightFacing(light.transform), state = st, arrow = light.Arrow });
+                _greenArrows.Add(new CachedLight { light = light, pos = light.transform.position, facing = LightFacing(light.transform), height = LensHeight(light), state = st, arrow = light.Arrow });
             if (st != LightState.RED && st != LightState.YELLOW && st != LightState.RED_AND_YELLOW) continue;
             var lt = light.transform;
             var lpos = lt.position;
@@ -451,6 +452,7 @@ public class TrafficCar : MonoBehaviour
                 light = light,
                 pos = lpos,
                 facing = lfacing,
+                height = LensHeight(light),
                 state = st,
                 arrow = light.Arrow,
                 hasLeftArrow = hasLeft,
@@ -1615,7 +1617,7 @@ public class TrafficCar : MonoBehaviour
                     // the head hangs over the approach at its stop line, facing the traffic: taken at the sample level with
                     // it (within a metre along the route), where its distance along the route is known (the first sample
                     // within reach of it would be some 5 m short of the line, and cars stopped 8-10 m before it)
-                    if (Flat2(l.pos - p) > 6f * 6f) continue;
+                    if (Flat2(l.pos - p) > 6f * 6f || !LightOverRoad(l.height, p.y)) continue;
                     float ahead = Vector3.Dot(Flat(l.pos - p), Flat(_circuit.GetRoutePoint(start + d).direction).normalized);
                     if (ahead > 1f || ahead <= -1f) continue;
                     // turn arrows: an arrow head is for the cars turning its way, the main head of that approach for the others
@@ -1721,7 +1723,7 @@ public class TrafficCar : MonoBehaviour
             for (float d = 0f; d <= reach; d += 2f)
             {
                 var rp = _circuit.GetRoutePoint(start + d);
-                if (Flat2(l.pos - rp.position) > 6f * 6f) continue;
+                if (Flat2(l.pos - rp.position) > 6f * 6f || !LightOverRoad(l.height, rp.position.y)) continue;
                 float ahead = Vector3.Dot(Flat(l.pos - rp.position), Flat(rp.direction).normalized);
                 if (ahead > 1f || ahead <= -1f) continue;
                 if (TurnAfter(start + d) == l.arrow) l.light.ComingAt = Time.time;
@@ -3426,6 +3428,17 @@ public class TrafficCar : MonoBehaviour
 
     /// <summary>Direction the lights of a signal head shine to (towards the traffic it controls).</summary>
     public static Vector3 LightFacing(Transform light) => light.right; // the signal heads in this project shine along their local x axis
+
+    /// <summary>How high a light's lenses hang (its middle one, else any; its own place without them).</summary>
+    public static float LensHeight(CarTrafficLight light)
+    {
+        var l = light.Lenses; var lens = l[1] != null ? l[1] : l[0] != null ? l[0] : l[2];
+        return lens != null ? lens.transform.position.y : light.transform.position.y + 3f;
+    }
+
+    /// <summary>Whether a light hangs over the road at this height, 1 to 8.5 m up: not on a bridge over it, nor on the road
+    /// under the bridge it is on (cars stopped for those too: they looked only from above).</summary>
+    public static bool LightOverRoad(float lens, float road) => lens - road > 1f && lens - road < 8.5f;
 
     static float Flat2(Vector3 v) => v.x * v.x + v.z * v.z;
 
