@@ -48,4 +48,16 @@ public class AerialPhotoTests
         Assert.AreEqual(250f / 255f, c.r, 1e-3f);
         Assert.AreEqual(40f / 255f, c.g, 1e-3f);
     }
+
+    [Test]
+    public void ThePhotosLawnsEndWithTheGround()
+    {
+        // a photo of 410 m each way, all lawn, over ground of 390 m: its outer 20 m hung in the air at the edge of Wellington's hill
+        const int n = 820; var classes = new byte[n * n]; for (int i = 0; i < classes.Length; i++) classes[i] = 1;
+        var make = System.Array.Find(System.Type.GetType("OsmMapGenerator, Assembly-CSharp", true).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic), m => m.Name == "ClassOverlay");
+        var mesh = make.Invoke(null, new object[] { classes, n, 410f, (byte)1, 0f, 4f, 8f, 390f });
+        var v = (System.Collections.Generic.List<Vector3>)mesh.GetType().GetField("V").GetValue(mesh);
+        float far = 0f; foreach (var p in v) far = Mathf.Max(far, Mathf.Abs(p.x), Mathf.Abs(p.z));
+        Assert.That(far, Is.InRange(388f, 391f));
+    }
 }

@@ -3865,18 +3865,21 @@ public partial class OsmMapGenerator
     /// the class merge along a row, up to 8 m (the terrain lifts the mesh by its vertices). UVs in metres /
     /// <paramref name="uvMetres"/>.
     /// </summary>
-    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres, Terrain != null ? 0f : 8f);
+    MeshBuilder ClassOverlay(byte cls, float y, float uvMetres) => ClassOverlay(Aerial.Classes, Aerial.ClassN, Aerial.HalfSize, cls, y, uvMetres, Terrain != null ? 0f : 8f, Area == null ? HalfSize + 40f : float.MaxValue);
 
     /// <summary>The cells of class <paramref name="cls"/> in a square grid of n x n cells centred on the map's origin
     /// (<paramref name="half"/> metres each way), as one surface with smooth edges along the class's borders.</summary>
     /// <param name="maxRunMetres">Squares merged along a row into quads of up to this length (0: none merged). On
     /// terrain none: a merged quad, draped at its ends alone, sank into a convex slope along its middle (grey streaks of
     /// the paving under it across Luang Prabang's Mount Phou Si).</param>
-    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres, float maxRunMetres = 8f)
+    /// <param name="within">No cells further out than this many metres each way: the ground's edge (the photo's lawns reached
+    /// 20 m past it, shreds of grass in the air at the edge of Wellington's hill).</param>
+    static MeshBuilder ClassOverlay(byte[] classes, int n, float half, byte cls, float y, float uvMetres, float maxRunMetres = 8f, float within = float.MaxValue)
     {
         var mb = new MeshBuilder();
         float cell = 2f * half / n;
-        bool In(int i, int j) => i >= 0 && j >= 0 && i < n && j < n && classes[j * n + i] == cls;
+        bool Out(int i) => Math.Abs(-half + (i + 0.5f) * cell) > within;
+        bool In(int i, int j) => i >= 0 && j >= 0 && i < n && j < n && classes[j * n + i] == cls && !Out(i) && !Out(j);
         Vector3 At(float i, float j) { float x = -half + (i + 0.5f) * cell, z = -half + (j + 0.5f) * cell; return new Vector3(x, y, z); }
         void Tri(Vector3 p0, Vector3 p1, Vector3 p2)
         {
