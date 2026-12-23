@@ -228,6 +228,42 @@ public partial class OsmMapGenerator
         }
     }
 
+    /// <summary>Ends of bridges whose slab goes on under the road.</summary>
+    public int SlabsOn;
+
+    /// <summary>
+    /// Where the ground falls away beside a bridge's end, the slab goes on under the road for up to 4 m. The corners of the
+    /// road's own surface, right at the bridge's end, lie on that lower ground, and the surface sagged from them (3.5 m in
+    /// Everton Terrace's lane in Wellington, over the motorway's cutting). It follows the road's middle, at most 15 % up or down.
+    /// </summary>
+    void SlabsBeyondEnds(MeshBuilder top, OsmWay w)
+    {
+        if (!_bridgeDecks.TryGetValue(w, out var deck)) return;
+        float length = 0f; for (int i = 1; i < w.NodeIds.Count; i++) length += V2.Distance(_pos[w.NodeIds[i - 1]], _pos[w.NodeIds[i]]);
+        GroundWays();
+        foreach (bool last in new[] { false, true })
+        {
+            long node = w.NodeIds[last ? w.NodeIds.Count - 1 : 0]; float h = deck(last ? length : 0f);
+            if (!_groundWaysAt.TryGetValue(node, out var here)) continue;
+            foreach (var road in here.Where(x => CarRoads.Contains(x.Tag("highway"))))
+            {
+                int k = road.NodeIds.IndexOf(node); if (k != 0 && k != road.NodeIds.Count - 1) continue;
+                var ids = k == 0 ? road.NodeIds.ToList() : Enumerable.Reverse(road.NodeIds).ToList();
+                var line = EveryMetre(ids.Where(_pos.ContainsKey).Select(id => _pos[id]).ToList(), out _);
+                int n = Math.Min(4, line.Count - 1);
+                if (n < 1) continue;
+                line = line.GetRange(0, n + 1);
+                // (over the deck's end, whose height this mesh is lifted by there)
+                var up = line.Select((q, j) => j == 0 ? 0f : Mathf.Clamp(Terrain.At(q.X, q.Y) - h, -0.15f * j, 0.15f * j)).ToList();
+                var l = new List<V2>(); var r = new List<V2>(); Geometry2D.Strip(line, RoadWidth(road), 0, l, r);
+                if (!l.Take(2).Concat(r.Take(2)).Any(q => Terrain.At(q.X, q.Y) < h - 0.4f)) continue;
+                for (int i = 0; i < n; i++)
+                    top.Quad(P(l[i], up[i]), P(l[i + 1], up[i + 1]), P(r[i + 1], up[i + 1]), P(r[i], up[i]), new Vector2(l[i].X, l[i].Y) / 4f, new Vector2(l[i + 1].X, l[i + 1].Y) / 4f, new Vector2(r[i + 1].X, r[i + 1].Y) / 4f, new Vector2(r[i].X, r[i].Y) / 4f);
+                SlabsOn++;
+            }
+        }
+    }
+
     /// <summary>The point so many metres along a way.</summary>
     V2 PointAlong(OsmWay w, float d)
     {

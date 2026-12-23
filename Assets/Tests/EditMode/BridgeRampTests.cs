@@ -267,6 +267,22 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TheRoadBeyondABridgesEndDoesNotSagWhereItsEdgeHangsOverTheCutting()
+        {
+            // a street's bridge over a cutting that crosses it slantwise: at the bridge's ends one edge of the street is over it
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x - 2f * z) < 7f ? 0f : 8f;
+            Build(Osm(
+                Node(1, -150, -75) + Node(2, 150, 75) + Node(3, -120, 0) + Node(4, -9, 0) + Node(5, 9, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            for (float x = -12f; x <= 12f; x += 0.5f)
+                foreach (float z in new[] { -1.5f, 0f, 1.5f })
+                    Assert.AreEqual(8f, Physics.RaycastAll(new Vector3(x, 40f, z), Vector3.down, 60f).Where(h => h.point.y < 8.5f).Select(h => h.point.y).DefaultIfEmpty(-99f).Max(), 0.3f, $"the street's surface at ({x},{z})");
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);

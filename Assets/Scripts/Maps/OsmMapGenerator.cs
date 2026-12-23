@@ -2394,6 +2394,7 @@ public partial class OsmMapGenerator
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             // (a footbridge's or cycle bridge's slab stays concrete all over)
             if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : Get(decksAll), w, line, deckWidth, bi);
+            if (bi > 0 && CarRoads.Contains(hw)) SlabsBeyondEnds(Get(deckTopsAll), w);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             if (CarRoads.Contains(hw))
             {
