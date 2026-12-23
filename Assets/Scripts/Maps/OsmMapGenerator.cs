@@ -1212,7 +1212,9 @@ public partial class OsmMapGenerator
             var along = new HashSet<(long, int)>(bridges.Where(b => Layer(b) >= 1).SelectMany(b => b.NodeIds.Skip(1).Take(b.NodeIds.Count - 2).Select(id => (id, Layer(b)))));
             bool EndsOnDeck(OsmWay b) => along.Contains((b.NodeIds[0], Layer(b))) || along.Contains((b.NodeIds[b.NodeIds.Count - 1], Layer(b)));
             var deckAt = new Dictionary<(long, int), float>();
-            foreach (var x in bridges.OrderBy(EndsOnDeck))
+            // (car bridges first: the pavements mapped beside them lie on their decks)
+            var carDecks = new List<(V2 a, V2 b, float half, int layer, float from, Func<float, float> deck)>();
+            foreach (var x in bridges.OrderBy(b => !CarRoads.Contains(b.Tag("highway"))).ThenBy(EndsOnDeck))
             {
                 if (done.Contains(x)) continue;
                 // back to the chain's start, then forwards: each way with the node it is entered at
@@ -1243,6 +1245,14 @@ public partial class OsmMapGenerator
                 long node0 = first.fwd ? first.w.NodeIds[0] : first.w.NodeIds[first.w.NodeIds.Count - 1];
                 long node1 = last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 1] : last.w.NodeIds[0];
                 var s0 = _pos[node0]; var s1 = _pos[node1];
+                if (Layer(first.w) >= 1 && !CarRoads.Contains(first.w.Tag("highway")) && DeckBeside(chain.Select(c => c.w).ToList(), carDecks) is Func<V2, float> beside)
+                {
+                    foreach (var (cw, _, _, _) in chain) _bridgeDecks[cw] = d => beside(PointAlong(cw, d));
+                    foreach (var (node, at, w0) in new[] { (node0, s0, first.w), (node1, s1, last.w) })
+                        if (beside(at) > Terrain.At(at.X, at.Y) + 0.1f) foreach (var (l, half) in RoadsOnto(node, w0)) Ramp(l, half, beside(at));
+                    FootwaysOnDecks++;
+                    continue;
+                }
                 bool on0Deck = deckAt.TryGetValue((node0, Layer(first.w)), out float deck0), on1Deck = deckAt.TryGetValue((node1, Layer(last.w)), out float deck1);
                 float h0 = on0Deck ? deck0 : Terrain.At(s0.X, s0.Y), h1 = on1Deck ? deck1 : Terrain.At(s1.X, s1.Y);
                 float bump = 0f;
@@ -1324,13 +1334,18 @@ public partial class OsmMapGenerator
                     float at = 0f;
                     for (int i = 0; i < cw.NodeIds.Count; i++)
                     {
-                        if (i > 0) at += V2.Distance(_pos[cw.NodeIds[i - 1]], _pos[cw.NodeIds[i]]);
+                        if (i > 0)
+                        {
+                            V2 pa = _pos[cw.NodeIds[i - 1]], pb = _pos[cw.NodeIds[i]];
+                            if (CarRoads.Contains(cw.Tag("highway"))) carDecks.Add((pa, pb, RoadWidth(cw) / 2f, Layer(cw), at, deck));
+                            at += V2.Distance(pa, pb);
+                        }
                         long id = cw.NodeIds[i];
                         if (id != node0 && id != node1 && !deckAt.ContainsKey((id, Layer(cw)))) deckAt[(id, Layer(cw))] = deck(at);
                     }
                 }
             }
-            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross, {BridgesTooHigh} of them higher than the roads onto them can climb)");
+            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross, {BridgesTooHigh} of them higher than the roads onto them can climb, {FootwaysOnDecks} footways and cycleways on the decks of the roads they run beside)");
         }
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
     }

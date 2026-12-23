@@ -128,6 +128,67 @@ public partial class OsmMapGenerator
             Debug.Log($"OsmMap: {UnderBridgesLowered} stretches of road under bridges taken off the elevation model's humps, {BridgeEndsLevelled} roads onto bridges kept from sagging beside them");
     }
 
+    /// <summary>Footways and cycleways mapped as bridges of their own beside a road's: on its deck.</summary>
+    public int FootwaysOnDecks;
+
+    /// <summary>
+    /// The height at a place on the deck that a footbridge or cycle bridge (its ways in order) shares with the road beside
+    /// it, or null when it stands on its own. OpenStreetMap maps a bridge's pavements as ways beside its road; with a height
+    /// of their own they lay up to 5 m above or below it (Everton Terrace's in Wellington 3.6 m above, and the road's edge
+    /// was drawn up to it). It shares the deck when at least 80 % of it runs along car bridges of its layer, less than 3 m
+    /// from their edges.
+    /// </summary>
+    Func<V2, float> DeckBeside(List<OsmWay> chain, List<(V2 a, V2 b, float half, int layer, float from, Func<float, float> deck)> carDecks)
+    {
+        var points = chain.SelectMany(w => w.NodeIds).Select(id => _pos[id]).ToList(); const float reach = 20f;
+        float x0 = points.Min(p => p.X) - reach, x1 = points.Max(p => p.X) + reach, z0 = points.Min(p => p.Y) - reach, z1 = points.Max(p => p.Y) + reach;
+        var near = carDecks.Where(c => c.layer == Layer(chain[0]) && Math.Max(c.a.X, c.b.X) > x0 && Math.Min(c.a.X, c.b.X) < x1 && Math.Max(c.a.Y, c.b.Y) > z0 && Math.Min(c.a.Y, c.b.Y) < z1 && V2.Distance(c.a, c.b) > 0.1f).ToList();
+        if (near.Count == 0) return null;
+        var shared = new HashSet<int>(); float length = 0f, along = 0f;
+        foreach (var w in chain)
+            for (int i = 1; i < w.NodeIds.Count; i++)
+            {
+                V2 a = _pos[w.NodeIds[i - 1]], e = _pos[w.NodeIds[i]] - a; float len = e.Length(); int n = Math.Max(1, (int)(len / 2f));
+                for (int k = 0; k < n && len > 0.01f; k++)
+                {
+                    var p = a + e * ((k + 0.5f) / n); int best = -1; float gap = 3f;
+                    for (int j = 0; j < near.Count; j++)
+                    {
+                        var c = near[j]; var r = c.b - c.a; float l = r.Length(), u = V2.Dot(p - c.a, r) / (l * l);
+                        if (u < -0.02f || u > 1.02f || Math.Abs(V2.Dot(r, e)) < 0.9f * l * len) continue;
+                        float d = V2.Distance(c.a + r * Mathf.Clamp01(u), p) - c.half - RoadWidth(w) / 2f;
+                        if (d < gap) { gap = d; best = j; }
+                    }
+                    length += len / n;
+                    if (best >= 0) { along += len / n; shared.Add(best); }
+                }
+            }
+        if (length < 0.01f || along < 0.8f * length) return null;
+        var decks = shared.Select(j => near[j]).ToList();
+        return p =>
+        {
+            float best = float.MaxValue, h = 0f;
+            foreach (var c in decks)
+            {
+                var r = c.b - c.a; float l = r.Length(), u = Mathf.Clamp01(V2.Dot(p - c.a, r) / (l * l)), d = V2.DistanceSquared(c.a + r * u, p);
+                if (d < best) { best = d; h = c.deck(c.from + u * l); }
+            }
+            return h;
+        };
+    }
+
+    /// <summary>The point so many metres along a way.</summary>
+    V2 PointAlong(OsmWay w, float d)
+    {
+        for (int i = 1; i < w.NodeIds.Count; i++)
+        {
+            V2 a = _pos[w.NodeIds[i - 1]], b = _pos[w.NodeIds[i]]; float len = V2.Distance(a, b);
+            if (d <= len || i + 1 == w.NodeIds.Count) return len < 0.01f ? b : V2.Lerp(a, b, Mathf.Clamp01(d / len));
+            d -= len;
+        }
+        return _pos[w.NodeIds[0]];
+    }
+
     /// <summary>The points of the roads for cars that go on from a way's end node (not itself), one from another as long as
     /// just one does, until <paramref name="metres"/> on; the ways are added to <paramref name="ways"/>.</summary>
     List<V2> GoesOn(long node, OsmWay from, HashSet<OsmWay> ways, float metres)

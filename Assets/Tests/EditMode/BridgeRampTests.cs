@@ -198,6 +198,24 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void APavementMappedBesideABridgeLiesOnItsDeck()
+        {
+            // a street's bridge over a cutting, its pavement a footbridge of its own 6 m beside it, past a mound that the
+            // footbridge alone would rise to (Everton Terrace in Wellington); another footbridge, on its own, keeps its height
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 12f ? 0f : z > 4f && z < 30f && x > 14f ? 9f : 6f;
+            var lift = Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -14, 0) + Node(5, 14, 0) + Node(6, 120, 0) +
+                Node(7, -60, 6) + Node(8, -14, 6) + Node(9, 14, 6) + Node(10, 60, 6) + Node(11, -14, 22) + Node(12, 14, 22) + Node(13, -60, 22) + Node(14, 60, 22) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=residential") +
+                Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential") +
+                Way(14, new[] { 7, 8 }, "highway=footway") + Way(15, new[] { 8, 9 }, "highway=footway", "bridge=yes", "layer=1") + Way(16, new[] { 9, 10 }, "highway=footway") +
+                Way(17, new[] { 13, 11 }, "highway=footway") + Way(18, new[] { 11, 12 }, "highway=footway", "bridge=yes", "layer=1") + Way(19, new[] { 12, 14 }, "highway=footway")), Ground);
+            for (float x = -12f; x <= 12f; x += 1f)
+                foreach (float z in new[] { 3f, 6f }) Assert.AreEqual(lift(x, 0f, 1), lift(x, z, 1), 0.1f, $"across the deck, at ({x},{z})");
+            Assert.Greater(lift(10f, 22f, 1), lift(10f, 0f, 1) + 1f, "the footbridge on its own");
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);
