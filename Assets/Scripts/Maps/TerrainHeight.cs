@@ -237,6 +237,37 @@ public sealed class TerrainHeight
             }
     }
 
+    // the middles of roads lowered under bridges, by 8 m cells, and how far from them the ground's surface stays under them
+    readonly Dictionary<long, List<(Vector2 p, float reach)>> _lowered = new Dictionary<long, List<(Vector2, float)>>();
+    const float LoweredCell = 8f;
+
+    /// <summary>
+    /// Keeps the ground's surface (not the terrain) under a road along these points, to one step of the terrain's grid beside
+    /// it. Where a bridge ends right beside the road under it, the slope between the two grid points there stood in the
+    /// road's lane, and vehicles caught on it (Boulcott Street under The Terrace in Wellington).
+    /// </summary>
+    public void KeepGroundUnder(IEnumerable<Vector2> middle, float half)
+    {
+        float reach = half + _step + 0.1f; int r = Mathf.CeilToInt(reach / LoweredCell);
+        foreach (var p in middle)
+            for (int x = -r; x <= r; x++)
+                for (int z = -r; z <= r; z++)
+                {
+                    long k = CellKey(Mathf.FloorToInt(p.x / LoweredCell) + x, Mathf.FloorToInt(p.y / LoweredCell) + z);
+                    if (!_lowered.TryGetValue(k, out var l)) _lowered[k] = l = new List<(Vector2, float)>();
+                    l.Add((p, reach));
+                }
+    }
+
+    /// <summary>The height of the lowered road by a place, or infinity when none is.</summary>
+    float LoweredRoadAt(float x, float z)
+    {
+        if (!_lowered.TryGetValue(CellKey(Mathf.FloorToInt(x / LoweredCell), Mathf.FloorToInt(z / LoweredCell)), out var l)) return float.PositiveInfinity;
+        float best = float.MaxValue; var near = Vector2.zero; var q = new Vector2(x, z);
+        foreach (var (p, reach) in l) { float d2 = (p - q).sqrMagnitude; if (d2 < reach * reach && d2 < best) { best = d2; near = p; } }
+        return best < float.MaxValue ? At(near.x, near.y) : float.PositiveInfinity;
+    }
+
     // ---- bridges: their decks run straight from one end's ground to the other's
 
     struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; public bool OpenEnd, Ramp; }
@@ -248,7 +279,7 @@ public sealed class TerrainHeight
     /// <summary>How far past its deck's edge a bridge's own surface stays at the deck's height (m): the ends of its road's
     /// surface, cut square or slanting, reach past the deck there. (Such a corner went down to the ground under the bridge
     /// and the surface tilted across the deck, 6 m on The Terrace in Wellington.)</summary>
-    const float DeckCorner = 4f;
+    public const float DeckCorner = 4f;
     // (not x << 32 ^ z: a long's hash is its halves xor-ed, so x ^ z, the same for a whole diagonal of cells)
     static long CellKey(int x, int z) => x * 4000037L + z;
 
@@ -464,6 +495,7 @@ public sealed class TerrainHeight
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
                         if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
+                        if (ground && _lowered.Count > 0) w.y = Mathf.Min(w.y, LoweredRoadAt(w.x, w.z) - GroundDrop);
                         var lifted = w2l.MultiplyPoint3x4(w);
                         if (float.IsFinite(lifted.x) && float.IsFinite(lifted.y) && float.IsFinite(lifted.z)) v[i] = lifted;
                         else nonFinite++;

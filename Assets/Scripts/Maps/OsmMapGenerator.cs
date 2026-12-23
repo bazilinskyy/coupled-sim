@@ -1557,7 +1557,8 @@ public partial class OsmMapGenerator
     public int ParapetsLeftOut;
 
     /// <summary>Whether another bridge way on the same layer, not joined to <paramref name="w"/>, runs within 1.5 m of
-    /// its deck's edge beside point <paramref name="q"/> (a carriageway beside it on the same bridge: no parapet between them).</summary>
+    /// its deck's edge beside point <paramref name="q"/> (a carriageway beside it on the same bridge: no parapet between them),
+    /// or one joined to it runs under the point (at a fork each branch's parapet stood across the other's lane).</summary>
     bool DeckBeside(OsmWay w, int layer, V2 q)
     {
         if (_bridgeWays == null)
@@ -1572,12 +1573,13 @@ public partial class OsmMapGenerator
         }
         foreach (var (x, xl, line, nodes, half) in _bridgeWays)
         {
-            if (x == w || xl != layer || w.NodeIds.Any(nodes.Contains)) continue;
+            if (x == w || xl != layer) continue;
+            bool joined = w.NodeIds.Any(nodes.Contains);
             for (int i = 0; i + 1 < line.Count; i++)
             {
                 var a = line[i]; var ab = line[i + 1] - a; float len2 = ab.LengthSquared();
                 float t = len2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / len2) : 0f;
-                if (V2.Distance(q, a + ab * t) < half + 1.5f) return true;
+                if (joined ? t > 0f && t < 1f && V2.Distance(q, a + ab * t) < half - 0.6f : V2.Distance(q, a + ab * t) < half + 1.5f) return true;
             }
         }
         return false;

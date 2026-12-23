@@ -33,7 +33,7 @@ namespace CoupledSim.Tests
             $"<osm><bounds minlat=\"{Lat - 0.0015}\" minlon=\"{Lon - 0.0025}\" maxlat=\"{Lat + 0.0015}\" maxlon=\"{Lon + 0.0025}\"/>") + inner + "</osm>";
 
         /// <summary>The map on flat ground (or the given one: the height at x, z); returns the height a point of a layer is lifted by.</summary>
-        object _built;
+        object _built, _gen;
         Func<float, float, int, float> Build(string xml, Func<float, float, float> ground = null)
         {
             _terrain = Path.Combine(Path.GetTempPath(), $"ramp-test-{Guid.NewGuid():N}.height.bin.gz");
@@ -54,7 +54,7 @@ namespace CoupledSim.Tests
             gen.GetType().GetMethod("Build").Invoke(gen, new object[] { _root.transform });
             var terrain = gen.GetType().GetProperty("Terrain").GetValue(gen);
             Assert.IsNotNull(terrain, "the test's terrain");
-            _built = terrain;
+            _built = terrain; _gen = gen;
             var lift = terrain.GetType().GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
             return (x, z, layer) => (float)lift.Invoke(terrain, new object[] { x, z, layer });
         }
@@ -233,6 +233,37 @@ namespace CoupledSim.Tests
                 Assert.AreEqual(0f, lift(d, 2f, 1), 0.1f, $"the lower deck, {d} m from its middle");
                 Assert.AreEqual(6f, lift(1f, d, 11), 0.1f, $"the upper deck, {d} m from its middle");
             }
+        }
+
+        [Test]
+        public void ADeckBesideTheEndOfALowerBridgeOfItsLayerKeepsItsHeight()
+        {
+            // a road along a cutting, on a bridge that ends 7 m before the middle of the street's bridge over the cutting
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(z) < 14f ? 0f : 8f;
+            var lift = Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, -18) + Node(3, 0, 18) + Node(4, 0, 120) + Node(5, -120, 0) + Node(6, -40, 0) + Node(7, -7, 0) + Node(8, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "bridge=yes", "layer=1") + Way(12, new[] { 3, 4 }, "highway=residential") +
+                Way(13, new[] { 5, 6 }, "highway=residential") + Way(14, new[] { 6, 7 }, "highway=residential", "bridge=yes", "layer=1") + Way(15, new[] { 7, 8 }, "highway=residential")), Ground);
+            for (float z = -3f; z <= 3f; z += 1f) Assert.AreEqual(8f, lift(-4f, z, 1), 0.2f, $"the street's bridge at its edge, {z} m along it");
+        }
+
+        [Test]
+        public void TheGroundStaysUnderARoadLoweredBesideABridgesEnd()
+        {
+            // a street in a narrow cutting that the model fills in under a bridge, whose ends are 5 m from the street's middle
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) >= 5f ? 8f : Mathf.Abs(z) < 7f ? 5f : 0f;
+            Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -5, 0) + Node(5, 5, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            int seen = 0;
+            for (float z = -4f; z <= 4f; z += 0.5f)
+                foreach (float x in new[] { -2.4f, -1.5f, 0f, 1.5f, 2.4f })
+                    foreach (var hit in Physics.RaycastAll(new Vector3(x, 40f, z), Vector3.down, 60f))
+                        if (hit.collider.name == "Ground" || hit.collider.name.StartsWith("Ground ")) { seen++; Assert.Less(hit.point.y, 0.05f, $"{hit.collider.name} in the street's lane at ({x},{z})"); }
+            Assert.Greater(seen, 0, "ground under the street");
         }
 
         [Test]
