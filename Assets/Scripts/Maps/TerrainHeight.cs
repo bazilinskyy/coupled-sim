@@ -473,6 +473,25 @@ public sealed class TerrainHeight
         return false;
     }
 
+    /// <summary>
+    /// Cuts the poles of an object on a bridge off at a height, in its deck: the traffic lights' poles reach 3 m into the
+    /// ground (for slopes), and hung out of the bridge over the road below. Upright parts of their own only, from the top.
+    /// </summary>
+    static void CutPoles(Transform thing, float y)
+    {
+        foreach (var r in thing.GetComponentsInChildren<MeshRenderer>())
+        {
+            var b = r.bounds; var t = r.transform;
+            if (b.min.y >= y - 0.05f || b.max.y <= y + 0.5f || t.childCount > 0 || t == thing) continue;
+            var up = t.InverseTransformDirection(Vector3.up);
+            int k = Mathf.Abs(up.x) > 0.99f ? 0 : Mathf.Abs(up.y) > 0.99f ? 1 : Mathf.Abs(up.z) > 0.99f ? 2 : -1;
+            if (k < 0) continue;
+            float top = b.max.y; var s = t.localScale;
+            s[k] *= (top - y) / b.size.y; t.localScale = s;
+            t.position += Vector3.up * (top - r.bounds.max.y);
+        }
+    }
+
     /// <summary>Lifts a map built flat onto the terrain.</summary>
     public void Apply(Transform root, OsmMapGenerator gen)
     {
@@ -619,6 +638,7 @@ public sealed class TerrainHeight
             var s1 = onSurface ? SurfaceNear(at, lifted - offset) : null;
             if (deck > 0 && s1.HasValue && Mathf.Abs(s1.Value - (lifted - offset)) > 1f) s1 = null;   // (past the deck's edge: the ground far under it)
             t.position = new Vector3(p.x, s1.HasValue ? s1.Value + offset : lifted, p.z);
+            if (deck > 0) CutPoles(t, t.position.y - p.y - 0.2f);
             objects++;
             if (s1.HasValue) placed++;
         }
