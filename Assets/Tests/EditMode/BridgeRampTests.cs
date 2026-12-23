@@ -20,7 +20,7 @@ namespace CoupledSim.Tests
         public void TearDown()
         {
             BuiltMap.Free(ref _root);
-            if (_terrain != null && File.Exists(_terrain)) File.Delete(_terrain);
+            if (_terrain != null) foreach (var f in new[] { _terrain, _terrain + ".signs.csv", _terrain + ".lamps.csv" }) if (File.Exists(f)) File.Delete(f);
         }
 
         const double Lat = 51.44, Lon = 5.47;
@@ -34,7 +34,7 @@ namespace CoupledSim.Tests
 
         /// <summary>The map on flat ground (or the given one: the height at x, z); returns the height a point of a layer is lifted by.</summary>
         object _built, _gen;
-        Func<float, float, int, float> Build(string xml, Func<float, float, float> ground = null)
+        Func<float, float, int, float> Build(string xml, Func<float, float, float> ground = null, string signs = null, string lamps = null)
         {
             _terrain = Path.Combine(Path.GetTempPath(), $"ramp-test-{Guid.NewGuid():N}.height.bin.gz");
             int n = ground == null ? 41 : 201; float step = 400f / (n - 1);
@@ -48,6 +48,10 @@ namespace CoupledSim.Tests
             object info = Activator.CreateInstance(infoType);
             void Set(string f, object v) => infoType.GetField(f).SetValue(info, v);
             Set("Name", "RampTest"); Set("City", "RampTest"); Set("Country", "Netherlands"); Set("Latitude", Lat); Set("Longitude", Lon); Set("TerrainFile", _terrain);
+            // (registers of signs and lamps, as a city's: beside the terrain's file, deleted with it)
+            if (signs != null || lamps != null) Set("DataPrefix", _terrain);
+            if (signs != null) File.WriteAllText(_terrain + ".signs.csv", "# test\nlat,lon,bearing,code,text\n" + signs);
+            if (lamps != null) File.WriteAllText(_terrain + ".lamps.csv", "# test\nlat,lon,height\n" + lamps);
             var data = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => a.GetTypes()).First(t => t.Name == "OsmData").GetMethod("Parse").Invoke(null, new object[] { xml });
             var gen = Activator.CreateInstance(TypeNamed("OsmMapGenerator"), info, data, TypeNamed("MapAssets").GetProperty("Instance").GetValue(null));
             _root = new GameObject("RampTest");
@@ -311,6 +315,27 @@ namespace CoupledSim.Tests
             Assert.IsNotEmpty(Heights("Stop lines bridge L1")); Assert.IsNotEmpty(Heights("Stop lines")); Assert.IsNotEmpty(Heights("Zebra crossings bridge L1"));
             foreach (float y in Heights("Stop lines bridge L1").Concat(Heights("Zebra crossings bridge L1"))) Assert.AreEqual(8.05f, y, 0.06f, "paint on the deck");
             foreach (float y in Heights("Stop lines")) Assert.AreEqual(0.04f, y, 0.06f, "paint on the street under it");
+        }
+
+        [TestCase(false), TestCase(true)]
+        public void LampsAndRegisterSignsOfABridgeStandOnItsDeck(bool registers)
+        {
+            // a street's bridge over a cutting with a street in it; with registers: a lamp and a sign on the bridge, and a sign
+            // for the street under it, right under the bridge's edge
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 30f ? 0f : 8f;
+            string At(float x, float z) => FormattableString.Invariant($"{Lat + z / 111320.0:F8},{Lon + x / (111320.0 * Math.Cos(Lat * Math.PI / 180)):F8}");
+            Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -34, 0) + Node(5, 34, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1", "sidewalk=both") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground,
+                registers ? At(15f, -5f) + ",90,A1,30\n" + At(4f, -4.5f) + ",0,A1,50\n" : null, registers ? At(-15f, 5f) + ",6\n" : null);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            var all = _root.GetComponentsInChildren<Transform>();
+            var lamps = all.Where(t => t.name.StartsWith("StreetLamp") && Mathf.Abs(t.position.x) < 28f && Mathf.Abs(t.position.z) < 7f).ToList();
+            Assert.GreaterOrEqual(lamps.Count(t => Mathf.Abs(t.position.y - 8.1f) < 0.3f), registers ? 1 : 2, "lamps on the deck: " + string.Join(" ", lamps.Select(t => t.position)));
+            if (!registers) return;
+            Assert.AreEqual(8.1f, all.Single(t => t.name.StartsWith("Sign SpeedLimit 30")).position.y, 0.3f, "the bridge's sign");
+            Assert.AreEqual(0.1f, all.Single(t => t.name.StartsWith("Sign SpeedLimit 50")).position.y, 0.3f, "the sign of the street under it");
         }
 
         [Test]

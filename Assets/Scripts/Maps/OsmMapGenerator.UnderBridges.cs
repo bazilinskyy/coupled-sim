@@ -203,6 +203,42 @@ public partial class OsmMapGenerator
     /// parapet's middle, as the deck ends just past it (signs hung in the air beside such decks).</summary>
     float PostFromEdge(OsmWay w, float usual) => DeckUnder(w) > 0 && !PavedDeck(w) ? 0.25f : usual;
 
+    /// <summary>Whether a place from a register (a lamp, a sign) lies on a raised bridge: over its carriageway, its pavements or
+    /// its parapet, and for a sign, by the way its traffic goes, along it (one for the road under the bridge stays down there).
+    /// Gives the bridge's deck, the point of its middle beside the place, its direction there, its width, and how far past the
+    /// carriageway's edge a post can stand (<paramref name="past"/>).</summary>
+    bool OnRaisedBridge(V2 p, V2? travel, List<(OsmWay way, List<V2> line, float width)> roadWays, out int deck, out V2 near, out V2 along, out float width, out float past)
+    {
+        deck = 0; near = p; along = default; width = 0f; past = 0f; float best = float.MaxValue;
+        if (Terrain == null) return false;
+        foreach (var (w, line, wd) in roadWays)
+        {
+            int d = DeckUnder(w); if (d == 0) continue;
+            float room = PavedDeck(w) ? 2.5f : 0.25f;
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                var a = line[i]; var ab = line[i + 1] - a; float len2 = ab.LengthSquared(); if (len2 < 1e-4f) continue;
+                float u = V2.Dot(p - a, ab) / len2;
+                if ((i == 0 && u < 0f) || (i + 2 == line.Count && u > 1f)) continue;   // (past the bridge's end)
+                var q = a + ab * Mathf.Clamp01(u); float from = V2.Distance(p, q) - wd / 2f;
+                if (from > room + 0.6f || from >= best) continue;
+                var dir = ab / Mathf.Sqrt(len2);
+                if (travel is V2 t && Math.Abs(V2.Dot(dir, V2.Normalize(t))) < 0.7f) continue;
+                best = from; deck = d; near = q; along = dir; width = wd; past = room;
+            }
+        }
+        return deck > 0;
+    }
+
+    /// <summary>A post's place beside a bridge's carriageway: as far from the edge as it is, but not nearer than <paramref
+    /// name="margin"/> (then <paramref name="usual"/>, as beside other roads) nor past the deck (<paramref name="past"/>).</summary>
+    static V2 BesideRoad(V2 p, V2 near, float width, float past, float margin, float usual)
+    {
+        var off = p - near; float d = off.Length(); if (d < 0.05f) return p;
+        float from = d - width / 2f;
+        return near + off / d * (width / 2f + Math.Min(past, from < margin ? usual : from));
+    }
+
     /// <summary>The end of the name of a deck's meshes: TerrainHeight lifts them with that deck.</summary>
     static string DeckSuffix(int deck) => deck > 0 ? " bridge L" + deck : "";
 
