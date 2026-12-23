@@ -43,6 +43,8 @@ public partial class OsmMapGenerator
         /// <summary>The raised deck the approach is on (0: the ground), and how much higher its surface is built (m).</summary>
         public int Deck;
         public float Rise;
+        /// <summary>How far past the carriageway's edge its pole stands (m).</summary>
+        public float Past;
         public long Node;
         public int Phase;
         /// <summary>The approach has a lane only for turning across the oncoming traffic (left, or right in left-hand traffic): it gets a turn-arrow head and its own phase.</summary>
@@ -187,7 +189,7 @@ public partial class OsmMapGenerator
                         float along = V2.Dot(cp - stop, t);
                         if (along > -2.5f && along < 25f && Math.Abs(Cross(t, cp - stop)) < width / 2f + 1f) stop += t * (along - 2.5f);   // (2.5 m before its node)
                     }
-                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, Deck = DeckUnder(w), Rise = Math.Max(0, Layer(w)) * 0.02f, TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0),
+                    heads.Add(new Head { Stop = stop, Travel = t, Width = width, OneWay = ow != 0, Node = s, Deck = DeckUnder(w), Rise = Math.Max(0, Layer(w)) * 0.02f, Past = PostFromEdge(w, 0.6f), TurnLane = HasTurnLane(w, from < 0 ? ":forward" : ":backward", ow != 0),
                         Rank = RoadRank(w), Upstream = Upstream(w, i, from, back + 80f) });
                 }
             }
@@ -208,7 +210,7 @@ public partial class OsmMapGenerator
             if (V2.DistanceSquared(a, b) < 1e-4f) continue;
             var dir = V2.Normalize(b - a); var nrm = new V2(dir.Y, -dir.X);
             foreach (var side in new[] { -1, 1 })
-                peds.Add(new PedHead { Pos = _pos[c] + nrm * side * (width / 2f + 0.5f) + dir * 2.6f, Facing = -nrm * side, Road = dir, Node = c, Side = side, Deck = DeckUnder(w) });
+                peds.Add(new PedHead { Pos = _pos[c] + nrm * side * (width / 2f + PostFromEdge(w, 0.5f)) + dir * 2.6f, Facing = -nrm * side, Road = dir, Node = c, Side = side, Deck = DeckUnder(w) });
         }
 
         // ---- controllers: signals near each other work together (SignalControllers)
@@ -550,7 +552,7 @@ public partial class OsmMapGenerator
     {
         var t = h.Travel;
         var right = new V2(t.Y, -t.X) * (_map.LeftHandTraffic ? -1f : 1f);
-        var pole = h.Stop + right * (h.Width / 2f + 0.6f);
+        var pole = h.Stop + right * (h.Width / 2f + h.Past);
         var head = pole - right * 4.25f;
         float ground = GroundAt(pole, 0.02f);
         var go = UnityEngine.Object.Instantiate(_assets.CarSignal, parent);

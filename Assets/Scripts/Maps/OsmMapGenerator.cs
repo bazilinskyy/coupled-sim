@@ -2367,9 +2367,7 @@ public partial class OsmMapGenerator
                 // the deck as wide as what is built on it: a car road's pavements reach 2 m beyond its carriageway (below),
                 // past the deck's own 1.5 m margin; their outer edges and kerbs, off the deck, went down to the ground
                 // under the bridge, a wall of paving across the motorway below each overpass of the A270
-                var swTag = SidewalkOf(w, hw);
-                bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate" && swTag != "verge";
-                deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
+                deckWidth = RoadWidth(w) + (PavedDeck(w) ? 2f * 2.5f : 0f);
                 var deck = BridgeDeck(w);
                 int deckLayer = elevated ? DeckLevel(w) : 0;
                 if (deck == null) Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), deckWidth, deckLayer);
@@ -3071,7 +3069,7 @@ public partial class OsmMapGenerator
             for (int i = 0; i < c.childCount; i++)
             {
                 var o = c.GetChild(i);
-                if (_emitted.Contains(o.gameObject) || Container(o)) continue;
+                if (_emitted.Contains(o.gameObject) || Container(o) || OnDecks.ContainsKey(o)) continue;   // (not from a bridge over the water)
                 var q = new V2(o.position.x, o.position.z);
                 if (!water.Inside(q) || !water.NearestShore(q, 30f, out var shore)) continue;
                 var away = shore - q; float len = away.Length();
@@ -3302,6 +3300,7 @@ public partial class OsmMapGenerator
             for (int i = 0; i < c.childCount; i++)
             {
                 var o = c.GetChild(i);
+                if (OnDecks.ContainsKey(o)) continue;   // (beside its own road, on the bridge: the roads near it may be those under it)
                 var rs = o.GetComponentsInChildren<Renderer>();
                 if (rs.Length == 0) continue;
                 var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
@@ -4494,13 +4493,13 @@ public partial class OsmMapGenerator
         if (PlaceRegisteredSigns(signs, roadWays)) return;
         float sideSign = _map.LeftHandTraffic ? -1f : 1f;
         var used = new HashSet<string>();
-        int deck = 0;
+        int deck = 0; float past = 0.7f;
         void Sign(TrafficSignKind kind, V2 at, V2 travel, float width, int limit = 0)
         {
             if (SignCount >= MaxSigns || travel.LengthSquared() < 1e-6f) return;
             travel = V2.Normalize(travel);
             var right = new V2(travel.Y, -travel.X) * sideSign;
-            var p = at + right * (width / 2f + 0.7f);
+            var p = at + right * (width / 2f + past);
             if (!Inside(p)) return;
             // one sign of a kind per 3 m cell
             var key = $"{kind}{limit}:{Math.Round(p.X / 3f)}:{Math.Round(p.Y / 3f)}:{deck}";
@@ -4522,7 +4521,7 @@ public partial class OsmMapGenerator
             var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
             if (ids.Count < 2) continue;
             int owDir = OneWayDir(w);
-            deck = DeckUnder(w);
+            deck = DeckUnder(w); past = PostFromEdge(w, 0.7f);
             bool oneWay = owDir != 0;
             float total = Geometry2D.Length(line);
             for (int i = 0; i < ids.Count; i++)

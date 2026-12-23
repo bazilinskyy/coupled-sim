@@ -314,6 +314,24 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ASignOnABridgeWithoutPavementsStandsOnItsDeck()
+        {
+            // (it hung in the air 0.3 m past the deck's edge)
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 30f ? 0f : 8f;
+            string Zebra(int id, double x) => Node(id, x, 0).Replace("/>", "><tag k=\"highway\" v=\"crossing\"/><tag k=\"crossing\" v=\"zebra\"/></node>");
+            Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -34, 0) + Zebra(9, 10) + Node(5, 34, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 9, 5 }, "highway=residential", "bridge=yes", "layer=1", "sidewalk=no") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            var signs = _root.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith("Sign PedestrianCrossing")).ToList();
+            Assert.AreEqual(2, signs.Count);
+            foreach (var t in signs)
+                Assert.IsTrue(Physics.RaycastAll(t.position + Vector3.up * 3f, Vector3.down, 4f).Any(h => h.collider.name.StartsWith("Bridge decks") && Mathf.Abs(h.point.y - t.position.y) < 1.1f), $"deck under the sign at {t.position}");
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);
