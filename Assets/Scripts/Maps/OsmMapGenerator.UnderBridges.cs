@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CoupledSim.Maps;
+using UnityEngine;
+using V2 = System.Numerics.Vector2;
+
+/// <summary>The ground under raised bridges and beside their ends, where elevation models are least like it.</summary>
+public partial class OsmMapGenerator
+{
+    /// <summary>Stretches of road under bridges taken off the hump the elevation model has there, and roads onto bridges
+    /// kept from sagging into the cutting beside the bridge's end.</summary>
+    public int UnderBridgesLowered, BridgeEndsLevelled;
+
+    /// <summary>
+    /// A bare-earth model has the bridges taken out and the gaps filled from around, from the ground beside the bridge as
+    /// much as from the road below it. So the road below had a hump under the bridge (Boulcott Street in Wellington 5 m,
+    /// under The Terrace: the bridge was then lifted 1-2 m to clear it, with no room for ramps, and vehicles stood at the
+    /// step), and the road onto the bridge sagged towards the road below over its last metres (Everton Terrace 3 m).
+    /// Here a road for cars under a raised bridge for cars runs straight from where it goes in to where it comes out, if
+    /// the model lies higher; then a road onto such a bridge goes on to its end as it lies 12-24 m before it (at most 10 %
+    /// up or down), if the model lies lower. Only the ground nearest to that road is moved.
+    /// </summary>
+    void LevelGroundAtBridges()
+    {
+        GroundWays();
+        var bridges = _data.Ways.Where(w => IsBridge(w) && Layer(w) >= 1 && CarRoads.Contains(w.Tag("highway")) && w.Tag("area") != "yes" && w.NodeIds.Count >= 2 && w.NodeIds.All(_pos.ContainsKey)).ToList();
+        if (bridges.Count == 0) return;
+
+        // ---- the roads under them
+        const float cell = 40f;
+        var cells = new Dictionary<(int, int), List<(V2 p, V2 q, float half, int layer, long np, long nq)>>();
+        IEnumerable<(int, int)> Cells(V2 a, V2 b)
+        {
+            for (int x = (int)Math.Floor(Math.Min(a.X, b.X) / cell); x <= (int)Math.Floor(Math.Max(a.X, b.X) / cell); x++)
+                for (int z = (int)Math.Floor(Math.Min(a.Y, b.Y) / cell); z <= (int)Math.Floor(Math.Max(a.Y, b.Y) / cell); z++) yield return (x, z);
+        }
+        foreach (var w in bridges)
+            for (int i = 1; i < w.NodeIds.Count; i++)
+            {
+                V2 p = _pos[w.NodeIds[i - 1]], q = _pos[w.NodeIds[i]];
+                foreach (var c in Cells(p, q)) { if (!cells.TryGetValue(c, out var l)) cells[c] = l = new List<(V2, V2, float, int, long, long)>(); l.Add((p, q, RoadWidth(w) / 2f, Layer(w), w.NodeIds[i - 1], w.NodeIds[i])); }
+            }
+        var moves = new List<(List<V2> line, List<float> heights, float half, HashSet<OsmWay> ways)>();
+        foreach (var w in _data.Ways)
+        {
+            if (!CarRoads.Contains(w.Tag("highway") ?? "") || w.Tag("area") == "yes" || Layer(w) < 0 || (w.Tag("bridge") ?? "no") != "no" || (w.Tag("tunnel") ?? "no") != "no") continue;
+            // where it is under a bridge: along it, from 6 m before the deck's edge to 6 m beyond it
+            var under = new List<(float from, float to)>();
+            float run = 0f;
+            var own = w.NodeIds.Where(_pos.ContainsKey).ToList();
+            for (int i = 1; i < own.Count; i++)
+            {
+                V2 a = _pos[own[i - 1]], e = _pos[own[i]] - a; float len = e.Length();
+                foreach (var (p, q, half, layer, np, nq) in Cells(a, a + e).Where(cells.ContainsKey).SelectMany(c => cells[c]).Distinct())
+                {
+                    // (a node of both: the road joins the bridge there, and does not pass under it)
+                    if (Layer(w) >= layer || own[i - 1] == np || own[i - 1] == nq || own[i] == np || own[i] == nq) continue;
+                    var r = q - p; float den = e.X * r.Y - e.Y * r.X;
+                    if (Math.Abs(den) < 1e-6f) continue;
+                    var ap = p - a; float u = (ap.X * r.Y - ap.Y * r.X) / den, v = (ap.X * e.Y - ap.Y * e.X) / den;
+                    if (u < 0f || u > 1f || v < 0f || v > 1f) continue;
+                    float reach = (half + 2f) / Math.Max(0.35f, Math.Abs(den) / (len * r.Length())) + 6f;
+                    under.Add((run + u * len - reach, run + u * len + reach));
+                }
+                run += len;
+            }
+            if (under.Count == 0) continue;
+            // (on over the way's ends, as long as one road goes on there)
+            var ways = new HashSet<OsmWay> { w };
+            var before = GoesOn(own[0], w, ways, 40f); var after = GoesOn(own[own.Count - 1], w, ways, 40f);
+            before.Reverse();
+            var line = EveryMetre(before.Concat(own.Select(id => _pos[id])).Concat(after).ToList(), out var along);
+            float first = 0f; for (int i = 1; i <= before.Count; i++) first += V2.Distance(before[i - 1], i < before.Count ? before[i] : _pos[own[0]]);
+            under.Sort();
+            for (int i = 0; i < under.Count;)
+            {
+                float from = under[i].from, to = under[i].to;
+                for (i++; i < under.Count && under[i].from <= to; i++) to = Math.Max(to, under[i].to);
+                if (to - from > 90f) continue;   // (long under decks, as in a cutting built over: the model has its ground)
+                int k0 = along.FindIndex(d => d >= from + first), k1 = along.FindLastIndex(d => d <= to + first);
+                if (k0 < 0 || k1 - k0 < 3) continue;
+                float g0 = Terrain.At(line[k0].X, line[k0].Y), g1 = Terrain.At(line[k1].X, line[k1].Y), hump = 0f;
+                var part = line.GetRange(k0, k1 - k0 + 1); var heights = new List<float>();
+                for (int k = k0; k <= k1; k++)
+                {
+                    float h = Mathf.Lerp(g0, g1, (along[k] - along[k0]) / (along[k1] - along[k0]));
+                    heights.Add(h); hump = Math.Max(hump, Terrain.At(line[k].X, line[k].Y) - h);
+                }
+                if (hump > 0.4f) moves.Add((part, heights, RoadWidth(w) / 2f, ways));
+            }
+        }
+        foreach (var (line, heights, half, ways) in moves) Shape(line, heights, half, ways, false);
+        UnderBridgesLowered = moves.Count;
+        moves.Clear();
+
+        // ---- the roads onto them
+        foreach (long node in bridges.SelectMany(b => new[] { b.NodeIds[0], b.NodeIds[b.NodeIds.Count - 1] }).Distinct())
+        {
+            if (!_groundWaysAt.TryGetValue(node, out var here)) continue;
+            foreach (var w in here.Where(x => CarRoads.Contains(x.Tag("highway"))))
+                for (int k = 0; k < w.NodeIds.Count; k++)
+                {
+                    if (w.NodeIds[k] != node) continue;
+                    foreach (int step in new[] { 1, -1 })
+                    {
+                        var part = new List<V2>(); float len = 0f; long end = node;
+                        for (int j = k; j >= 0 && j < w.NodeIds.Count; j += step)
+                            if (_pos.TryGetValue(w.NodeIds[j], out var q)) { if (part.Count > 0) len += V2.Distance(part[part.Count - 1], q); part.Add(q); end = w.NodeIds[j]; }
+                        if (part.Count < 2) continue;
+                        var ways = new HashSet<OsmWay> { w };
+                        if (len < 26f) part.AddRange(GoesOn(end, w, ways, 26f - len));
+                        var line = EveryMetre(part, out _);
+                        if (line.Count > 25) line.RemoveRange(25, line.Count - 25);
+                        if (line.Count < 9) continue;
+                        var g = line.Select(q => Terrain.At(q.X, q.Y)).ToList();
+                        int m = Math.Min(12, line.Count - 1);
+                        // (a road too short to tell its slope beyond may still go down to the bridge at 10 %)
+                        float slope = line.Count >= 17 ? Mathf.Clamp((g[g.Count - 1] - g[m]) / (g.Count - 1 - m), -0.1f, 0.1f) : 0.1f;
+                        if (g[m] - slope * m - g[0] <= 0.5f) continue;
+                        moves.Add((line.GetRange(0, m + 1), Enumerable.Range(0, m + 1).Select(j => g[m] + slope * (j - m)).ToList(), RoadWidth(w) / 2f, ways));
+                    }
+                }
+        }
+        foreach (var (line, heights, half, ways) in moves) Shape(line, heights, half, ways, true);
+        BridgeEndsLevelled = moves.Count;
+        if (UnderBridgesLowered + BridgeEndsLevelled > 0)
+            Debug.Log($"OsmMap: {UnderBridgesLowered} stretches of road under bridges taken off the elevation model's humps, {BridgeEndsLevelled} roads onto bridges kept from sagging beside them");
+    }
+
+    /// <summary>The points of the roads for cars that go on from a way's end node (not itself), one from another as long as
+    /// just one does, until <paramref name="metres"/> on; the ways are added to <paramref name="ways"/>.</summary>
+    List<V2> GoesOn(long node, OsmWay from, HashSet<OsmWay> ways, float metres)
+    {
+        var points = new List<V2>(); float len = 0f;
+        if (!_pos.TryGetValue(node, out var last)) return points;
+        while (len < metres && _groundWaysAt.TryGetValue(node, out var there))
+        {
+            var on = there.Where(x => !ways.Contains(x) && CarRoads.Contains(x.Tag("highway")) && !IsBridge(x) && (x.NodeIds[0] == node || x.NodeIds[x.NodeIds.Count - 1] == node)).ToList();
+            if (on.Count != 1) break;
+            var n = on[0]; ways.Add(n);
+            IEnumerable<long> ids = n.NodeIds[0] == node ? n.NodeIds : Enumerable.Reverse(n.NodeIds);
+            foreach (long id in ids.Skip(1)) if (_pos.TryGetValue(id, out var q)) { points.Add(q); len += V2.Distance(last, q); last = q; node = id; }
+        }
+        return points;
+    }
+
+    /// <summary>A line with a point about every metre, and how far along it each lies.</summary>
+    static List<V2> EveryMetre(List<V2> line, out List<float> along)
+    {
+        var points = new List<V2> { line[0] }; along = new List<float> { 0f };
+        for (int i = 1; i < line.Count; i++)
+        {
+            float len = V2.Distance(line[i - 1], line[i]), from = along[along.Count - 1]; int n = Math.Max(1, (int)Math.Round(len));
+            for (int k = 1; k <= n; k++) { points.Add(V2.Lerp(line[i - 1], line[i], k / (float)n)); along.Add(from + len * k / n); }
+        }
+        return points;
+    }
+
+    /// <summary>Raises (or lowers) the ground along a road to the heights along its line, over its width and 1 m beside it, and
+    /// less over 4 m more; not within 3 m of another road that is nearer.</summary>
+    void Shape(List<V2> line, List<float> heights, float half, HashSet<OsmWay> ways, bool up)
+    {
+        bool OthersGround(float x, float z)
+        {
+            if (!_groundRoadCells.TryGetValue(((int)Math.Floor(x / 20f), (int)Math.Floor(z / 20f)), out var list)) return false;
+            float best = 3f; bool others = false; var q = new V2(x, z);
+            foreach (var (a, b, h, way) in list)
+            {
+                var ab = b - a; float l2 = ab.LengthSquared(), t = l2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / l2) : 0f, d = V2.Distance(a + ab * t, q) - h;
+                if (d < best) { best = d; others = !ways.Contains(way); }
+            }
+            return others;
+        }
+        Terrain.Shape(line.Select(q => new Vector2(q.X, q.Y)).ToList(), heights, half + 1f, 4f, up, OthersGround);
+    }
+}

@@ -32,17 +32,17 @@ namespace CoupledSim.Tests
         static string Osm(string inner) => FormattableString.Invariant(
             $"<osm><bounds minlat=\"{Lat - 0.0015}\" minlon=\"{Lon - 0.0025}\" maxlat=\"{Lat + 0.0015}\" maxlon=\"{Lon + 0.0025}\"/>") + inner + "</osm>";
 
-        /// <summary>The map on flat ground; returns the height a point of a layer is lifted by.</summary>
+        /// <summary>The map on flat ground (or the given one: the height at x, z); returns the height a point of a layer is lifted by.</summary>
         object _built;
-        Func<float, float, int, float> Build(string xml)
+        Func<float, float, int, float> Build(string xml, Func<float, float, float> ground = null)
         {
             _terrain = Path.Combine(Path.GetTempPath(), $"ramp-test-{Guid.NewGuid():N}.height.bin.gz");
-            const int n = 41; const float step = 10f;
+            int n = ground == null ? 41 : 201; float step = 400f / (n - 1);
             using (var w = new BinaryWriter(new GZipStream(File.Create(_terrain), System.IO.Compression.CompressionLevel.Fastest)))
             {
                 w.Write("HGT1".ToCharArray()); w.Write(Lat); w.Write(Lon);
                 w.Write(-200f); w.Write(-200f); w.Write(step); w.Write(n); w.Write(n); w.Write(0);
-                for (int i = 0; i < n * n; i++) w.Write(0f);
+                for (int i = 0; i < n * n; i++) w.Write(ground == null ? 0f : ground(-200f + i % n * step, -200f + i / n * step));
             }
             var infoType = TypeNamed("MapInfo");
             object info = Activator.CreateInstance(infoType);
@@ -108,7 +108,7 @@ namespace CoupledSim.Tests
             {
                 var a = new Vector2(R(-150f, 150f), R(-150f, 150f)); var b = a + new Vector2(R(-40f, 40f), R(-40f, 40f));
                 float width = R(2f, 14f), ha = R(1f, 9f), hb = R(1f, 9f); int layer = rng.Next(3); bool open = rng.Next(3) == 0;
-                add.Invoke(_built, new object[] { new System.Collections.Generic.List<Vector2> { a, b }, width, layer, (float?)ha, (float?)hb, open });
+                add.Invoke(_built, new object[] { new System.Collections.Generic.List<Vector2> { a, b }, width, layer, (float?)ha, (float?)hb, open, false });
                 decks.Add((a, b, width / 2f + 1.5f, ha, hb, layer, open));
             }
             int onDeck = 0;
@@ -126,11 +126,90 @@ namespace CoupledSim.Tests
                     if (d.layer == layer && layer > 0) { if (d2 < ownD) { ownD = d2; own = Mathf.Lerp(d.ha, d.hb, t); } }
                     else if (d2 < anyD) { anyD = d2; any = Mathf.Lerp(d.ha, d.hb, t); }
                 }
+                // (overlapping decks of the point's own layer, less than 1.5 m apart: from one's height to the other's)
+                if (ownD < float.MaxValue)
+                {
+                    float sum = 0f, weights = 0f;
+                    foreach (var d in decks.Where(d => d.layer == layer))
+                    {
+                        var ab = d.b - d.a; float t = Vector2.Dot(p - d.a, ab) / ab.sqrMagnitude;
+                        if (d.open && t > 1f) continue;
+                        t = Mathf.Clamp01(t); float dist = (d.a + ab * t - p).magnitude, h = Mathf.Lerp(d.ha, d.hb, t);
+                        if (dist >= d.half || Mathf.Abs(h - own) >= 1.5f) continue;
+                        float w = (1f - dist / d.half) * (1f - dist / d.half); sum += w * h; weights += w;
+                    }
+                    if (weights > 1e-6f) own = sum / weights;
+                }
                 float expected = ownD < float.MaxValue ? own : any;
                 if (expected > 0f) onDeck++;
                 Assert.AreEqual(expected, lift(p.x, p.y, layer), 1e-3f, $"layer {layer} at {p}");
             }
             Assert.Greater(onDeck, 1000, "points on decks");
+        }
+
+        [Test]
+        public void AStreetInACuttingHasNoHumpUnderABridge()
+        {
+            // a street 6 m down in a cutting, a bridge over it; the elevation model has the gap under the bridge filled
+            // from the ground beside it (Boulcott Street under The Terrace in Wellington)
+            // (and a hill far off: on nearly flat maps the roads are smoothed as a whole)
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) >= 12f || Mathf.Abs(z) < 5f ? 6f : 0f;
+            var lift = Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -14, 0) + Node(5, 14, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=residential") +
+                Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            for (float z = -60f; z <= 60f; z += 1f) Assert.AreEqual(0f, lift(0f, z, 0), 0.05f, $"the street under the bridge, z={z}");
+            for (float x = -14f; x <= 14f; x += 1f) Assert.AreEqual(6f, lift(x, 0f, 1), 0.1f, $"the deck stays at the streets it joins, x={x}");
+            foreach (float x in new[] { -30f, -16f, 16f, 30f }) Assert.AreEqual(6f, lift(x, 0f, 0), 0.1f, $"the street onto it, x={x}");
+        }
+
+        [Test]
+        public void AStreetOntoABridgeDoesNotSagIntoTheCutting()
+        {
+            // the elevation model slopes down to the cutting over the last 10 m before the bridge (Everton
+            // Terrace in Wellington), and the road in the cutting runs too close to its west end for a ramp there
+            float Ground(float x, float z) => z > 170f ? 30f : 6f * Mathf.Clamp01((Mathf.Abs(x) - 12f) / 12f);
+            var lift = Build(Osm(
+                Node(1, -10, -120) + Node(2, -10, 120) + Node(3, -120, 0) + Node(4, -14, 0) + Node(5, 14, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=residential") +
+                Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            float before = lift(-60f, 0f, 0);
+            for (float x = -59f; x <= 60f; x += 1f)
+            {
+                float h = lift(x, 0f, Mathf.Abs(x) <= 14f ? 1 : 0);
+                Assert.Less(Mathf.Abs(h - before), 0.3f, $"no step at x={x}"); Assert.Greater(h, 5f, $"no sag at x={x}");
+                before = h;
+            }
+            for (float z = -40f; z <= 40f; z += 1f) Assert.AreEqual(0f, lift(-10f, z, 0), 0.05f, $"the street in the cutting stays down, z={z}");
+        }
+
+        [Test]
+        public void ABridgeThatEndsOnAnotherTakesItsHeight()
+        {
+            // a bridge over a main street, raised to clear it, and another from its middle to the ground in the north
+            var lift = Build(Osm(
+                Node(1, -10, -120) + Node(2, -10, 120) + Node(3, -150, 0) + Node(4, -50, 0) + Node(5, 0, 0) + Node(6, 50, 0) + Node(7, 150, 0) + Node(8, 0, 90) + Node(9, 0, 130) +
+                Way(9, new[] { 5, 8 }, "highway=residential", "bridge=yes", "layer=1") + Way(10, new[] { 1, 2 }, "highway=secondary") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5, 6 }, "highway=residential", "bridge=yes", "layer=1") +
+                Way(13, new[] { 6, 7 }, "highway=residential") + Way(14, new[] { 8, 9 }, "highway=residential")));
+            Assert.Greater(lift(0f, 0f, 1), 4f, "the deck over the main street");
+            float before = lift(0f, 0f, 1);
+            for (float z = 1f; z <= 89f; z += 1f) { float h = lift(0f, z, 1); Assert.Less(Mathf.Abs(h - before), 0.3f, $"no step on the bridge joined to it, z={z}"); before = h; }
+        }
+
+        [Test]
+        public void ARampNeverLowersTheGroundAndForkedDecksMeet()
+        {
+            var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);
+            var add = _built.GetType().GetMethod("AddBridge");
+            void Add(Vector2 a, Vector2 b, int layer, float ha, float hb, bool ramp) =>
+                add.Invoke(_built, new object[] { new System.Collections.Generic.List<Vector2> { a, b }, 6f, layer, (float?)ha, (float?)hb, ramp, ramp });
+            Add(new Vector2(30f, 0f), new Vector2(60f, 0f), 0, 4f, 0f, true);
+            Assert.AreEqual(5f, lift(56f, 0f, 0), 1e-3f, "ground higher than the ramp"); Assert.Greater(lift(36f, 0f, 0), 3f, "the ramp over lower ground");
+            Add(new Vector2(0f, 50f), new Vector2(40f, 50f), 2, 3f, 3f, false); Add(new Vector2(0f, 55f), new Vector2(40f, 55f), 2, 4f, 4f, false);
+            float before = lift(20f, 48f, 2);
+            Assert.AreEqual(3f, before, 0.01f); Assert.AreEqual(4f, lift(20f, 57f, 2), 0.01f);
+            for (float z = 48.25f; z <= 57f; z += 0.25f) { float h = lift(20f, z, 2); Assert.Less(Mathf.Abs(h - before), 0.15f, $"from one deck to the other, z={z}"); before = h; }
         }
 
         [Test]

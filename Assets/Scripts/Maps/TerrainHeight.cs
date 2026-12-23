@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using CoupledSim.Maps;
 using UnityEngine;
@@ -215,9 +216,30 @@ public sealed class TerrainHeight
         Debug.Log($"TerrainHeight: {roads.Count} road profiles smoothed ({changed} cells moved more than 5 cm, at most {most:F1} m)");
     }
 
+    /// <summary>Moves the ground along a line of points (about a metre apart) up, or down, to their heights: fully within
+    /// <paramref name="full"/> m of the line and less over <paramref name="fade"/> m more; never where
+    /// <paramref name="keep"/> says so.</summary>
+    public void Shape(List<Vector2> line, List<float> heights, float full, float fade, bool up, Func<float, float, bool> keep)
+    {
+        float reach = full + fade;
+        int i0 = Mathf.Max(0, Mathf.FloorToInt((line.Min(p => p.x) - reach - _x0) / _step)), i1 = Mathf.Min(_nx - 1, Mathf.CeilToInt((line.Max(p => p.x) + reach - _x0) / _step));
+        int j0 = Mathf.Max(0, Mathf.FloorToInt((line.Min(p => p.y) - reach - _z0) / _step)), j1 = Mathf.Min(_nz - 1, Mathf.CeilToInt((line.Max(p => p.y) + reach - _z0) / _step));
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                var q = new Vector2(_x0 + i * _step, _z0 + j * _step);
+                float best = reach * reach; int near = -1;
+                for (int k = 0; k < line.Count; k++) { float d2 = (line[k] - q).sqrMagnitude; if (d2 < best) { best = d2; near = k; } }
+                if (near < 0 || keep(q.x, q.y)) continue;
+                int c = j * _nx + i;
+                float h = Mathf.Lerp(heights[near], _h[c], (Mathf.Sqrt(best) - full) / fade);
+                if (up ? h > _h[c] : h < _h[c]) _h[c] = h;
+            }
+    }
+
     // ---- bridges: their decks run straight from one end's ground to the other's
 
-    struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; public bool OpenEnd; }
+    struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; public bool OpenEnd, Ramp; }
     readonly List<Bridge> _bridges = new List<Bridge>();
     // the pieces whose footprint may reach into each 16 m cell, in the order they were added (Lift asks for every vertex
     // of the map: over all pieces Boulder and Eindhoven, with their corridors' bridges, took minutes to be lifted)
@@ -245,8 +267,9 @@ public sealed class TerrainHeight
     /// of its own layer (the generator's "... bridge L{layer}" meshes and that layer's lines), not what passes under it (nor
     /// other decks stacked over or under it). Layer 0: a bridge over water or a small valley, lifting everything on it. With
     /// <paramref name="openEnd"/> it ends square at its last point, where the ground goes on (a ramp's foot: its round end, as
-    /// wide as the road, held the road beyond it at the foot's height, a step up a hill).</summary>
-    public void AddBridge(List<Vector2> line, float width, int layer = 0, float? startHeight = null, float? endHeight = null, bool openEnd = false)
+    /// wide as the road, held the road beyond it at the foot's height, a step up a hill). A <paramref name="ramp"/> only
+    /// raises: where the ground beside its foot is higher, the ground stays (it lay 1 m under a street in Sao Paulo).</summary>
+    public void AddBridge(List<Vector2> line, float width, int layer = 0, float? startHeight = null, float? endHeight = null, bool openEnd = false, bool ramp = false)
     {
         if (line.Count < 2) return;
         float ha = startHeight ?? At(line[0].x, line[0].y), hb = endHeight ?? At(line[line.Count - 1].x, line[line.Count - 1].y);
@@ -256,7 +279,7 @@ public sealed class TerrainHeight
         {
             float seg = Vector2.Distance(line[i], line[i + 1]);
             AddPiece(new Bridge { A = line[i], B = line[i + 1], HalfWidth = width / 2f + 1.5f,
-                HA = Mathf.Lerp(ha, hb, total > 0 ? run / total : 0), HB = Mathf.Lerp(ha, hb, total > 0 ? (run + seg) / total : 1), Layer = Mathf.Max(0, layer), OpenEnd = openEnd && i + 2 == line.Count });
+                HA = Mathf.Lerp(ha, hb, total > 0 ? run / total : 0), HB = Mathf.Lerp(ha, hb, total > 0 ? (run + seg) / total : 1), Layer = Mathf.Max(0, layer), OpenEnd = openEnd && i + 2 == line.Count, Ramp = ramp });
             run += seg;
         }
     }
@@ -268,29 +291,47 @@ public sealed class TerrainHeight
     /// <summary>How far the base ground ("Ground ...") lies under the map's surfaces (m).</summary>
     public float GroundDrop = 0.15f;
 
+    /// <summary>Whether a piece of deck lies over a point: how far (squared) from its middle, and its height there.</summary>
+    static bool Over(in Bridge b, Vector2 p, out float d2, out float h)
+    {
+        var ab = b.B - b.A; float l2 = ab.sqrMagnitude;
+        float t = l2 > 1e-6f ? Vector2.Dot(p - b.A, ab) / l2 : 0f;
+        bool beyond = b.OpenEnd && t > 1f;
+        t = Mathf.Clamp01(t);
+        d2 = (b.A + ab * t - p).sqrMagnitude; h = Mathf.Lerp(b.HA, b.HB, t);
+        return !beyond && d2 < b.HalfWidth * b.HalfWidth;
+    }
+
     public float Lift(float x, float z, int layer)
     {
         if (!_bridgeCells.TryGetValue(CellKey(Mathf.FloorToInt(x / BridgeCell), Mathf.FloorToInt(z / BridgeCell)), out var near)) return At(x, z);
         var p = new Vector2(x, z);
         // the nearest piece of deck (a bridge is in pieces of a few metres, each with its own slope: the first whose
         // footprint holds the point gave the height at its end to points over the next piece, a metre off on a slope)
-        float? own = null, any = null; float ownD = float.MaxValue, anyD = float.MaxValue;
+        float? own = null, any = null; float ownD = float.MaxValue, anyD = float.MaxValue; bool ramp = false;
         foreach (var i in near)
         {
             var b = _bridges[i];
             if (b.Layer != 0 && b.Layer != layer) continue;
-            var ab = b.B - b.A; float l2 = ab.sqrMagnitude;
-            float t = l2 > 1e-6f ? Vector2.Dot(p - b.A, ab) / l2 : 0f;
-            if (b.OpenEnd && t > 1f) continue;
-            t = Mathf.Clamp01(t);
-            float d2 = (b.A + ab * t - p).sqrMagnitude;
-            if (d2 >= b.HalfWidth * b.HalfWidth) continue;
-            float h = Mathf.Lerp(b.HA, b.HB, t);
+            if (!Over(b, p, out float d2, out float h)) continue;
             if (b.Layer == layer && layer > 0) { if (d2 < ownD) { ownD = d2; own = h; } }   // the point's own deck first
-            else if (d2 < anyD) { anyD = d2; any = h; }
+            else if (d2 < anyD) { anyD = d2; any = h; ramp = b.Ramp; }
         }
-        if (own.HasValue) return own.Value;
-        if (any.HasValue) return any.Value;
+        if (own.HasValue)
+        {
+            // (decks of one layer that overlap, side by side where a bridge forks: from one's height to the other's across
+            // the overlap; vehicles stood at the 0.5 m between two slip roads' decks)
+            float sum = 0f, weights = 0f;
+            foreach (var i in near)
+            {
+                var b = _bridges[i];
+                if (b.Layer != layer || !Over(b, p, out float d2, out float h) || Mathf.Abs(h - own.Value) >= 1.5f) continue;
+                float w = 1f - Mathf.Sqrt(d2) / b.HalfWidth; w *= w;
+                sum += w * h; weights += w;
+            }
+            return weights > 1e-6f ? sum / weights : own.Value;
+        }
+        if (any.HasValue) return ramp ? Mathf.Max(any.Value, At(x, z)) : any.Value;
         return At(x, z);
     }
 
