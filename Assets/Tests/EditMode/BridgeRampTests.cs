@@ -359,6 +359,15 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ALightOnABridgeIsNotForTheRoadUnderIt()
+        {
+            var over = TypeNamed("TrafficCar").GetMethod("LightOverRoad");
+            bool Over(float lens, float road) => (bool)over.Invoke(null, new object[] { lens, road });
+            Assert.IsTrue(Over(5f, 0f)); Assert.IsTrue(Over(2.2f, 0f), "a low light at the kerb"); Assert.IsTrue(Over(7.5f, 0f), "down a slope");
+            Assert.IsFalse(Over(5f + 5.2f, 0f), "on the bridge above"); Assert.IsFalse(Over(5f, 5.2f), "under this bridge");
+        }
+
+        [Test]
         public void ASignOnABridgeWithoutPavementsStandsOnItsDeck()
         {
             // (it hung in the air 0.3 m past the deck's edge)

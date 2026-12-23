@@ -226,7 +226,7 @@ public class ParticipantAutopilot : MonoBehaviour
                 {
                     if (light == null || (light.State != LightState.RED && light.State != LightState.YELLOW && light.State != LightState.RED_AND_YELLOW)) continue;
                     if (light.Arrow != CarTrafficLight.TurnArrow.None) continue;   // (a turn arrow is for the turning lane)
-                    if (Flat(light.transform.position - p).sqrMagnitude > 6f * 6f) continue;
+                    if (Flat(light.transform.position - p).sqrMagnitude > 6f * 6f || !TrafficCar.LightOverRoad(TrafficCar.LensHeight(light), Mathf.Lerp(prev.y, Path[k].y, s / len))) continue;
                     if (Vector3.Dot(Flat(TrafficCar.LightFacing(light.transform)).normalized, dir) > -0.7f) continue;
                     // the head hangs over the stop line: its distance along the path from the sample level with it (the
                     // samples are at most 2 m apart; the first one within reach of it is some 5 m short of the line)
