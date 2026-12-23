@@ -11,7 +11,7 @@ so that a change that makes the traffic worse is seen before it reaches a clip o
 `run` writes OUT/DATE/<scene>.log, OUT/DATE/report.json and OUT/DATE/report.md (with the change from the night
 before), and prints the report. It exits 1 when a scene fails one of the limits below.
 """
-import argparse, datetime, fcntl, json, os, re, shlex, subprocess, sys
+import argparse, datetime, fcntl, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 # limits a scene fails on
@@ -120,10 +120,15 @@ def run_scene(sc, args, outdir):
         if gate: fcntl.flock(gate, fcntl.LOCK_EX)
         if editor: fcntl.flock(editor, fcntl.LOCK_SH)
         if gate: fcntl.flock(gate, fcntl.LOCK_UN); gate.close(); gate = None
-        for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
-            try: os.remove(Path(args.project) / f)
-            except FileNotFoundError: pass
-        subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200)
+        # (Unity now and then crashes within seconds of starting, in its licensing thread: such a start is tried again)
+        for attempt in range(3):
+            for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
+                try: os.remove(Path(args.project) / f)
+                except FileNotFoundError: pass
+            start = time.monotonic()
+            code = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200).returncode
+            if code >= 0 or time.monotonic() - start > 60: break
+            print(f"{sc['name']}: Unity crashed while starting (signal {-code}, attempt {attempt + 1})", flush=True)
     except subprocess.TimeoutExpired:
         pass
     finally:
