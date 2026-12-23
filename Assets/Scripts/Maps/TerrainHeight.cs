@@ -245,6 +245,10 @@ public sealed class TerrainHeight
     // of the map: over all pieces Boulder and Eindhoven, with their corridors' bridges, took minutes to be lifted)
     readonly Dictionary<long, List<int>> _bridgeCells = new Dictionary<long, List<int>>();
     const float BridgeCell = 16f;
+    /// <summary>How far past its deck's edge a bridge's own surface stays at the deck's height (m): the ends of its road's
+    /// surface, cut square or slanting, reach past the deck there. (Such a corner went down to the ground under the bridge
+    /// and the surface tilted across the deck, 6 m on The Terrace in Wellington.)</summary>
+    const float DeckCorner = 4f;
     // (not x << 32 ^ z: a long's hash is its halves xor-ed, so x ^ z, the same for a whole diagonal of cells)
     static long CellKey(int x, int z) => x * 4000037L + z;
 
@@ -252,7 +256,7 @@ public sealed class TerrainHeight
     {
         int n = _bridges.Count;
         _bridges.Add(b);
-        float r = b.HalfWidth + 0.1f;
+        float r = b.HalfWidth + 0.1f + (b.Layer > 0 ? DeckCorner : 0f);
         int x0 = Mathf.FloorToInt((Mathf.Min(b.A.x, b.B.x) - r) / BridgeCell), x1 = Mathf.FloorToInt((Mathf.Max(b.A.x, b.B.x) + r) / BridgeCell);
         int z0 = Mathf.FloorToInt((Mathf.Min(b.A.y, b.B.y) - r) / BridgeCell), z1 = Mathf.FloorToInt((Mathf.Max(b.A.y, b.B.y) + r) / BridgeCell);
         for (int x = x0; x <= x1; x++)
@@ -330,6 +334,18 @@ public sealed class TerrainHeight
                 sum += w * h; weights += w;
             }
             return weights > 1e-6f ? sum / weights : own.Value;
+        }
+        if (layer > 0)
+        {
+            float gap = DeckCorner; float? edge = null;
+            foreach (var i in near)
+            {
+                var b = _bridges[i];
+                if (b.Layer != layer) continue;
+                Over(b, p, out float d2, out float h); float d = Mathf.Sqrt(d2) - b.HalfWidth;
+                if (d < gap) { gap = d; edge = h; }
+            }
+            if (edge.HasValue) return edge.Value;
         }
         if (any.HasValue) return ramp ? Mathf.Max(any.Value, At(x, z)) : any.Value;
         return At(x, z);

@@ -115,14 +115,17 @@ namespace CoupledSim.Tests
             for (int i = 0; i < 4000; i++)
             {
                 var p = new Vector2(R(-190f, 190f), R(-190f, 190f)); int layer = rng.Next(3);
-                float own = 0f, any = 0f, ownD = float.MaxValue, anyD = float.MaxValue;
+                float own = 0f, any = 0f, ownD = float.MaxValue, anyD = float.MaxValue, gap = 4f; float? edge = null;
                 foreach (var d in decks)
                 {
                     if (d.layer != 0 && d.layer != layer) continue;
                     var ab = d.b - d.a; float t = Vector2.Dot(p - d.a, ab) / ab.sqrMagnitude;
-                    if (d.open && t > 1f) continue;
+                    if (d.open && t > 1f && d.layer != layer) continue;
+                    bool past = d.open && t > 1f;
                     t = Mathf.Clamp01(t); float d2 = (d.a + ab * t - p).sqrMagnitude;
-                    if (d2 >= d.half * d.half) continue;
+                    // (just past its own deck's edge: at that deck's height)
+                    if (d.layer == layer && layer > 0 && Mathf.Sqrt(d2) - d.half < gap) { gap = Mathf.Sqrt(d2) - d.half; edge = Mathf.Lerp(d.ha, d.hb, t); }
+                    if (past || d2 >= d.half * d.half) continue;
                     if (d.layer == layer && layer > 0) { if (d2 < ownD) { ownD = d2; own = Mathf.Lerp(d.ha, d.hb, t); } }
                     else if (d2 < anyD) { anyD = d2; any = Mathf.Lerp(d.ha, d.hb, t); }
                 }
@@ -140,7 +143,7 @@ namespace CoupledSim.Tests
                     }
                     if (weights > 1e-6f) own = sum / weights;
                 }
-                float expected = ownD < float.MaxValue ? own : any;
+                float expected = ownD < float.MaxValue ? own : edge ?? any;
                 if (expected > 0f) onDeck++;
                 Assert.AreEqual(expected, lift(p.x, p.y, layer), 1e-3f, $"layer {layer} at {p}");
             }
@@ -226,6 +229,7 @@ namespace CoupledSim.Tests
             Assert.AreEqual(5f, lift(56f, 0f, 0), 1e-3f, "ground higher than the ramp"); Assert.Greater(lift(36f, 0f, 0), 3f, "the ramp over lower ground");
             Add(new Vector2(0f, 50f), new Vector2(40f, 50f), 2, 3f, 3f, false); Add(new Vector2(0f, 55f), new Vector2(40f, 55f), 2, 4f, 4f, false);
             float before = lift(20f, 48f, 2);
+            Assert.AreEqual(4f, lift(20f, 62f, 2), 0.01f, "a corner of the deck's surface just past its edge"); Assert.AreEqual(0f, lift(20f, 62f, 0), 0.01f, "the ground there");
             Assert.AreEqual(3f, before, 0.01f); Assert.AreEqual(4f, lift(20f, 57f, 2), 0.01f);
             for (float z = 48.25f; z <= 57f; z += 0.25f) { float h = lift(20f, z, 2); Assert.Less(Mathf.Abs(h - before), 0.15f, $"from one deck to the other, z={z}"); before = h; }
         }
