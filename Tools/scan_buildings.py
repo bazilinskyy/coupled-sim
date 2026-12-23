@@ -165,16 +165,22 @@ def roof_triangles(pts, inside):
     return T
 
 
-def level_spikes(hs, ring_of, off=1.0):
-    """A roof's heights with the single points of its edge (the first ones, by ring) that stand over or under both their
-    neighbours by more than so many metres levelled with the nearer one: they stood on the roofs as spikes."""
+def level_spikes(hs, ring_of, off=1.0, wide=3):
+    """A roof's heights with the bumps of its edge (the first points, by ring, a metre apart) of up to so many points that stand
+    over or under the points on both sides of them by more than so many metres levelled with those: noise of the scan at a
+    wall, which stood on the roofs as spikes."""
     hs = np.array(hs, float)
     for ri in np.unique(ring_of):
-        k = np.where(ring_of == ri)[0]
-        if len(k) < 4: continue
-        h = hs[k]; a, b = h - np.roll(h, 1), h - np.roll(h, -1)
-        spike = (np.minimum(a, b) > off) | (np.maximum(a, b) < -off)
-        hs[k] = np.where(spike, np.where(np.abs(a) < np.abs(b), np.roll(h, 1), np.roll(h, -1)), h)
+        k = np.where(ring_of == ri)[0]; n = len(k)
+        h = hs[k]
+        for w in range(1, wide + 1):
+            if n < 3 * w + 2: break
+            for i in range(n):
+                run = [(i + j) % n for j in range(w)]
+                a, b = h[i - 1], h[(i + w) % n]
+                if h[run].min() > max(a, b) + off or h[run].max() < min(a, b) - off:
+                    for j, q in enumerate(run): h[q] = a + (b - a) * (j + 1) / (w + 1) if abs(a - b) < off else (a if j < w / 2 else b)
+        hs[k] = h
     return hs
 
 
