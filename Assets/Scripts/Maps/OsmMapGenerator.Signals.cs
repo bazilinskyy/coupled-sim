@@ -567,7 +567,7 @@ public partial class OsmMapGenerator
         if (_map.LeftHandTraffic) { var f = from; from = -to; to = -f; }
         var a = h.Stop + n * from; var b = h.Stop + n * to;
         float y = 0.036f + h.Rise;
-        stopLines.Quad(P(a, y), P(a - t * 0.3f, y), P(b - t * 0.3f, y), P(b, y), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+        stopLines.Quad(P(a - t * 0.3f, y), P(a, y), P(b, y), P(b - t * 0.3f, y), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
         return go.GetComponent<CarTrafficLight>();
     }
 
