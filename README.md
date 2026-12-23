@@ -158,7 +158,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/moped_hcmc.mp4"><img src="ReadmeFiles/videos/moped_hcmc.jpg" alt="A moped in Ho Chi Minh City"></a><br>🇻🇳&nbsp;<b>A moped in Ho Chi Minh City</b><br><sub>Ho Chi Minh City, Vietnam, 17:30 · moped rider, chase camera · 20 s, 16.7 MB<br>at the evening rush, by the Nguyen Hue walking street</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/escooter_tokyo.mp4"><img src="ReadmeFiles/videos/escooter_tokyo.jpg" alt="An e-scooter in Tokyo"></a><br>🇯🇵&nbsp;<b>An e-scooter in Tokyo</b><br><sub>Tokyo, Japan, 11:00 · e-scooter rider, chase camera · 20 s, 11.9 MB<br>left-hand traffic</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/escooter_tokyo.mp4"><img src="ReadmeFiles/videos/escooter_tokyo.jpg" alt="An e-scooter in Tokyo"></a><br>🇯🇵&nbsp;<b>An e-scooter in Tokyo</b><br><sub>Tokyo, Japan, 11:00 · e-scooter rider, chase camera · 20 s, 29.2 MB<br>left-hand traffic</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/bus_nairobi.mp4"><img src="ReadmeFiles/videos/bus_nairobi.jpg" alt="An articulated bus in Nairobi"></a><br>🇰🇪&nbsp;<b>An articulated bus in Nairobi</b><br><sub>Nairobi, Kenya, 10:00 · bus driver, chase camera · 20 s, 14.7 MB<br>driving an articulated bus in left-hand traffic</sub></td>
