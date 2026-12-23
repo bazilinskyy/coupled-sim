@@ -27,7 +27,7 @@ namespace CoupledSim.Tests
         }
 
         GameObject _root;
-        [TearDown] public void TearDown() { if (_root != null) UnityEngine.Object.DestroyImmediate(_root); }
+        [TearDown] public void TearDown() { BuiltMap.Free(ref _root); }
 
         /// <summary>Most a placed object may be off the ground (m): above it, and into it (foundations, kerbs, roots).</summary>
         const float MaxFloat = 0.45f, MaxSink = 0.7f;

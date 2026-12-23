@@ -19,7 +19,7 @@ namespace CoupledSim.Tests
         [TearDown]
         public void TearDown()
         {
-            if (_root != null) UnityEngine.Object.DestroyImmediate(_root);
+            BuiltMap.Free(ref _root);
             if (_terrain != null && File.Exists(_terrain)) File.Delete(_terrain);
         }
 

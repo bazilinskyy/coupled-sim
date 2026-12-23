@@ -13,7 +13,7 @@ namespace CoupledSim.Tests
         static Type TypeNamed(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).FirstOrDefault(t => t != null);
 
         GameObject _root;
-        [TearDown] public void TearDown() { if (_root != null) UnityEngine.Object.DestroyImmediate(_root); }
+        [TearDown] public void TearDown() { BuiltMap.Free(ref _root); }
 
         // a crossroads 0.001° (about 70-110 m) per arm, the centre node tagged as signals (and a signalised crossing on the east arm)
         static string CrossroadsXml(string centreTags) =>
