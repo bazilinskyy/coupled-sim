@@ -18,6 +18,10 @@ namespace UnityStandardAssets.Utility
         /// points 4 m apart, the next one 16 m on, swung from -53 to -104 and back to -15 degrees within 3 m, and riders two
         /// abreast there touched); the centripetal one never makes a cusp or a loop within a segment.</summary>
         public bool centripetal;
+        /// <summary>A route from its first point to its last, not a loop: its curve goes straight on at both ends. (As a loop's,
+        /// the curve's last piece turned towards the first point, hundreds of metres away, and swung up to 35 m off the road
+        /// over its last 2 m; its first piece likewise.)</summary>
+        public bool open;
         private int numPoints;
         private Vector3[] points;
         private float[] distances;
@@ -128,6 +132,8 @@ namespace UnityStandardAssets.Utility
                 var P1 = points[p1n];
                 var P2 = points[p2n];
                 var P3 = points[p3n];
+                if (open && point == 1) P0 = P1 - (P2 - P1);
+                if (open && point == numPoints - 1) P3 = P2 + (P2 - P1);
 
                 return CatmullRom(P0, P1, P2, P3, i);
             }
