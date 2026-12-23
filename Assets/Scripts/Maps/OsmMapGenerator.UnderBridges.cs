@@ -177,6 +177,52 @@ public partial class OsmMapGenerator
         };
     }
 
+    /// <summary>Bridges with a number of their own, as another of their layer lies over or under them.</summary>
+    public int DecksKeptApart;
+    readonly Dictionary<OsmWay, int> _deckLevels = new Dictionary<OsmWay, int>();
+
+    /// <summary>The number of an elevated bridge's deck: its layer (up to 9), and 10, 20... more where that keeps it apart from
+    /// another of the same layer. Its surfaces and lines are lifted by the decks of that number.</summary>
+    int DeckLevel(OsmWay w) => _deckLevels.TryGetValue(w, out int level) ? level : Math.Min(9, Math.Max(1, Layer(w)));
+
+    /// <summary>
+    /// Bridges mapped on one layer though one passes over the other get numbers of their own: a point where both lie took the
+    /// height of the nearer deck, so the road's surface on the one bent to the other (in Wellington the motorway's under
+    /// Everton Terrace 5 m up to it, and The Terrace's 6 m down to a flight of steps beside it). Decks that overlap less than
+    /// 1.5 m apart, as where a bridge forks, stay together.
+    /// </summary>
+    void KeepDecksApart(IEnumerable<OsmWay> bridges)
+    {
+        const float cell = 32f, every = 2f;
+        var taken = new Dictionary<(int, int), List<(V2 p, float h, float half, int level)>>();
+        foreach (var w in bridges)
+        {
+            if (!_bridgeDecks.TryGetValue(w, out var deck)) continue;
+            var line = new List<(V2 p, float h)>(); float half = RoadWidth(w) / 2f, along = 0f;
+            for (int i = 1; i < w.NodeIds.Count; i++)
+            {
+                V2 a = _pos[w.NodeIds[i - 1]], b = _pos[w.NodeIds[i]]; float len = V2.Distance(a, b); int n = Math.Max(1, (int)Math.Ceiling(len / every));
+                for (int k = i == 1 ? 0 : 1; k <= n; k++) line.Add((V2.Lerp(a, b, k / (float)n), deck(along + len * k / n)));
+                along += len;
+            }
+            int layer = Math.Min(9, Layer(w)); var not = new HashSet<int>();
+            foreach (var (p, h) in line)
+                for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+                    if (taken.TryGetValue(((int)Math.Floor(p.X / cell) + x, (int)Math.Floor(p.Y / cell) + z), out var there))
+                        foreach (var o in there)
+                            if (o.level % 10 == layer && Math.Abs(o.h - h) >= 1.5f && V2.Distance(o.p, p) < half + o.half) not.Add(o.level);
+            int level = layer; while (not.Contains(level)) level += 10;
+            if (level != layer) DecksKeptApart++;
+            _deckLevels[w] = level;
+            foreach (var (p, h) in line)
+            {
+                var c = ((int)Math.Floor(p.X / cell), (int)Math.Floor(p.Y / cell));
+                if (!taken.TryGetValue(c, out var l)) taken[c] = l = new List<(V2, float, float, int)>();
+                l.Add((p, h, half, level));
+            }
+        }
+    }
+
     /// <summary>The point so many metres along a way.</summary>
     V2 PointAlong(OsmWay w, float d)
     {

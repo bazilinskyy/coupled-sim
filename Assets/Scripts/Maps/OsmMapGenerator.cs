@@ -1345,7 +1345,8 @@ public partial class OsmMapGenerator
                     }
                 }
             }
-            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross, {BridgesTooHigh} of them higher than the roads onto them can climb, {FootwaysOnDecks} footways and cycleways on the decks of the roads they run beside)");
+            KeepDecksApart(bridges.Where(b => Layer(b) >= 1).OrderBy(b => !CarRoads.Contains(b.Tag("highway"))));
+            Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross, {BridgesTooHigh} of them higher than the roads onto them can climb, {FootwaysOnDecks} footways and cycleways on the decks of the roads they run beside, {DecksKeptApart} kept apart from decks of their layer over or under them)");
         }
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
     }
@@ -2364,8 +2365,8 @@ public partial class OsmMapGenerator
                 var swTag = SidewalkOf(w, hw);
                 bool paved = CarRoads.Contains(hw) && swTag != "no" && swTag != "none" && swTag != "separate" && swTag != "verge";
                 deckWidth = RoadWidth(w) + (paved ? 2f * 2.5f : 0f);
-                int deckLayer = elevated ? Math.Min(9, Math.Max(1, Layer(w))) : 0;
                 var deck = BridgeDeck(w);
+                int deckLayer = elevated ? DeckLevel(w) : 0;
                 if (deck == null) Terrain.AddBridge(line.Select(q => new Vector2(q.X, q.Y)).ToList(), deckWidth, deckLayer);
                 else
                 {
@@ -2385,7 +2386,7 @@ public partial class OsmMapGenerator
                 }
             }
             // 0: on the ground; else the bridge's layer: each layer its own meshes, lifted only by its own bridges
-            int bi = elevated && Terrain != null ? Math.Min(9, Layer(w)) : 0;
+            int bi = elevated && Terrain != null ? DeckLevel(w) : 0;
             MeshBuilder Get(Dictionary<int, MeshBuilder> d) => d.TryGetValue(bi, out var m) ? m : d[bi] = new MeshBuilder();
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);

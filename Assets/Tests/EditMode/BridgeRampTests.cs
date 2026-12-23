@@ -219,6 +219,23 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void DecksOfOneLayerOverEachOtherStayApart()
+        {
+            // a street's bridge over a cutting and, on the same layer, the bridge of the street in the cutting under it
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 12f ? 0f : 6f;
+            var lift = Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, -20) + Node(7, 0, 20) + Node(8, 0, 120) + Node(3, -120, 0) + Node(4, -14, 0) + Node(5, 14, 0) + Node(6, 120, 0) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(15, new[] { 2, 7 }, "highway=residential", "bridge=yes", "layer=1") + Way(16, new[] { 7, 8 }, "highway=residential") +
+                Way(11, new[] { 3, 4 }, "highway=residential") + Way(12, new[] { 4, 5 }, "highway=residential", "bridge=yes", "layer=1") + Way(13, new[] { 5, 6 }, "highway=residential")), Ground);
+            // (the first of them in the file keeps the layer's number, the other gets 11)
+            for (float d = -3f; d <= 3f; d += 1f)
+            {
+                Assert.AreEqual(0f, lift(d, 2f, 1), 0.1f, $"the lower deck, {d} m from its middle");
+                Assert.AreEqual(6f, lift(1f, d, 11), 0.1f, $"the upper deck, {d} m from its middle");
+            }
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);
