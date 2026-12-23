@@ -293,6 +293,29 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ThePolesOfABridgesLightsEndInItsDeck()
+        {
+            // a bridge 8 m over a cutting, with traffic lights at a junction on it
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 40f ? 0f : 8f;
+            Build(Osm(
+                Node(1, -120, 0) + Node(2, -45, 0) + Node(3, 0, 0).Replace("/>", "><tag k=\"highway\" v=\"traffic_signals\"/></node>") + Node(4, 45, 0) + Node(5, 120, 0) + Node(6, 0, 45) + Node(7, 0, -45) +
+                Way(11, new[] { 1, 2 }, "highway=secondary") + Way(12, new[] { 2, 3, 4 }, "highway=secondary", "bridge=yes", "layer=1") + Way(13, new[] { 4, 5 }, "highway=secondary") +
+                Way(14, new[] { 7, 3, 6 }, "highway=secondary", "bridge=yes", "layer=1")), Ground);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            int lights = 0;
+            foreach (var t in _root.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith("Signal ")))
+            {
+                lights++;
+                float foot = t.position.y - 5f, low = t.GetComponentsInChildren<MeshRenderer>().Min(r => r.bounds.min.y), high = t.GetComponentsInChildren<MeshRenderer>().Max(r => r.bounds.max.y);
+                string parts = string.Join(", ", t.GetComponentsInChildren<MeshRenderer>().Select(r => $"{r.name} {r.bounds.min.y - foot:F1}..{r.bounds.max.y - foot:F1}"));
+                Assert.Greater(low, foot - 0.4f, $"{t.name}: {parts}");
+                Assert.Less(low, foot + 0.1f, $"{t.name} down to its deck: {parts}");
+                Assert.Greater(high, foot + 4.5f, $"{t.name}: {parts}");
+            }
+            Assert.Greater(lights, 0, "lights on the bridge");
+        }
+
+        [Test]
         public void ARoadAlongASlopeIsLevelAcross()
         {
             // two carriageways along a slope of 40 %, 14 m apart
