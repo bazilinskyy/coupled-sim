@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -289,6 +290,23 @@ namespace CoupledSim.Tests
                     Assert.AreEqual(0.02f, road.Max(h => h.point.y), 0.1f, $"the motorway at ({x},{z})");
                 }
             Assert.AreEqual(8f, Physics.RaycastAll(new Vector3(-5f, 40f, 0f), Vector3.down, 60f).Where(h => h.point.y < 8.6f).Max(h => h.point.y), 0.3f, "the street up to its bridge");
+        }
+
+        [Test]
+        public void ARoadAlongASlopeIsLevelAcross()
+        {
+            // two carriageways along a slope of 40 %, 14 m apart
+            Build(Osm(Node(1, 0, -120) + Node(2, 0, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => 40f + 0.4f * x);
+            var t = _built.GetType(); var at = t.GetMethod("At", new[] { typeof(float), typeof(float) });
+            float At(float x, float z) => (float)at.Invoke(_built, new object[] { x, z });
+            var lines = new List<(List<Vector2>, float)>();
+            foreach (float x in new[] { -7f, 7f }) lines.Add((new List<Vector2> { new Vector2(x, -100f), new Vector2(x, 100f) }, 7f));
+            Assert.Greater((int)t.GetMethod("LevelAcrossRoads").Invoke(_built, new object[] { lines }), 0, "points moved");
+            for (float z = -90f; z <= 90f; z += 7f)
+                foreach (float x in new[] { -7f, 7f })
+                    for (float side = -3.5f; side <= 3.5f; side += 0.5f)
+                        Assert.AreEqual(40f + 0.4f * x, At(x + side, z), 0.45f, $"the road at x={x}, {side} m from its middle, z={z}");
+            Assert.AreEqual(40f + 0.4f * 30f, At(30f, 0f), 0.05f, "the slope beside them");
         }
 
         [Test]

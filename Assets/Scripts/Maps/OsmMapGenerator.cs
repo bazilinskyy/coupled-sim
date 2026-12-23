@@ -1924,6 +1924,8 @@ public partial class OsmMapGenerator
             }
             // (not at bridges: their ramps rise on purpose, and the decks run between their ends' ground)
             Terrain.SmoothRoads(profiles, bridges);
+            // (a map with corridors: its roads along slopes level across)
+            if (Area != null) Debug.Log($"OsmMap: {Terrain.LevelAcrossRoads(profiles)} points of the ground moved over 0.5 m to level roads that leaned to one side");
             // (on a flat map, its roads' profiles smoothed, the ground's 2.5 m cells do not rise through the streets: the
             // base ground 3 cm under them, not 15 cm; in Ghent the open paving between the streets lay 20 cm under them,
             // and a pavement's piece stood over it like a slab with a shadow under it)
