@@ -216,6 +216,64 @@ public sealed class TerrainHeight
         Debug.Log($"TerrainHeight: {roads.Count} road profiles smoothed ({changed} cells moved more than 5 cm, at most {most:F1} m)");
     }
 
+    /// <summary>
+    /// Levels the ground across roads that lean too far to one side: where a road runs along a slope, the model's ground rose
+    /// up to 6 m from one edge of the carriageway to the other (a parkway in New York, the trunk roads by Boulder), as
+    /// <see cref="SmoothRoads"/> leaves roads on hills alone. From 10 % on (wholly from 20 %) the ground across the road
+    /// comes to the height of its middle, and fades into the terrain 1 to 5 m beside it. Each point of the grid goes by the
+    /// road nearest to it, so two carriageways side by side keep their own heights. Returns the points moved over 0.5 m.
+    /// </summary>
+    public int LevelAcrossRoads(List<(List<Vector2> line, float width)> roads)
+    {
+        const float ds = 2f, flat = 1f, fade = 4f;
+        var edge = new float[_h.Length]; var target = new float[_h.Length]; var share = new float[_h.Length];
+        for (int c = 0; c < edge.Length; c++) edge[c] = flat + fade;
+        var pts = new List<Vector2>();
+        foreach (var (line, width) in roads)
+        {
+            pts.Clear();
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                float d = Vector2.Distance(line[i], line[i + 1]); int n = Mathf.Max(1, Mathf.CeilToInt(d / ds));
+                for (int k = 0; k < n; k++) pts.Add(Vector2.Lerp(line[i], line[i + 1], k / (float)n));
+            }
+            pts.Add(line[line.Count - 1]);
+            int m = pts.Count; float half = width / 2f;
+            var lean = new float[m];
+            for (int i = 0; i < m; i++)
+            {
+                var dir = (pts[Mathf.Min(i + 1, m - 1)] - pts[Mathf.Max(i - 1, 0)]).normalized; var side = new Vector2(dir.y, -dir.x) * half;
+                float mid = At(pts[i].x, pts[i].y), l = At(pts[i].x - side.x, pts[i].y - side.y), r = At(pts[i].x + side.x, pts[i].y + side.y);
+                lean[i] = Mathf.Clamp01((Mathf.Max(Mathf.Abs(l - mid), Mathf.Abs(r - mid)) / half - 0.1f) / 0.1f);
+            }
+            float reach = half + flat + fade;
+            for (int i = 0; i < m; i++)
+            {
+                // (eased in and out along the road, over 10 m)
+                float s = 0f; for (int k = -5; k <= 5; k++) if (i + k >= 0 && i + k < m) s = Mathf.Max(s, lean[i + k] * (1f - Mathf.Abs(k) / 6f));
+                var p = pts[i]; float mid = At(p.x, p.y);
+                int i0 = Mathf.Max(0, Mathf.CeilToInt((p.x - reach - _x0) / _step)), i1 = Mathf.Min(_nx - 1, Mathf.FloorToInt((p.x + reach - _x0) / _step));
+                int j0 = Mathf.Max(0, Mathf.CeilToInt((p.y - reach - _z0) / _step)), j1 = Mathf.Min(_nz - 1, Mathf.FloorToInt((p.y + reach - _z0) / _step));
+                for (int j = j0; j <= j1; j++)
+                    for (int ii = i0; ii <= i1; ii++)
+                    {
+                        float dx = _x0 + ii * _step - p.x, dz = _z0 + j * _step - p.y, d = Mathf.Sqrt(dx * dx + dz * dz) - half;
+                        int c = j * _nx + ii;
+                        if (d < edge[c]) { edge[c] = d; target[c] = mid; share[c] = s; }
+                    }
+            }
+        }
+        int moved = 0;
+        for (int c = 0; c < edge.Length; c++)
+        {
+            if (share[c] <= 0f) continue;
+            float v = Mathf.Lerp(_h[c], target[c], share[c] * Mathf.Clamp01(1f - (edge[c] - flat) / fade));
+            if (Mathf.Abs(v - _h[c]) > 0.5f) moved++;
+            _h[c] = v;
+        }
+        return moved;
+    }
+
     /// <summary>Moves the ground along a line of points (about a metre apart) up, or down, to their heights: fully within
     /// <paramref name="full"/> m of the line and less over <paramref name="fade"/> m more; never where
     /// <paramref name="keep"/> says so.</summary>
