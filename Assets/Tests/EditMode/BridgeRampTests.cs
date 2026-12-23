@@ -335,6 +335,30 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AParkOnACurvedSlopeLiesOnTheGroundAndEndsWithIt()
+        {
+            // a park over a wavy hillside, reaching far beyond the map: the ground showed through it in stripes, and it went on in the air
+            Build(Osm(
+                Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential") +
+                Node(3, -60, -60) + Node(4, 900, -60) + Node(5, 900, 70) + Node(6, -60, 70) + Way(11, new[] { 3, 4, 5, 6, 3 }, "leisure=park")),
+                (x, z) => x * 0.2f + 3f * Mathf.Sin(x / 5f) * Mathf.Cos(z / 6f));
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            int seen = 0, under = 0;
+            for (float x = -55f; x <= 100f; x += 1.3f)
+                for (float z = -55f; z <= 65f; z += 1.3f)
+                {
+                    var hits = Physics.RaycastAll(new Vector3(x, 90f, z), Vector3.down, 200f);
+                    if (!hits.Any(h => h.collider.name == "Green areas")) continue;
+                    seen++; if (hits.OrderBy(h => h.distance).First().collider.name.StartsWith("Ground")) under++;
+                }
+            Assert.Greater(seen, 5000); Assert.Less(under, seen / 100, $"places of {seen} where the ground shows through the park");
+            float half = (float)_gen.GetType().GetField("HalfSize").GetValue(_gen) + 40f;
+            foreach (var t in _root.GetComponentsInChildren<MeshFilter>().Where(t => t.name == "Green areas"))
+                { var v = t.sharedMesh.vertices; Assert.Less(t.sharedMesh.triangles.Max(k => v[k].x), half + 3f, "the park beyond the ground"); }
+        }
+
+        [Test]
         public void ARampNeverLowersTheGroundAndForkedDecksMeet()
         {
             var lift = Build(Osm(Node(1, -100, -120) + Node(2, -100, 120) + Way(10, new[] { 1, 2 }, "highway=residential")), (x, z) => x > 50f ? 5f : 0f);
