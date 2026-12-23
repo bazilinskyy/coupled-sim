@@ -146,18 +146,18 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drone_delft.mp4"><img src="ReadmeFiles/videos/drone_delft.jpg" alt="A drone over Delft"></a><br>🇳🇱&nbsp;<b>A drone over Delft</b><br><sub>Delft, Netherlands, 10:30 · drone pilot, chase view · 20 s, 15.5 MB<br>over the tiled roofs of the old town</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_barcelona.mp4"><img src="ReadmeFiles/videos/dusk_barcelona.jpg" alt="Evening in Barcelona"></a><br>🇪🇸&nbsp;<b>Evening in Barcelona</b><br><sub>Barcelona, Spain, 21:20 · driver, chase camera · 20 s, 20.7 MB<br>the windows lit</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_barcelona.mp4"><img src="ReadmeFiles/videos/dusk_barcelona.jpg" alt="Evening in Barcelona"></a><br>🇪🇸&nbsp;<b>Evening in Barcelona</b><br><sub>Barcelona, Spain, 21:20 · driver, chase camera · 20 s, 20.6 MB<br>the windows lit</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/rain_london.mp4"><img src="ReadmeFiles/videos/rain_london.jpg" alt="Heavy rain in London"></a><br>🇬🇧&nbsp;<b>Heavy rain in London</b><br><sub>London, UK, 17:30 · driver, driver's view · 20 s, 5.0 MB<br>left-hand traffic, from a right-hand drive car</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/snow_montreal.mp4"><img src="ReadmeFiles/videos/snow_montreal.jpg" alt="Snow in Montreal"></a><br>🇨🇦&nbsp;<b>Snow in Montreal</b><br><sub>Montreal, Canada, 15:00 · driver, chase camera · 20 s, 25.5 MB<br>light snow, driving on the autopilot</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/snow_montreal.mp4"><img src="ReadmeFiles/videos/snow_montreal.jpg" alt="Snow in Montreal"></a><br>🇨🇦&nbsp;<b>Snow in Montreal</b><br><sub>Montreal, Canada, 15:00 · driver, chase camera · 20 s, 34.2 MB<br>light snow, driving on the autopilot</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_newyork.mp4"><img src="ReadmeFiles/videos/dusk_newyork.jpg" alt="Dusk in Midtown New York"></a><br>🇺🇸&nbsp;<b>Dusk in Midtown New York</b><br><sub>New York, USA, 20:25 · driver, chase camera · 20 s, 16.9 MB<br>with the skyline around the map</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_sydney.mp4"><img src="ReadmeFiles/videos/dusk_sydney.jpg" alt="Dusk in Sydney"></a><br>🇦🇺&nbsp;<b>Dusk in Sydney</b><br><sub>Sydney, Australia, 16:50 · driver, chase camera · 20 s, 13.1 MB<br>left-hand traffic</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_newyork.mp4"><img src="ReadmeFiles/videos/dusk_newyork.jpg" alt="Dusk in Midtown New York"></a><br>🇺🇸&nbsp;<b>Dusk in Midtown New York</b><br><sub>New York, USA, 20:25 · driver, chase camera · 20 s, 15.7 MB<br>with the skyline around the map</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/dusk_sydney.mp4"><img src="ReadmeFiles/videos/dusk_sydney.jpg" alt="Dusk in Sydney"></a><br>🇦🇺&nbsp;<b>Dusk in Sydney</b><br><sub>Sydney, Australia, 16:50 · driver, chase camera · 20 s, 14.3 MB<br>left-hand traffic</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/moped_hcmc.mp4"><img src="ReadmeFiles/videos/moped_hcmc.jpg" alt="A moped in Ho Chi Minh City"></a><br>🇻🇳&nbsp;<b>A moped in Ho Chi Minh City</b><br><sub>Ho Chi Minh City, Vietnam, 17:30 · moped rider, chase camera · 20 s, 16.7 MB<br>at the evening rush, by the Nguyen Hue walking street</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/moped_hcmc.mp4"><img src="ReadmeFiles/videos/moped_hcmc.jpg" alt="A moped in Ho Chi Minh City"></a><br>🇻🇳&nbsp;<b>A moped in Ho Chi Minh City</b><br><sub>Ho Chi Minh City, Vietnam, 17:30 · moped rider, chase camera · 20 s, 16.4 MB<br>at the evening rush, by the Nguyen Hue walking street</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/escooter_tokyo.mp4"><img src="ReadmeFiles/videos/escooter_tokyo.jpg" alt="An e-scooter in Tokyo"></a><br>🇯🇵&nbsp;<b>An e-scooter in Tokyo</b><br><sub>Tokyo, Japan, 11:00 · e-scooter rider, chase camera · 20 s, 29.2 MB<br>left-hand traffic</sub></td>
 </tr>
 <tr>
@@ -165,7 +165,7 @@ The source code of the coupled simulator is released under the [MIT License](LIC
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/race_stellenbosch.mp4"><img src="ReadmeFiles/videos/race_stellenbosch.jpg" alt="A race cyclist in Stellenbosch"></a><br>🇿🇦&nbsp;<b>A race cyclist in Stellenbosch</b><br><sub>Stellenbosch, South Africa, 10:30 · race cyclist, chase camera · 20 s, 26.4 MB<br>on the road in the WTOS kit</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drive_saopaulo.mp4"><img src="ReadmeFiles/videos/drive_saopaulo.jpg" alt="Avenida Paulista, São Paulo"></a><br>🇧🇷&nbsp;<b>Avenida Paulista, São Paulo</b><br><sub>São Paulo, Brazil, 16:00 · driver, chase camera · 20 s, 27.0 MB<br>driving a Toyota Corolla through a junction and along the avenue</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-sim/releases/download/demo-videos/drive_saopaulo.mp4"><img src="ReadmeFiles/videos/drive_saopaulo.jpg" alt="Avenida Paulista, São Paulo"></a><br>🇧🇷&nbsp;<b>Avenida Paulista, São Paulo</b><br><sub>São Paulo, Brazil, 16:00 · driver, chase camera · 20 s, 25.6 MB<br>driving a Toyota Corolla through a junction and along the avenue</sub></td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
