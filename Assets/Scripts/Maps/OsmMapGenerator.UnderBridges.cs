@@ -134,6 +134,7 @@ public partial class OsmMapGenerator
 
     /// <summary>Footways and cycleways mapped as bridges of their own beside a road's: on its deck.</summary>
     public int FootwaysOnDecks;
+    readonly HashSet<OsmWay> _onRoadsDeck = new HashSet<OsmWay>();
 
     /// <summary>
     /// The height at a place on the deck that a footbridge or cycle bridge (its ways in order) shares with the road beside

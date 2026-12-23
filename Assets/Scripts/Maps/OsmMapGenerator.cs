@@ -1255,7 +1255,7 @@ public partial class OsmMapGenerator
                 var s0 = _pos[node0]; var s1 = _pos[node1];
                 if (Layer(first.w) >= 1 && !CarRoads.Contains(first.w.Tag("highway")) && DeckBeside(chain.Select(c => c.w).ToList(), carDecks) is Func<V2, float> beside)
                 {
-                    foreach (var (cw, _, _, _) in chain) _bridgeDecks[cw] = d => beside(PointAlong(cw, d));
+                    foreach (var (cw, _, _, _) in chain) { _bridgeDecks[cw] = d => beside(PointAlong(cw, d)); _onRoadsDeck.Add(cw); }
                     foreach (var (node, at, w0) in new[] { (node0, s0, first.w), (node1, s1, last.w) })
                         if (beside(at) > Terrain.At(at.X, at.Y) + 0.1f) foreach (var (l, half) in RoadsOnto(node, w0)) Ramp(l, half, beside(at));
                     FootwaysOnDecks++;
@@ -1703,7 +1703,10 @@ public partial class OsmMapGenerator
         Geometry2D.Strip(dense, 2f * (edge - 0.3f), 0, innerL, innerR);
         var depth = dense.Select(q => Mathf.Clamp(Terrain.Lift(q.X, q.Y, layer) - Terrain.At(q.X, q.Y) - 4.7f, 0.25f, 1.1f)).ToList();
         BridgePiers(dense, outerL, outerR, depth, layer);
-        const float top = 0f, parapet = 1.0f, uv = 4f;
+        // (a pavement mapped as a bridge of its own on a road's deck: its concrete a little under the road's, or it came
+        // through the road and its pavement in triangles, as at the end of Everton Terrace's bridge in Wellington)
+        float top = _onRoadsDeck.Contains(w) ? -0.15f : 0f;
+        const float parapet = 1.0f, uv = 4f;
         void Both(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
         {
             mb.Quad(a, b, c, d, new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v1), new Vector2(u1, v0));

@@ -371,6 +371,32 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void NoConcreteShowsThroughARoadBridgeWithItsPavementsMappedBeside()
+        {
+            // a bending bridge that climbs, its two pavements mapped as bridges of their own beside it, one going on past its end
+            float Ground(float x, float z) => z > 170f ? 30f : Mathf.Abs(x) < 30f ? 0f : 8f + 0.03f * x + Mathf.Abs(x) * 0.01f;
+            Build(Osm(
+                Node(1, 0, -120) + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, -34, 0) + Node(7, -8, 5) + Node(8, 14, 5) + Node(5, 34, 0) + Node(6, 120, 0) +
+                Node(31, -39, -5) + Node(32, -8, -0.8) + Node(33, 14, -0.8) + Node(34, 37, -6) + Node(41, -34, 6) + Node(42, -9, 11) + Node(43, 15, 11) + Node(44, 34, 6) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=residential") +
+                Way(12, new[] { 4, 7, 8, 5 }, "highway=residential", "bridge=yes", "layer=1", "sidewalk=both") + Way(13, new[] { 5, 6 }, "highway=residential") +
+                Way(14, new[] { 31, 32, 33, 34 }, "highway=footway", "bridge=yes", "layer=1") + Way(15, new[] { 41, 42, 43, 44 }, "highway=footway", "bridge=yes", "layer=1")), Ground);
+            Assert.AreEqual(2, (int)_gen.GetType().GetField("FootwaysOnDecks").GetValue(_gen), "the pavements on the road's deck");
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            int seen = 0, concrete = 0; var mid = new[] { new Vector2(-34, 0), new Vector2(-8, 5), new Vector2(14, 5), new Vector2(34, 0) };
+            for (int i = 0; i + 1 < mid.Length; i++)
+                for (float u = 0.02f; u < 1f; u += 0.01f)
+                    for (float off = -5f; off <= 5f; off += 0.25f)
+                    {
+                        var dir = (mid[i + 1] - mid[i]).normalized; var q = Vector2.Lerp(mid[i], mid[i + 1], u) + new Vector2(-dir.y, dir.x) * off;
+                        var hits = Physics.RaycastAll(new Vector3(q.x, 60f, q.y), Vector3.down, 100f).OrderBy(h => h.distance).ToList(); if (hits.Count == 0) continue;
+                        seen++; if (hits[0].collider.name.StartsWith("Bridge decks") && !hits[0].collider.name.Contains("asphalt")) concrete++;
+                    }
+            Assert.Greater(seen, 8000); Assert.Less(concrete, seen / 200, $"places of {seen} where concrete shows through the road or its pavements");
+        }
+
+        [Test]
         public void ASignOnABridgeWithoutPavementsStandsOnItsDeck()
         {
             // (it hung in the air 0.3 m past the deck's edge)
