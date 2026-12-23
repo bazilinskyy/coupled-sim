@@ -11,7 +11,7 @@ so that a change that makes the traffic worse is seen before it reaches a clip o
 `run` writes OUT/DATE/<scene>.log, OUT/DATE/report.json and OUT/DATE/report.md (with the change from the night
 before), and prints the report. It exits 1 when a scene fails one of the limits below.
 """
-import argparse, datetime, fcntl, json, os, re, shlex, subprocess, sys
+import argparse, datetime, fcntl, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 # limits a scene fails on
@@ -19,6 +19,7 @@ MAX_OVERLAP_FRAMES = 0          # frames in which two vehicles' bodies overlap
 MAX_STAND_STRETCH = 60          # longest the participant stands still at a time (s)
 MAX_CONTROLLER_SPAN = 100       # widest signal controller (m), as OsmMapGenerator's ClusterSpan
 MIN_SECONDS = 60               # game seconds a scene runs at least (a clip's window is shorter than a long red)
+PEDESTRIAN = 1                 # the role that walks (no autopilot log)
 IGNORED_EXCEPTIONS = ("DllNotFoundException: UnityOpenXR",)
 
 ROW = re.compile(r"^\| (\w+) \| (\d+) \| `([^`]*)` \| `([^`]*)` \| (\d+) / (\d+) \| [^|]* \|(.*)\|\s*$")
@@ -49,8 +50,12 @@ def measures(log_text):
     for key, words in (("over_step", "put over a step in the road"), ("fell", "fell under their lane")):
         n = re.findall(words + r" (\d+)", log_text)
         m[key] = int(n[-1]) if n else None
-    speeds = [float(v) for v in re.findall(r"TrafficDebug: participant t=[\d.]+ .*? v=([\d.]+)", log_text)]
+    # (once a second: a car's autopilot as "participant", a two-wheeler's as "rider")
+    moves = re.findall(r"TrafficDebug: (participant|rider) t=[\d.]+ .*? v=([\d.]+)", log_text)
+    speeds = [float(v) for _, v in moves]
+    m["participant"] = {"participant": "car", "rider": "rider"}[moves[0][0]] if moves else None
     m["samples"] = len(speeds)
+    m["mean_kmh"] = round(3.6 * sum(speeds) / len(speeds), 1) if speeds else None
     m["standing_s"] = sum(1 for v in speeds if v < 0.5)
     longest = run = 0
     for v in speeds:
@@ -77,8 +82,11 @@ def editor_only(stack):
     return "UnityEditor." in text and "Assets/" not in text
 
 
-def problems(m):
+def problems(m, role=None):
+    """What a scene fails on; with its role, also a car or rider whose speed was not logged (a pedestrian's never is)."""
     p = []
+    if role is not None and role != PEDESTRIAN and m["game_seconds"] is not None and m["participant"] is None:
+        p.append("the participant's speed was not logged")
     if m["game_seconds"] is None:
         p.append("no traffic report (did not run?)")
     if m["compile_errors"]:
@@ -112,10 +120,15 @@ def run_scene(sc, args, outdir):
         if gate: fcntl.flock(gate, fcntl.LOCK_EX)
         if editor: fcntl.flock(editor, fcntl.LOCK_SH)
         if gate: fcntl.flock(gate, fcntl.LOCK_UN); gate.close(); gate = None
-        for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
-            try: os.remove(Path(args.project) / f)
-            except FileNotFoundError: pass
-        subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200)
+        # (Unity now and then crashes within seconds of starting, in its licensing thread: such a start is tried again)
+        for attempt in range(3):
+            for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
+                try: os.remove(Path(args.project) / f)
+                except FileNotFoundError: pass
+            start = time.monotonic()
+            code = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200).returncode
+            if code >= 0 or time.monotonic() - start > 60: break
+            print(f"{sc['name']}: Unity crashed while starting (signal {-code}, attempt {attempt + 1})", flush=True)
     except subprocess.TimeoutExpired:
         pass
     finally:
@@ -125,14 +138,14 @@ def run_scene(sc, args, outdir):
 
 
 def table(results, before):
-    lines = ["| Scene | Overlap frames | Fell / put over a step | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|---|"]
+    lines = ["| Scene | Overlap frames | Fell / put over a step | Mean speed | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|---|---|"]
     for name, m in results.items():
         b = before.get(name, {})
         def d(k, fmt="{}"):
             v, w = m.get(k), b.get(k)
             s = "-" if v is None else fmt.format(v)
             return s + (f" (was {fmt.format(w)})" if w is not None and v is not None and w != v else "")
-        lines.append(f"| {name} | {d('overlap_frames')} | {d('fell')} / {d('over_step')} | {d('standing_s')} s ({d('longest_stand_s')} s) | "
+        lines.append(f"| {name} | {d('overlap_frames')} | {d('fell')} / {d('over_step')} | {d('mean_kmh')} km/h | {d('standing_s')} s ({d('longest_stand_s')} s) | "
                      f"{d('widest_controller_m', '{:.0f}')} m | {d('exceptions')} | {'; '.join(m['problems']) or 'none'} |")
     return "\n".join(lines)
 
@@ -169,7 +182,7 @@ def main():
     results = {}
     for sc in todo:
         m = measures(run_scene(sc, args, outdir))
-        m["problems"] = problems(m)
+        m["problems"] = problems(m, sc["role"])
         results[sc["name"]] = m
         print(f"{sc['name']}: {'; '.join(m['problems']) or 'fine'}", flush=True)
     earlier = sorted(d for d in args.out.iterdir() if d.is_dir() and d.name < day and (d / "report.json").exists())

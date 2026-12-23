@@ -621,6 +621,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         go.transform.SetParent(transform, false);
         go.SetActive(false);   // the circuit caches its points when it wakes up
         var c = go.AddComponent<WaypointCircuit>();
+        c.open = true;
         var items = new Transform[lane.Count];
         for (int i = 0; i < lane.Count; i++)
         {

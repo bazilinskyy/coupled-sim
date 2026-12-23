@@ -120,7 +120,7 @@ the road (places: `LaneSteps:` lines), how
 long the participant stood (in all, and longest at a time), the widest signal controller (`SignalSpan:` lines), the
 simulator's exceptions (not the editor's own), and the signals' greens, waits for green and main-road cycles
 (`SignalTimes:` lines: medians, 90th percentiles, longest; a wait counts from the first vehicle or pedestrian waiting
-for the green). A scene fails with overlaps, a fallen vehicle, a stand of over 60 s at a time, a controller wider than 100 m or an
+for the green). The participant is the car or the two-wheeler on the autopilot; a pedestrian's standing is not judged. A scene fails with overlaps, a fallen vehicle, a stand of over 60 s at a time, a controller wider than 100 m or an
 exception. `Tools/realism_nightly.sh` runs it on GitHub's master in a checkout of its own and keeps a report per night
 (`~/realism/DATE/report.md`, with the change from the night before); on lin5080 cron runs it at 02:30. To measure
 existing logs: `python3 Tools/realism_check.py report LOG...`.
