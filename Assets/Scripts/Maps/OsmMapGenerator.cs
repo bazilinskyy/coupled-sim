@@ -768,7 +768,8 @@ public partial class OsmMapGenerator
 
         /// <summary>A flat polygon. maxEdge &gt; 0: its triangles split until no edge is longer (on terrain, so the lift
         /// follows the ground inside large polygons, not only at their outline).</summary>
-        public void Polygon(List<V2> poly, float y, float uvScale, float maxEdge = 0f)
+        /// <param name="within">Leaves out the pieces wholly outside the square of this half size around the map's centre.</param>
+        public void Polygon(List<V2> poly, float y, float uvScale, float maxEdge = 0f, float within = float.MaxValue)
         {
             if (maxEdge > 0f) poly = Densify(poly, maxEdge);
             var tris = Geometry2D.Triangulate(poly);
@@ -776,7 +777,8 @@ public partial class OsmMapGenerator
             if (maxEdge > 0f) Refine(pts, tris, maxEdge);
             int b = V.Count;
             foreach (var p in pts) { V.Add(P(p, y)); UV.Add(new Vector2(p.X / uvScale, p.Y / uvScale)); }
-            for (int i = 0; i < tris.Count; i += 3) { T.Add(b + tris[i]); T.Add(b + tris[i + 2]); T.Add(b + tris[i + 1]); }
+            bool Out(int k) => Math.Abs(pts[tris[k]].X) > within || Math.Abs(pts[tris[k]].Y) > within;
+            for (int i = 0; i < tris.Count; i += 3) if (!(Out(i) && Out(i + 1) && Out(i + 2))) { T.Add(b + tris[i]); T.Add(b + tris[i + 2]); T.Add(b + tris[i + 1]); }
         }
 
         /// <summary>The outline with each edge in equal pieces of at most maxEdge: neighbours that share an edge (the
@@ -1761,6 +1763,9 @@ public partial class OsmMapGenerator
 
     readonly List<MeshBuilder> _grassMeshes = new List<MeshBuilder>();
 
+    /// <summary>The base ground's squares on terrain: where the first starts (x and z) and their size (m; 0: no terrain).</summary>
+    public float GroundOrigin, GroundSquare;
+
     public void Build(Transform root)
     {
         var world = new GameObject("World").transform;
@@ -1950,6 +1955,8 @@ public partial class OsmMapGenerator
         int tiles = Mathf.CeilToInt(2 * h / (Terrain != null || waterPolys.Count > 0 ? 10f : 100f));
         float step = 2 * h / tiles, gy = Terrain != null ? -0.03f : 0f;
         Vector2 Uv(float x, float z) => new Vector2((x + h) / 4f, (z + h) / 4f);
+        // (the size of its squares, for what lies on it: TerrainHeight.Apply)
+        GroundOrigin = -h; GroundSquare = Terrain != null ? step / Mathf.Max(1, Mathf.CeilToInt(step / (Area != null ? 5f : 2.5f))) : 0f;
         void GroundQuad(float x0, float z0, float x1, float z1)
         {
             // (5 m on a map with corridors: kilometres of them in 2.5 m cells ran out of memory)
@@ -2112,7 +2119,10 @@ public partial class OsmMapGenerator
             var poly = Line(w);
             if (poly.Count < 4 || !poly.Any(Inside)) continue;
             poly.RemoveAt(poly.Count - 1);
-            green.Polygon(poly, 0.006f, 4f, Terrain != null ? 8f : 0f);   // just above the ground, under the paths and roads through parks
+            // just above the ground, under the paths and roads through parks (on terrain in pieces as small as the ground's: of
+            // 8 m, they cut through the ground on curved slopes, a park in ragged stripes; and to the ground's edge: a hill's
+            // wood reached on over the map's end, a green slab in the air)
+            green.Polygon(poly, 0.006f, 4f, Terrain == null ? 0f : Area != null ? 8f : 2.5f, Terrain != null && Area == null ? h : float.MaxValue);
         }
         Emit(world, "Green areas", green, grass, true);
         _grassMeshes.Add(green);

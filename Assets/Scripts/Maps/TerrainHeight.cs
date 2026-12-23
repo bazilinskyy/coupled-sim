@@ -382,6 +382,18 @@ public sealed class TerrainHeight
         return At(x, z);
     }
 
+    /// <summary>The height of the map's base ground at a point, as its two triangles a square (from corner to corner) lie on
+    /// the terrain: on a slope that curves, a little off the terrain's own height there.</summary>
+    public float GroundFace(float x, float z, float origin, float square)
+    {
+        float u = (x - origin) / square, v = (z - origin) / square;
+        float x0 = origin + Mathf.Floor(u) * square, z0 = origin + Mathf.Floor(v) * square;
+        u -= Mathf.Floor(u); v -= Mathf.Floor(v);
+        float a = Lift(x0, z0, 0), c = Lift(x0 + square, z0 + square, 0);
+        return v >= u ? a + (Lift(x0, z0 + square, 0) - a) * v + (c - Lift(x0, z0 + square, 0)) * u
+                      : a + (Lift(x0 + square, z0, 0) - a) * u + (c - Lift(x0 + square, z0, 0)) * v;
+    }
+
     const float ClearCell = 2f;
 
     /// <summary>Part of the map's buildings (under its "Buildings" object: walls, roofs, cornices, passages, lettering).</summary>
@@ -479,6 +491,8 @@ public sealed class TerrainHeight
                     // (on a map with corridors also the parks and grass, just above the ground: under the roads through them)
                     bool ground = t.name == "Ground" || t.name.StartsWith("Ground ") || (clearance != null && t.name == "Green areas");
                     float extra = ground ? -GroundDrop : 0f;
+                    // lawns, bare earth: never under the ground they lie on (it showed through them in patches on curved slopes)
+                    bool overlay = gen.GroundSquare > 0f && (t.name == "Ground lawn" || t.name == "Ground soil" || t.name.StartsWith("Ground open") || t.name == "Green areas");
                     // a building as one piece, by its own lift (BuildingLifts): by the terrain under each vertex its walls bent
                     bool building = InBuildings(t);
                     int layer = 0;
@@ -493,6 +507,7 @@ public sealed class TerrainHeight
                         w.y += surroundings ? Min - 0.5f
                             : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
+                        if (overlay) w.y = Mathf.Max(w.y, l2w.MultiplyPoint3x4(v[i]).y + GroundFace(w.x, w.z, gen.GroundOrigin, gen.GroundSquare) - GroundDrop);
                         if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         if (ground && _lowered.Count > 0) w.y = Mathf.Min(w.y, LoweredRoadAt(w.x, w.z) - GroundDrop);
