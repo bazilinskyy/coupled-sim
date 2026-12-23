@@ -11,7 +11,7 @@ namespace CoupledSim.Tests
         static Type TypeNamed(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).FirstOrDefault(t => t != null);
 
         GameObject _root;
-        [TearDown] public void TearDown() { if (_root != null) UnityEngine.Object.DestroyImmediate(_root); }
+        [TearDown] public void TearDown() { BuiltMap.Free(ref _root); }
 
         // a building 0.00009° of latitude deep (10 m) and 0.00018° of longitude long (15.3 m) in Boulder
         static string HouseXml(string tags, double dLat = 0.00009, double dLon = 0.00018) =>
@@ -75,9 +75,25 @@ namespace CoupledSim.Tests
         {
             var gen = Build(HouseXml("<tag k=\"building\" v=\"apartments\"/><tag k=\"building:levels\" v=\"5\"/>"));
             Assert.AreEqual(0, Field(gen, "PitchedRoofs"));
-            UnityEngine.Object.DestroyImmediate(_root);
+            BuiltMap.Free(ref _root);
             gen = Build(HouseXml("<tag k=\"building\" v=\"house\"/>", 0.0003, 0.0004));   // (33 m deep)
             Assert.AreEqual(0, Field(gen, "PitchedRoofs"), "a 'house' 33 m deep is no house");
+        }
+
+        [Test]
+        public void AFreedMapLeavesNothingInMemory()
+        {
+            // (the test run built up the meshes and textures of every map until it ran out of memory)
+            const string house = "<tag k=\"building\" v=\"house\"/><tag k=\"building:levels\" v=\"2\"/>";
+            int Left<T>() where T : UnityEngine.Object => Resources.FindObjectsOfTypeAll<T>().Length;
+            Build(HouseXml(house)); BuiltMap.Free(ref _root);   // (fills the textures shared by all maps, which stay)
+            int meshes = Left<Mesh>(), textures = Left<Texture2D>(), materials = Left<Material>();
+            Build(HouseXml(house));
+            Assert.Greater(Left<Mesh>(), meshes, "the map has meshes of its own");
+            BuiltMap.Free(ref _root);
+            Assert.LessOrEqual(Left<Mesh>(), meshes, "meshes left behind");
+            Assert.LessOrEqual(Left<Texture2D>(), textures, "textures left behind");
+            Assert.LessOrEqual(Left<Material>(), materials, "materials left behind");
         }
 
         [Test]
