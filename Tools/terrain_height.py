@@ -363,6 +363,9 @@ def linz_prefix_sampler(prefix):
                         ti = r * ntx + c; rf.seek(pg.dataoffsets[ti]); raw = rf.read(pg.databytecounts[ti])
                         t = np.asarray(imagecodecs.lerc_decode(raw) if pg.compression == 34887 else pg.decode(raw, ti)[0], dtype=np.float64).squeeze()
                         a[(r - r0) * tw:(r - r0 + 1) * tw, (c - c0) * tw:(c - c0 + 1) * tw] = t[:tw, :tw]
+                # (the blocks at a sheet's edge are padded with zeros beyond it: not ground at sea level, or the next sheet's
+                # heights there were left out, and the south of Wellington's map lay flat at 0 m, 50 m under The Terrace)
+                a = a[:pg.imagelength - r0 * tw, :pg.imagewidth - c0 * tw]
                 a[a < -1000] = np.nan
                 rasters.append((a, (x0 + c0 * tw * sx, y0 - r0 * tw * sy, sx, sy)))
                 print("  LINZ", u.rsplit("/", 1)[-1], a.shape)
