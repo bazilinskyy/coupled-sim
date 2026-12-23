@@ -223,7 +223,8 @@ public sealed class TerrainHeight
     // of the map: over all pieces Boulder and Eindhoven, with their corridors' bridges, took minutes to be lifted)
     readonly Dictionary<long, List<int>> _bridgeCells = new Dictionary<long, List<int>>();
     const float BridgeCell = 16f;
-    static long CellKey(int x, int z) => ((long)x << 32) ^ (uint)z;
+    // (not x << 32 ^ z: a long's hash is its halves xor-ed, so x ^ z, the same for a whole diagonal of cells)
+    static long CellKey(int x, int z) => x * 4000037L + z;
 
     void AddPiece(Bridge b)
     {
@@ -362,7 +363,7 @@ public sealed class TerrainHeight
                         {
                             float d2 = (dx * dx + dz * dz) * ClearCell * ClearCell;
                             if (d2 > reach * reach) continue;
-                            long k = ((long)(cx + dx) << 32) ^ (uint)(cz + dz);
+                            long k = CellKey(cx + dx, cz + dz);
                             if (!clearance.TryGetValue(k, out var e) || d2 < e.d2) clearance[k] = (d2, low);
                         }
                     }
@@ -404,7 +405,7 @@ public sealed class TerrainHeight
                         w.y += surroundings ? Min - 0.5f
                             : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
-                        if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
+                        if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         var lifted = w2l.MultiplyPoint3x4(w);
                         if (float.IsFinite(lifted.x) && float.IsFinite(lifted.y) && float.IsFinite(lifted.z)) v[i] = lifted;
