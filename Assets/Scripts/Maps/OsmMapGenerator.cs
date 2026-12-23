@@ -2413,6 +2413,10 @@ public partial class OsmMapGenerator
             if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : Get(decksAll), w, line, deckWidth, bi);
             if (bi > 0 && CarRoads.Contains(hw)) SlabsBeyondEnds(Get(deckTopsAll), w);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
+            // (a road lowered under a bridge: its own surface and markings stay at its middle's height where the slope up to
+            // the bridge's end begins within its width)
+            var level = bi == 0 && Terrain != null && _loweredWays.Contains(w)
+                ? new[] { roads, brickRoads, cobbleRoads, gravelRoads, cycleLanes, marks, yellowMarks, _patches, _manholes, _puddles }.Select(b => (b, from: b.V.Count)).ToList() : null;
             if (CarRoads.Contains(hw))
             {
                 float width = RoadWidth(w);
@@ -2578,6 +2582,7 @@ public partial class OsmMapGenerator
                     foreach (var part in bi == 0 && lift == 0f ? WalkingLineOffCarriageways(line, true) : new List<List<V2>> { line })
                         Pavements.Add(part.Select(p => P(p, 0.05f + lift)).ToList());
             }
+            if (level != null) foreach (var (b, from) in level) for (int k = from; k < b.V.Count; k++) Terrain.KeepLevel(b.V[k]);
             if (bi > 0)
             {
                 for (int k = pavementsBefore; k < Pavements.Count; k++) BridgeLines[Pavements[k]] = bi;
@@ -5558,6 +5563,9 @@ public partial class OsmMapGenerator
 
     // repair patches and manhole covers on asphalt roads, and puddles that show in the rain
     readonly MeshBuilder _patches = new MeshBuilder(), _manholes = new MeshBuilder(), _puddles = new MeshBuilder();
+
+    // the ways lowered under bridges (LowerUnderBridges)
+    readonly HashSet<OsmWay> _loweredWays = new HashSet<OsmWay>();
 
     void RoadDetails(List<V2> line, float width, float y, long seed, RoadSurface surface)
     {

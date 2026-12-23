@@ -94,6 +94,7 @@ public partial class OsmMapGenerator
         {
             Shape(line, heights, half, ways, false);
             Terrain.KeepGroundUnder(line.Select(q => new Vector2(q.X, q.Y)), half);
+            _loweredWays.UnionWith(ways);
         }
         UnderBridgesLowered = moves.Count;
         moves.Clear();

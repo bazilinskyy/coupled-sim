@@ -91,6 +91,7 @@ namespace CoupledSim.Tests
             }
 
             int objects = 0, off = 0, signals = 0, badSignals = 0;
+            var feet = (System.Collections.IDictionary)gen.GetType().GetField("Feet").GetValue(gen);
             var worst = new List<string>();
             void Visit(Transform t)
             {
@@ -99,9 +100,12 @@ namespace CoupledSim.Tests
                 {
                     if (carSignal != null && t.GetComponent(carSignal) != null)
                     {
-                        // a signal head over the road, 5 m up
+                        // a signal head over the road, 5 m above its pole's foot, and clear of the road under it (which may lie
+                        // a little lower or higher there: the arm to a turn lane's head is 7 m long)
                         signals++;
-                        if (!Ground(t.position - Vector3.up * 5f, out var gy) || Mathf.Abs(t.position.y - gy - 5f) > 0.8f) { badSignals++; if (worst.Count < 12) worst.Add($"{t.name} at {t.position}: {t.position.y - gy:F1} m over the ground"); }
+                        var pole = (System.Numerics.Vector2)feet[t];
+                        if (!Ground(new Vector3(pole.X, t.position.y - 5f, pole.Y), out var gy) || Mathf.Abs(t.position.y - gy - 5f) > 0.8f
+                            || !Ground(t.position - Vector3.up * 5f, out gy) || t.position.y - gy < 3.9f || t.position.y - gy > 7f) { badSignals++; if (worst.Count < 12) worst.Add($"{t.name} at {t.position}: {t.position.y - gy:F1} m over the ground"); }
                         return;
                     }
                     if (pedSignal != null && t.GetComponent(pedSignal) != null)
