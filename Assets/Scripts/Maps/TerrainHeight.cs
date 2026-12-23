@@ -219,6 +219,27 @@ public sealed class TerrainHeight
 
     struct Bridge { public Vector2 A, B; public float HalfWidth, HA, HB; public int Layer; public bool OpenEnd; }
     readonly List<Bridge> _bridges = new List<Bridge>();
+    // the pieces whose footprint may reach into each 16 m cell, in the order they were added (Lift asks for every vertex
+    // of the map: over all pieces Boulder and Eindhoven, with their corridors' bridges, took minutes to be lifted)
+    readonly Dictionary<long, List<int>> _bridgeCells = new Dictionary<long, List<int>>();
+    const float BridgeCell = 16f;
+    // (not x << 32 ^ z: a long's hash is its halves xor-ed, so x ^ z, the same for a whole diagonal of cells)
+    static long CellKey(int x, int z) => x * 4000037L + z;
+
+    void AddPiece(Bridge b)
+    {
+        int n = _bridges.Count;
+        _bridges.Add(b);
+        float r = b.HalfWidth + 0.1f;
+        int x0 = Mathf.FloorToInt((Mathf.Min(b.A.x, b.B.x) - r) / BridgeCell), x1 = Mathf.FloorToInt((Mathf.Max(b.A.x, b.B.x) + r) / BridgeCell);
+        int z0 = Mathf.FloorToInt((Mathf.Min(b.A.y, b.B.y) - r) / BridgeCell), z1 = Mathf.FloorToInt((Mathf.Max(b.A.y, b.B.y) + r) / BridgeCell);
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+            {
+                if (!_bridgeCells.TryGetValue(CellKey(x, z), out var l)) _bridgeCells[CellKey(x, z)] = l = new List<int>();
+                l.Add(n);
+            }
+    }
 
     /// <summary>A bridge from its line; <paramref name="layer"/> 1 and up: above other roads or the ground: it lifts only the geometry
     /// of its own layer (the generator's "... bridge L{layer}" meshes and that layer's lines), not what passes under it (nor
@@ -234,7 +255,7 @@ public sealed class TerrainHeight
         for (int i = 0; i + 1 < line.Count; i++)
         {
             float seg = Vector2.Distance(line[i], line[i + 1]);
-            _bridges.Add(new Bridge { A = line[i], B = line[i + 1], HalfWidth = width / 2f + 1.5f,
+            AddPiece(new Bridge { A = line[i], B = line[i + 1], HalfWidth = width / 2f + 1.5f,
                 HA = Mathf.Lerp(ha, hb, total > 0 ? run / total : 0), HB = Mathf.Lerp(ha, hb, total > 0 ? (run + seg) / total : 1), Layer = Mathf.Max(0, layer), OpenEnd = openEnd && i + 2 == line.Count });
             run += seg;
         }
@@ -249,12 +270,14 @@ public sealed class TerrainHeight
 
     public float Lift(float x, float z, int layer)
     {
+        if (!_bridgeCells.TryGetValue(CellKey(Mathf.FloorToInt(x / BridgeCell), Mathf.FloorToInt(z / BridgeCell)), out var near)) return At(x, z);
         var p = new Vector2(x, z);
         // the nearest piece of deck (a bridge is in pieces of a few metres, each with its own slope: the first whose
         // footprint holds the point gave the height at its end to points over the next piece, a metre off on a slope)
         float? own = null, any = null; float ownD = float.MaxValue, anyD = float.MaxValue;
-        foreach (var b in _bridges)
+        foreach (var i in near)
         {
+            var b = _bridges[i];
             if (b.Layer != 0 && b.Layer != layer) continue;
             var ab = b.B - b.A; float l2 = ab.sqrMagnitude;
             float t = l2 > 1e-6f ? Vector2.Dot(p - b.A, ab) / l2 : 0f;
@@ -284,6 +307,9 @@ public sealed class TerrainHeight
     public void Apply(Transform root, OsmMapGenerator gen)
     {
         int meshes = 0, objects = 0, placed = 0, nonFinite = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long lastMs = 0, liftMs = 0, normalsMs = 0, colliderMs = 0;
+        long Lap() { long t = clock.ElapsedMilliseconds, d = t - lastMs; lastMs = t; return d; }
         // the surfaces things stand on (not buildings), to set each placed object on the one under it afterwards
         var surfaces = new HashSet<Collider>();
         foreach (var go in gen.EmittedMeshes)
@@ -312,6 +338,7 @@ public sealed class TerrainHeight
         }
         Physics.SyncTransforms();
         Collect(root);
+        long collectMs = Lap();
         // a map with corridors (roads cut into slopes, on embankments): near a car road the ground stays under the nearest
         // road's lower edge, so the 10 m ground tiles, straight between their corners, do not rise through the asphalt
         Dictionary<long, (float d2, float low)> clearance = null;
@@ -336,7 +363,7 @@ public sealed class TerrainHeight
                         {
                             float d2 = (dx * dx + dz * dz) * ClearCell * ClearCell;
                             if (d2 > reach * reach) continue;
-                            long k = ((long)(cx + dx) << 32) ^ (uint)(cz + dz);
+                            long k = CellKey(cx + dx, cz + dz);
                             if (!clearance.TryGetValue(k, out var e) || d2 < e.d2) clearance[k] = (d2, low);
                         }
                     }
@@ -351,6 +378,7 @@ public sealed class TerrainHeight
                 var mf = t.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
+                    Lap();
                     var m = mf.sharedMesh;
                     var v = m.vertices;
                     var l2w = t.localToWorldMatrix; var w2l = t.worldToLocalMatrix;
@@ -377,17 +405,20 @@ public sealed class TerrainHeight
                         w.y += surroundings ? Min - 0.5f
                             : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
-                        if (ground && clearance != null && clearance.TryGetValue(((long)Mathf.FloorToInt(w.x / ClearCell) << 32) ^ (uint)Mathf.FloorToInt(w.z / ClearCell), out var under))
+                        if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
                         var lifted = w2l.MultiplyPoint3x4(w);
                         if (float.IsFinite(lifted.x) && float.IsFinite(lifted.y) && float.IsFinite(lifted.z)) v[i] = lifted;
                         else nonFinite++;
                     }
                     m.vertices = v;
+                    liftMs += Lap();
                     if (t.name != "Grass blades") m.RecalculateNormals();   // (the blades keep their upward normals: lit as the lawn under them)
                     m.RecalculateBounds();
+                    normalsMs += Lap();
                     var mc = t.GetComponent<MeshCollider>();
                     if (mc != null) { mc.sharedMesh = null; mc.sharedMesh = m; }
+                    colliderMs += Lap();
                     meshes++;
                 }
                 return;
@@ -399,6 +430,7 @@ public sealed class TerrainHeight
         // placed objects (anything with more than a Transform: trees, lamps, signs, props, parked cars) moved as a whole:
         // onto the lifted surface that was under them (the ground follows the terrain in 10 m tiles, so the terrain's
         // own height at an object's foot can be off it by a fraction of a metre on slopes), else by the terrain there
+        Lap();
         Physics.SyncTransforms();
         foreach (var (t, offset, onSurface) in things)
         {
@@ -409,11 +441,13 @@ public sealed class TerrainHeight
             objects++;
             if (s1.HasValue) placed++;
         }
+        long objectsMs = Lap();
         void LiftLine(List<Vector3> line, int layer) { for (int i = 0; i < line.Count; i++) { var q = line[i]; line[i] = new Vector3(q.x, q.y + Lift(q.x, q.z, layer), q.z); } }
         foreach (var r in gen.Roads) LiftLine(r.Line, r.BridgeLayer);
         foreach (var l in gen.CyclePaths) LiftLine(l, gen.BridgeLines.TryGetValue(l, out var ly) ? ly : 0);
         foreach (var l in gen.Pavements) LiftLine(l, gen.BridgeLines.TryGetValue(l, out var ly) ? ly : 0);
         if (nonFinite > 0) Debug.LogWarning($"TerrainHeight: {nonFinite} vertices not lifted (the terrain gave no number there)");
-        Debug.Log($"TerrainHeight: map lifted onto the terrain ({Min:F1} .. {Max:F1} m around the centre; {meshes} surfaces, {objects} objects ({placed} set on the surface under them), {_bridges.Count} bridge segments): {Credit}");
+        Debug.Log($"TerrainHeight: map lifted onto the terrain ({Min:F1} .. {Max:F1} m around the centre; {meshes} surfaces, {objects} objects ({placed} set on the surface under them), {_bridges.Count} bridge segments) in {clock.Elapsed.TotalSeconds:F1} s: {Credit}");
+        Debug.Log($"TerrainHeight: seconds for the objects' places {collectMs / 1000f:F1}, the surfaces' heights {liftMs / 1000f:F1}, their normals {normalsMs / 1000f:F1}, their colliders {colliderMs / 1000f:F1}, the objects set down {objectsMs / 1000f:F1}");
     }
 }

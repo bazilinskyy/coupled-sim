@@ -33,6 +33,7 @@ namespace CoupledSim.Tests
             $"<osm><bounds minlat=\"{Lat - 0.0015}\" minlon=\"{Lon - 0.0025}\" maxlat=\"{Lat + 0.0015}\" maxlon=\"{Lon + 0.0025}\"/>") + inner + "</osm>";
 
         /// <summary>The map on flat ground; returns the height a point of a layer is lifted by.</summary>
+        object _built;
         Func<float, float, int, float> Build(string xml)
         {
             _terrain = Path.Combine(Path.GetTempPath(), $"ramp-test-{Guid.NewGuid():N}.height.bin.gz");
@@ -53,6 +54,7 @@ namespace CoupledSim.Tests
             gen.GetType().GetMethod("Build").Invoke(gen, new object[] { _root.transform });
             var terrain = gen.GetType().GetProperty("Terrain").GetValue(gen);
             Assert.IsNotNull(terrain, "the test's terrain");
+            _built = terrain;
             var lift = terrain.GetType().GetMethod("Lift", new[] { typeof(float), typeof(float), typeof(int) });
             return (x, z, layer) => (float)lift.Invoke(terrain, new object[] { x, z, layer });
         }
@@ -91,6 +93,44 @@ namespace CoupledSim.Tests
                 before = h;
             }
             Assert.AreEqual(0f, before, 1e-3f, "down on the ground");
+        }
+
+        [Test]
+        public void APointIsLiftedByTheNearestDeckAmongMany()
+        {
+            // (Lift looks only at the bridges in the point's 16 m cell: the same as looking at every one of them)
+            var lift = Build(Osm(Node(1, 0, -120) + Node(2, 0, 120) + Way(10, new[] { 1, 2 }, "highway=residential")));
+            var add = _built.GetType().GetMethod("AddBridge");
+            var rng = new System.Random(5);
+            float R(float lo, float hi) => lo + (float)rng.NextDouble() * (hi - lo);
+            var decks = new System.Collections.Generic.List<(Vector2 a, Vector2 b, float half, float ha, float hb, int layer, bool open)>();
+            for (int i = 0; i < 250; i++)
+            {
+                var a = new Vector2(R(-150f, 150f), R(-150f, 150f)); var b = a + new Vector2(R(-40f, 40f), R(-40f, 40f));
+                float width = R(2f, 14f), ha = R(1f, 9f), hb = R(1f, 9f); int layer = rng.Next(3); bool open = rng.Next(3) == 0;
+                add.Invoke(_built, new object[] { new System.Collections.Generic.List<Vector2> { a, b }, width, layer, (float?)ha, (float?)hb, open });
+                decks.Add((a, b, width / 2f + 1.5f, ha, hb, layer, open));
+            }
+            int onDeck = 0;
+            for (int i = 0; i < 4000; i++)
+            {
+                var p = new Vector2(R(-190f, 190f), R(-190f, 190f)); int layer = rng.Next(3);
+                float own = 0f, any = 0f, ownD = float.MaxValue, anyD = float.MaxValue;
+                foreach (var d in decks)
+                {
+                    if (d.layer != 0 && d.layer != layer) continue;
+                    var ab = d.b - d.a; float t = Vector2.Dot(p - d.a, ab) / ab.sqrMagnitude;
+                    if (d.open && t > 1f) continue;
+                    t = Mathf.Clamp01(t); float d2 = (d.a + ab * t - p).sqrMagnitude;
+                    if (d2 >= d.half * d.half) continue;
+                    if (d.layer == layer && layer > 0) { if (d2 < ownD) { ownD = d2; own = Mathf.Lerp(d.ha, d.hb, t); } }
+                    else if (d2 < anyD) { anyD = d2; any = Mathf.Lerp(d.ha, d.hb, t); }
+                }
+                float expected = ownD < float.MaxValue ? own : any;
+                if (expected > 0f) onDeck++;
+                Assert.AreEqual(expected, lift(p.x, p.y, layer), 1e-3f, $"layer {layer} at {p}");
+            }
+            Assert.Greater(onDeck, 1000, "points on decks");
         }
 
         [Test]
