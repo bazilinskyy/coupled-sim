@@ -2,7 +2,9 @@
 """
 Real 3D buildings for a map from open laser scans, where no open 3D city model exists in a usable format:
 - the buildings' footprints (OpenStreetMap; for Ghent the Flemish large-scale base map, GRB "GBG", Digitaal Vlaanderen);
-- the height of every point of every roof: the surface model minus the terrain model of a laser scan.
+- the height of every point of every roof: the surface model of a laser scan, above the lowest ground under the building's
+  walls (the simulator lifts a building as one piece by that height, BuildingLifts). The height above the ground right
+  under each point tilted every flat roof on a hillside, against the hill.
 Up to four roof planes are fitted to each building's scan (RANSAC); the roof is the lowest of them (gables, hips,
 pyramids, flat), the nearest one where a flat roof has several levels, or flat at the measured height. Written as
 Assets/StreamingAssets/Maps/{map}.buildings.bin.gz ("B3DL", the format of Tools/citygml_buildings.py), which the
@@ -149,8 +151,9 @@ def fit_planes(x, y, h, rng, tol=0.3):
     return planes
 
 
-def building(rings, height, rng):
-    """(roof kind, year, vertices, walls, roofs) of one footprint, or None."""
+def building(rings, height, surface, ground, rng):
+    """(roof kind, year, vertices, walls, roofs) of one footprint, or None: height(x, y) is how high the scan's surface is
+    above the ground there; surface(x, y) and ground(x, y): the scan and the map's terrain, above the map's centre."""
     lat0, lon0 = building.centre
     P, area = ring_local(rings[0], lat0, lon0, True)               # outside to the right of each edge
     if area < 12: return None
@@ -174,8 +177,13 @@ def building(rings, height, rng):
     ok = ~np.isnan(fh)
     if ok.mean() < 0.7: return None
     fx, fy, fh = fx[ok], fy[ok], fh[ok]
+    if not (2.0 < float(np.median(fh)) < 120): return None
+    # above the lowest ground under the walls, as BuildingLifts takes it (at the wall's feet, every metre)
+    foot = np.array([(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for R in [P] + holes for a, b in zip(R, R[1:] + R[:1])
+                     for t in np.arange(0, 1, 1.0 / max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / STEP)))])
+    low = float(ground(foot[:, 0], foot[:, 1]).min())
+    fh = surface(fx, fy) - low
     med = float(np.median(fh))
-    if not (2.0 < med < 120): return None
     hi = float(np.percentile(fh, 98))
     planes = fit_planes(fx, fy, fh, rng)
     # the roof: the lowest of its planes (gables, hips, pyramids, flat), else the plane nearest the scan at each
@@ -294,6 +302,13 @@ SOURCES = {
 }
 
 
+def map_terrain(name):
+    """The map's terrain file: x and z of its first point, its step (m) and its heights (rows along x)."""
+    d = gzip.open(os.path.join(MAPS, name + ".height.bin.gz")).read()
+    x0, z0, step, nx, nz, credit = struct.unpack_from("<fffiii", d, 20)
+    return x0, z0, step, np.frombuffer(d, "<f4", nx * nz, 44 + credit).reshape(nz, nx)
+
+
 def main():
     name = sys.argv[1] if len(sys.argv) > 1 else "Ghent"
     if name not in SOURCES: sys.exit("no laser scan source for %s (%s)" % (name, ", ".join(SOURCES)))
@@ -310,11 +325,20 @@ def main():
     gxs = np.arange(xa, xb, res); gys = np.arange(ya, yb, res)
     GX, GY = np.meshgrid(gxs, gys)
     GLA = lat0 + GY / 111320.0; GLO = lon0 + GX / (111320.0 * math.cos(math.radians(lat0)))
-    NDSM = src["dsm"]()(GLA, GLO) - src["dtm"]()(GLA, GLO)
+    DSM, DTM = src["dsm"]()(GLA, GLO), src["dtm"]()(GLA, GLO)
     del GX, GY, GLA, GLO
+    NDSM = DSM - DTM
+    # the map's own terrain (Tools/terrain_height.py: smoothed, 0 at the map's centre), and the scan above the same level
+    hx, hz, hstep, H = map_terrain(name)
+    def ground(x, y):
+        return map_coordinates(H, [(np.asarray(y) - hz) / hstep, (np.asarray(x) - hx) / hstep], order=1, mode="nearest")
+    sample = (slice(None, None, 20), slice(None, None, 20))
+    DSM -= np.nanmedian(DTM[sample] - ground(*np.meshgrid(gxs[sample[1]], gys[sample[0]])))
+    del DTM
     print("  height grid %d x %d" % NDSM.shape[::-1])
-    def height(x, y):
-        return map_coordinates(NDSM, [(np.asarray(y) - ya) / res, (np.asarray(x) - xa) / res], order=1, cval=np.nan)
+    def at(grid):
+        return lambda x, y: map_coordinates(grid, [(np.asarray(y) - ya) / res, (np.asarray(x) - xa) / res], order=1, cval=np.nan)
+    height, surface = at(NDSM), at(DSM)
     rng = np.random.default_rng(1)
     building.centre = (lat0, lon0)
     buildings = []
@@ -322,7 +346,7 @@ def main():
         g = f["geometry"]
         polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
         for rings in polys:
-            b = building(rings, height, rng)
+            b = building(rings, height, surface, ground, rng)
             if b: buildings.append(b)
     out = os.path.join(MAPS, "%s.buildings.bin.gz" % name)
     with gzip.open(out, "wb") as fo:
