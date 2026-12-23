@@ -151,6 +151,63 @@ def fit_planes(x, y, h, rng, tol=0.3):
     return planes
 
 
+def roof_triangles(pts, inside):
+    """The triangles between a roof's points that lie in its footprint, counter-clockwise from above. Tested at their middle and
+    just inside each side's middle: right on it, a side along a wall counted as outside every so often, and the roofs' edges
+    were saw-toothed, 4 to 8 % of their area missing."""
+    T = Delaunay(pts).simplices
+    A3 = pts[T]; mid = A3.mean(1)
+    test = np.concatenate([mid] + [(A3[:, a] + A3[:, b]) / 2 * 0.95 + mid * 0.05 for a, b in ((0, 1), (1, 2), (2, 0))])
+    area = (A3[:, 1, 0] - A3[:, 0, 0]) * (A3[:, 2, 1] - A3[:, 0, 1]) - (A3[:, 1, 1] - A3[:, 0, 1]) * (A3[:, 2, 0] - A3[:, 0, 0])
+    keep = inside(test[:, 0], test[:, 1]).reshape(4, -1).all(0) & (np.abs(area) > 1e-4)
+    T, area = T[keep], area[keep]
+    T[area < 0] = T[area < 0][:, [0, 2, 1]]
+    return T
+
+
+def level_spikes(hs, ring_of, off=1.0):
+    """A roof's heights with the single points of its edge (the first ones, by ring) that stand over or under both their
+    neighbours by more than so many metres levelled with the nearer one: they stood on the roofs as spikes."""
+    hs = np.array(hs, float)
+    for ri in np.unique(ring_of):
+        k = np.where(ring_of == ri)[0]
+        if len(k) < 4: continue
+        h = hs[k]; a, b = h - np.roll(h, 1), h - np.roll(h, -1)
+        spike = (np.minimum(a, b) > off) | (np.maximum(a, b) < -off)
+        hs[k] = np.where(spike, np.where(np.abs(a) < np.abs(b), np.roll(h, 1), np.roll(h, -1)), h)
+    return hs
+
+
+def mend(name):
+    """Makes the roofs' triangles of a map's file anew from the points in it, and levels their spikes (no scan needed)."""
+    path = os.path.join(MAPS, "%s.buildings.bin.gz" % name)
+    d = gzip.open(path).read(); n = struct.unpack_from("<i", d, 20)[0]; o = 24; out = [d[:24]]; mended = 0
+    for _ in range(n):
+        kind, year, nv = struct.unpack_from("<Bhi", d, o); o += 7
+        V = np.frombuffer(d, "<f4", 3 * nv, o).reshape(-1, 3).copy(); o += 12 * nv
+        tris = []
+        for _ in range(2):
+            c = struct.unpack_from("<i", d, o)[0]; tris.append(np.frombuffer(d, "<i4", 3 * c, o + 4).reshape(-1, 3)); o += 4 + 12 * c
+        walls, roofs = tris
+        nb = len(walls) // 2; nr = nv - nb
+        # (as building() writes them: the edge's points, the roof's others, the walls' feet; two triangles a metre of wall)
+        assert nr >= nb and (walls[1::2, 2] == np.arange(nb)).all() and (V[nr:, 2] == 0).all(), "not made by this tool"
+        nxt = walls[::2, 2]; starts = [0] + [i + 1 for i in range(nb - 1) if nxt[i] != i + 1]
+        ring_of = np.searchsorted(starts, np.arange(nb), side="right") - 1
+        rings = [[tuple(p) for p in V[:nb, :2][ring_of == k].astype(float)] for k in range(len(starts))]
+        def inside(X, Y):
+            m = inside_mask(rings[0], X, Y)
+            for hp in rings[1:]: m &= ~inside_mask(hp, X, Y)
+            return m
+        T = roof_triangles(V[:nr, :2].astype(float), inside)
+        if len(T): roofs = T; mended += 1
+        V[:nr, 2] = level_spikes(V[:nr, 2], ring_of)
+        out.append(struct.pack("<Bhi", kind, year, nv) + V.astype("<f4").tobytes())
+        for t in (walls, roofs): out.append(struct.pack("<i", len(t)) + np.asarray(t).astype("<i4").tobytes())
+    with gzip.open(path, "wb") as f: f.write(b"".join(out))
+    print("%s: roofs of %d of %d buildings made anew, %.1f MB" % (name, mended, n, os.path.getsize(path) / 1e6))
+
+
 def building(rings, height, surface, ground, rng):
     """(roof kind, year, vertices, walls, roofs) of one footprint, or None: height(x, y) is how high the scan's surface is
     above the ground there; surface(x, y) and ground(x, y): the scan and the map's terrain, above the map's centre."""
@@ -262,15 +319,9 @@ def building(rings, height, surface, ground, rng):
                     keep = np.ones(len(pts), bool); keep[len(bnd):] = near[len(bnd):] > 0.3
                     pts = pts[keep]
                 pts = np.concatenate([pts, E])
-    hs = roof_at(pts[:, 0], pts[:, 1])
-    T = Delaunay(pts).simplices
-    A3 = pts[T]
-    test = np.concatenate([A3.mean(1), (A3[:, 0] + A3[:, 1]) / 2, (A3[:, 1] + A3[:, 2]) / 2, (A3[:, 2] + A3[:, 0]) / 2])
-    T = T[inside(test[:, 0], test[:, 1]).reshape(4, -1).all(0)]   # only triangles inside the footprint
+    hs = level_spikes(roof_at(pts[:, 0], pts[:, 1]), ring_of)
+    T = roof_triangles(pts, inside)
     if len(T) == 0: return None
-    A3 = pts[T]
-    cw = (A3[:, 1, 0] - A3[:, 0, 0]) * (A3[:, 2, 1] - A3[:, 0, 1]) - (A3[:, 1, 1] - A3[:, 0, 1]) * (A3[:, 2, 0] - A3[:, 0, 0]) < 0
-    T[cw] = T[cw][:, [0, 2, 1]]   # counter-clockwise from above
     nb, nr = len(bnd), len(pts)
     verts = [(float(x), float(y), float(h)) for (x, y), h in zip(pts, hs)]
     verts += [(float(x), float(y), 0.0) for x, y in bnd]          # the wall feet
@@ -310,6 +361,7 @@ def map_terrain(name):
 
 
 def main():
+    if "--mend" in sys.argv: return [mend(m) for m in sys.argv[1:] if m != "--mend"]
     name = sys.argv[1] if len(sys.argv) > 1 else "Ghent"
     if name not in SOURCES: sys.exit("no laser scan source for %s (%s)" % (name, ", ".join(SOURCES)))
     src = SOURCES[name]

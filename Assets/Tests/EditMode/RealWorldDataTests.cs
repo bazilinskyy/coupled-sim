@@ -315,6 +315,35 @@ namespace CoupledSim.Tests
 
         static int Count(object b, string field) => ((int[])b.GetType().GetField(field).GetValue(b)).Length / 3;
 
+        [TestCase("Wellington"), TestCase("Auckland"), TestCase("London"), TestCase("Ghent")]
+        public void ScannedRoofsReachTheirWalls(string map)
+        {
+            // (Tools/scan_buildings.py) triangles along the walls were missing, 4 to 8 % of the roofs: saw-toothed edges
+            var path = System.IO.Path.Combine(Application.streamingAssetsPath, "Maps", map + ".buildings.bin.gz");
+            using (var gz = new System.IO.Compression.GZipStream(System.IO.File.OpenRead(path), System.IO.Compression.CompressionMode.Decompress))
+            using (var r = new System.IO.BinaryReader(new System.IO.BufferedStream(gz)))
+            {
+                r.ReadBytes(20); int n = r.ReadInt32(), holed = 0;
+                for (int b = 0; b < n; b++)
+                {
+                    r.ReadBytes(3); var v = new Vector3[r.ReadInt32()];
+                    for (int i = 0; i < v.Length; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    double foot = 0, roof = 0;
+                    double Cross(Vector3 p, Vector3 q) => (double)p.x * q.y - (double)q.x * p.y;
+                    var walls = new int[3 * r.ReadInt32()]; for (int i = 0; i < walls.Length; i++) walls[i] = r.ReadInt32();
+                    for (int i = 0; i < walls.Length; i++)
+                    {
+                        Vector3 p = v[walls[i]], q = v[walls[i - i % 3 + (i + 1) % 3]];
+                        if (p.z == 0f && q.z == 0f) foot += Cross(p, q) / 2;
+                    }
+                    var roofs = new int[3 * r.ReadInt32()]; for (int i = 0; i < roofs.Length; i++) roofs[i] = r.ReadInt32();
+                    for (int i = 0; i < roofs.Length; i += 3) roof += Math.Abs(Cross(v[roofs[i + 1]] - v[roofs[i]], v[roofs[i + 2]] - v[roofs[i]])) / 2;
+                    if (roof < 0.95 * Math.Abs(foot)) holed++;
+                }
+                Assert.Greater(n, 300); Assert.AreEqual(0, holed, $"of {n} buildings with holes in their roof");
+            }
+        }
+
         [Test]
         public void TowersSlopingFacadeIsAWall()
         {
