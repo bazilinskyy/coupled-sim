@@ -2279,7 +2279,7 @@ public partial class OsmMapGenerator
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
         var deckTopsAll = new Dictionary<int, MeshBuilder>();   // their slabs' paved tops
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
-        var lamps = new List<(Vector3 p, float yaw)>();
+        var lamps = new List<(Vector3 p, float yaw, int deck)>();   // (deck: the raised bridge it stands on, 0 the ground)
         var left = new List<V2>(); var right = new List<V2>();
         var roadWays = new List<(OsmWay way, List<V2> line, float width)>();
         var guardRails = new MeshBuilder();   // steel barriers in the central reservation of motorways
@@ -2491,8 +2491,8 @@ public partial class OsmMapGenerator
                         {
                             var (pt, dir) = Geometry2D.PointAt(piece, d);
                             var n = new V2(dir.Y, -dir.X) * (both && k % 2 == 1 ? -1f : 1f);
-                            var lp = pt + n * (width / 2 + 0.4f);
-                            if (Inside(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg));
+                            var lp = pt + n * (width / 2 + PostFromEdge(w, 0.4f));
+                            if (Inside(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
@@ -2874,11 +2874,15 @@ public partial class OsmMapGenerator
             {
                 var p = new V2(r.X, r.Z);
                 if (!Inside(p)) continue;
-                p = PoleOffCarriageway(p);
-                var (near, dist) = NearestRoad(p, roadWays);
+                // (one on a raised bridge: beside its carriageway, on its deck, not on the ground under it)
+                bool raised = OnRaisedBridge(p, null, roadWays, out int deck, out var near, out _, out float bridgeWidth, out float past);
+                float dist;
+                if (raised) { p = BesideRoad(p, near, bridgeWidth, past, 0f, 0.4f); dist = V2.Distance(p, near); }
+                else { p = PoleOffCarriageway(p); (near, dist) = NearestRoad(p, roadWays); }
                 float yaw = dist < 40f ? Mathf.Atan2(near.X - p.X, near.Y - p.Y) * Mathf.Rad2Deg : 0f;
                 var go = UnityEngine.Object.Instantiate(_assets.StreetLamp, P(p, dist < 12f ? PavementHeight : 0.05f), Quaternion.Euler(0, yaw, 0), props);
                 go.name = "StreetLamp (register)";
+                if (raised) OnDecks[go.transform] = deck;
                 CullWhenSmall(go, 0.008f);
                 go.transform.localScale *= Mathf.Clamp(r.Float("height", lampHeight) / lampHeight, 0.4f, 2.2f);
                 PoleOnlySolid(go);
@@ -2889,12 +2893,13 @@ public partial class OsmMapGenerator
             lamps.Clear();
         }
         if (_assets != null && _assets.StreetLamp != null)
-            foreach (var (p0, yaw) in lamps)
+            foreach (var (p0, yaw, deck) in lamps)
             {
-                var q = PoleOffCarriageway(new V2(p0.x, p0.z));
+                var q = deck > 0 ? new V2(p0.x, p0.z) : PoleOffCarriageway(new V2(p0.x, p0.z));
                 var p = new Vector3(q.X, p0.y, q.Y);
                 var go = UnityEngine.Object.Instantiate(_assets.StreetLamp, p, Quaternion.Euler(0, yaw, 0), props);
                 go.name = "StreetLamp";
+                if (deck > 0) OnDecks[go.transform] = deck;
                 CullWhenSmall(go, 0.008f);
                 PoleOnlySolid(go);
                 LampTransforms.Add(go.transform);
@@ -4314,7 +4319,14 @@ public partial class OsmMapGenerator
             float brg = r.Float("bearing", 0f) * Mathf.Deg2Rad;
             var travel = new V2(Mathf.Sin(brg), Mathf.Cos(brg));
             var (near, dist) = NearestRoad(p, roadWays, out var along, out float width);
-            if (dist < 30f && along.LengthSquared() > 1e-6f)
+            // (beside a raised bridge's road and along it: on its deck, not on the ground under it)
+            bool raised = OnRaisedBridge(p, travel, roadWays, out int deck, out var onBridge, out var bridgeAlong, out float bridgeWidth, out float past);
+            if (raised)
+            {
+                travel = V2.Dot(bridgeAlong, travel) >= 0f ? bridgeAlong : -bridgeAlong;
+                p = BesideRoad(p, onBridge, bridgeWidth, past, 0.3f, 0.7f);
+            }
+            else if (dist < 30f && along.LengthSquared() > 1e-6f)
             {
                 along = V2.Normalize(along);
                 travel = V2.Dot(along, travel) >= 0f ? along : -along;
@@ -4333,7 +4345,7 @@ public partial class OsmMapGenerator
                     if (off.LengthSquared() > 1e-6f) p = near + V2.Normalize(off) * (width / 2f + 0.5f);
                 }
             }
-            p = OffCyclePaths(p, roadWays);
+            if (!raised) p = OffCyclePaths(p, roadWays);
             var cell = ((int)Math.Round(p.X / 0.6f), (int)Math.Round(p.Y / 0.6f));
             poles.TryGetValue(cell, out var stacked);
             poles[cell] = stacked + 1;
@@ -4345,6 +4357,7 @@ public partial class OsmMapGenerator
             s.Kind = kind; s.SpeedLimit = limit; s.Size = 0.6f;
             s.Height = 2.2f + stacked * 0.68f;          // the next sign on the same pole above the first
             go.SetActive(true);
+            if (raised) OnDecks[go.transform] = deck;
             SignCount++;
         }
         RealDataCredits.Add($"{SignCount} traffic signs ({skipped} of kinds not drawn): {credit}");
