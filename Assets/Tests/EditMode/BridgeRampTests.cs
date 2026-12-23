@@ -311,6 +311,9 @@ namespace CoupledSim.Tests
             Assert.IsNotEmpty(Heights("Stop lines bridge L1")); Assert.IsNotEmpty(Heights("Stop lines")); Assert.IsNotEmpty(Heights("Zebra crossings bridge L1"));
             foreach (float y in Heights("Stop lines bridge L1").Concat(Heights("Zebra crossings bridge L1"))) Assert.AreEqual(8.05f, y, 0.06f, "paint on the deck");
             foreach (float y in Heights("Stop lines")) Assert.AreEqual(0.04f, y, 0.06f, "paint on the street under it");
+            // (the stop lines were drawn face down: no map showed one)
+            foreach (var t in all.Where(t => t.name.StartsWith("Stop lines") || t.name.StartsWith("Zebra crossings") || t.name.StartsWith("Road markings")))
+                foreach (var n in t.GetComponent<MeshFilter>().sharedMesh.normals) Assert.Greater(n.y, 0.9f, $"{t.name} faces up");
         }
 
         [Test]
