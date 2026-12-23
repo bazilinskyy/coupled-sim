@@ -339,6 +339,26 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ALightHangsAsHighOverItsPolesFootOnASlope()
+        {
+            // a street across a slope of 15 %: its light's head, 4 m from the pole, took the height of the ground under the head
+            Build(Osm(Node(1, 0, -120) + Node(21, 0, 0).Replace("/>", "><tag k=\"highway\" v=\"traffic_signals\"/></node>") + Node(2, 0, 120) + Node(3, -120, 0) + Node(4, 120, 0) +
+                Way(10, new[] { 1, 21, 2 }, "highway=residential") + Way(11, new[] { 3, 21, 4 }, "highway=residential")), (x, z) => x * 0.15f);
+            _built.GetType().GetMethod("Apply").Invoke(_built, new object[] { _root.transform, _gen });
+            Physics.SyncTransforms();
+            var feet = (System.Collections.IDictionary)_gen.GetType().GetField("Feet").GetValue(_gen);
+            int cars = 0;
+            foreach (System.Collections.DictionaryEntry e in feet)
+            {
+                var t = (Transform)e.Key; if (!t.name.StartsWith("Signal ")) continue;
+                var foot = (System.Numerics.Vector2)e.Value; cars++;
+                float top = Physics.RaycastAll(new Vector3(foot.X, 90f, foot.Y), Vector3.down, 200f).Where(h => !h.transform.IsChildOf(t) && !h.collider.transform.root.name.StartsWith("Signal") && h.collider.GetComponentInParent(TypeNamed("CarTrafficLight")) == null).Max(h => h.point.y);
+                Assert.AreEqual(5f, t.position.y - top, 0.2f, $"{t.name} over the ground at its pole");
+            }
+            Assert.AreEqual(4, cars);
+        }
+
+        [Test]
         public void ASignOnABridgeWithoutPavementsStandsOnItsDeck()
         {
             // (it hung in the air 0.3 m past the deck's edge)

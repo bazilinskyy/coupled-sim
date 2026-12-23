@@ -63,6 +63,9 @@ public partial class OsmMapGenerator
     /// lifted with that deck (the others stand on the ground, also those under a bridge).</summary>
     public readonly Dictionary<Transform, int> OnDecks = new Dictionary<Transform, int>();
 
+    /// <summary>Where the poles of the traffic lights stand (x and z): a head is set as high over the ground there as on the flat map.</summary>
+    public readonly Dictionary<Transform, V2> Feet = new Dictionary<Transform, V2>();
+
     public readonly List<Road> Roads = new List<Road>();
     /// <summary>The trees placed (they sway in the wind: TreeSway).</summary>
     public readonly List<Transform> TreeTransforms = new List<Transform>();
