@@ -5117,7 +5117,7 @@ public partial class OsmMapGenerator
             bool inside = false;
             foreach (var v in b.V) if (Inside(new V2(v.x, v.z))) { inside = true; break; }
             if (!inside) continue;
-            if (Terrain != null) NoteBuildingLift(b.V, b.Walls);
+            if (Terrain != null) b.V = UnderDecks(b, NoteBuildingLift(b.V, b.Walls));
             // older buildings are mostly brick; newer ones get the whole palette
             int pi = (int)((uint)(bi * 2654435761u) % (uint)palette.Length);
             float top = 0f; float mx = 0f, mz = 0f; int nb = 0;
@@ -5203,6 +5203,7 @@ public partial class OsmMapGenerator
             BuildingCount++;
         }
         if (churchCount > 0) Debug.Log($"OsmMap: {churchCount} real buildings are churches (OpenStreetMap): church windows");
+        if (RoofsUnderDecks > 0) Debug.Log($"OsmMap: {RoofsUnderDecks} scanned buildings kept under the bridge over them");
         if (downtownLow > 0) Debug.Log($"OsmMap: {downtownLow} low buildings among towers get shopfronts and modern windows");
     }
 
@@ -5443,7 +5444,7 @@ public partial class OsmMapGenerator
     // like AddTriangles for walls, with the ground floor texture's UVs (3 m per bay, one storey tall)
     /// <summary>A real building's lift (BuildingLifts): the lowest ground under its walls' feet (those under 0.5 m; all its
     /// walls' corners for one without any on the ground).</summary>
-    void NoteBuildingLift(Vector3[] v, int[] walls)
+    float NoteBuildingLift(Vector3[] v, int[] walls)
     {
         var segs = new List<(Vector2 a, Vector2 b)>(); float low = float.MaxValue;
         for (int pass = 0; pass < 2 && segs.Count == 0; pass++)
@@ -5456,6 +5457,32 @@ public partial class OsmMapGenerator
                     low = Math.Min(low, Math.Min(Terrain.At(p.x, p.z), Terrain.At(q.x, q.z)));
                 }
         BuildingLifts.Add(segs, low);
+        return low;
+    }
+
+    /// <summary>Scanned buildings under a bridge, kept under its deck.</summary>
+    public int RoofsUnderDecks;
+
+    /// <summary>
+    /// A building under a bridge, from a laser scan: the scan has the bridge's deck as its roof (the Clifton car park under
+    /// Wellington's urban motorway: its roof came through the motorway's lanes and the traffic stopped at it). Where at least a
+    /// fifth of its roof lies under a raised deck, and there at about the deck's height, it ends 1.2 m under the deck.
+    /// </summary>
+    Vector3[] UnderDecks(Bag3dBuildings.Building b, float lift)
+    {
+        if (!float.IsFinite(lift) || b.Roofs.Length == 0) return b.V;
+        var off = new List<float>(); int n = 0;
+        foreach (int i in b.Roofs.Distinct())
+        {
+            n++;
+            if (Terrain.DeckOver(b.V[i].x, b.V[i].z) is float deck) off.Add(b.V[i].y + lift - deck);
+        }
+        if (off.Count < 3 || off.Count * 5 < n) return b.V;
+        off.Sort();
+        if (off[off.Count / 2] < -1.2f || off[off.Count / 2] > 6f) return b.V;
+        RoofsUnderDecks++;
+        return b.V.Select(v => Terrain.DeckOver(v.x, v.z, TerrainHeight.DeckCorner) is float deck
+            ? new Vector3(v.x, Mathf.Min(v.y, Mathf.Max(0.5f, deck - lift - 1.2f)), v.z) : v).ToArray();
     }
 
     static void AddTrianglesGround(MeshBuilder mb, Vector3[] v, int[] tris, float storey)

@@ -407,6 +407,22 @@ public sealed class TerrainHeight
         return !beyond && d2 < b.HalfWidth * b.HalfWidth;
     }
 
+    /// <summary>The height of the lowest raised deck over a point, or up to <paramref name="beside"/> m (at most
+    /// <see cref="DeckCorner"/>) beside it; null where there is none.</summary>
+    public float? DeckOver(float x, float z, float beside = 0f)
+    {
+        if (!_bridgeCells.TryGetValue(CellKey(Mathf.FloorToInt(x / BridgeCell), Mathf.FloorToInt(z / BridgeCell)), out var near)) return null;
+        var p = new Vector2(x, z); float? low = null;
+        foreach (var i in near)
+        {
+            var b = _bridges[i];
+            if (b.Layer == 0) continue;
+            b.HalfWidth += beside;
+            if (Over(b, p, out _, out float h) && (low == null || h < low)) low = h;
+        }
+        return low;
+    }
+
     public float Lift(float x, float z, int layer)
     {
         if (!_bridgeCells.TryGetValue(CellKey(Mathf.FloorToInt(x / BridgeCell), Mathf.FloorToInt(z / BridgeCell)), out var near)) return At(x, z);
