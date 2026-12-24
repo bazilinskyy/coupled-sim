@@ -184,10 +184,29 @@ def level_spikes(hs, ring_of, off=1.0, wide=3):
     return hs
 
 
+def level_specks(pts, hs, near=21, times=4):
+    """The heights of a flat roof of several levels with each point at the level of the roof around it (the median of its 21
+    nearest points, about 2.5 m round, a few times over): each point had taken the level nearest the scan right there, and
+    noise, ducts and railings left single points a storey up or down, as dark specks and shards all over the roof (a
+    shopping centre in Auckland). Plant rooms and set-backs over about 5 m across keep their level."""
+    from scipy.spatial import cKDTree
+    pts, hs = np.asarray(pts, float), np.array(hs, float)
+    if len(pts) < near: return hs
+    around = cKDTree(pts).query(pts, k=near)[1]
+    for _ in range(times): hs = np.median(hs[around], 1)
+    return hs
+
+
+def several_levels(V, T):
+    """Whether a flat roof has steps of over a metre between points a metre apart in more than 1 % of its triangles."""
+    return len(T) > 0 and (np.ptp(V[T][:, :, 2], axis=1) > 1.0).mean() > 0.01
+
+
 def mend(name):
-    """Makes the roofs' triangles of a map's file anew from the points in it, and levels their spikes (no scan needed)."""
+    """Makes the roofs' triangles of a map's file anew from the points in it, and levels their spikes and specks (no scan
+    needed)."""
     path = os.path.join(MAPS, "%s.buildings.bin.gz" % name)
-    d = gzip.open(path).read(); n = struct.unpack_from("<i", d, 20)[0]; o = 24; out = [d[:24]]; mended = 0
+    d = gzip.open(path).read(); n = struct.unpack_from("<i", d, 20)[0]; o = 24; out = [d[:24]]; mended = levelled = 0
     for _ in range(n):
         kind, year, nv = struct.unpack_from("<Bhi", d, o); o += 7
         V = np.frombuffer(d, "<f4", 3 * nv, o).reshape(-1, 3).copy(); o += 12 * nv
@@ -207,11 +226,12 @@ def mend(name):
             return m
         T = roof_triangles(V[:nr, :2].astype(float), inside)
         if len(T): roofs = T; mended += 1
+        if kind == 0 and several_levels(V, roofs): V[:nr, 2] = level_specks(V[:nr, :2], V[:nr, 2]); levelled += 1
         V[:nr, 2] = level_spikes(V[:nr, 2], ring_of)
         out.append(struct.pack("<Bhi", kind, year, nv) + V.astype("<f4").tobytes())
         for t in (walls, roofs): out.append(struct.pack("<i", len(t)) + np.asarray(t).astype("<i4").tobytes())
     with gzip.open(path, "wb") as f: f.write(b"".join(out))
-    print("%s: roofs of %d of %d buildings made anew, %.1f MB" % (name, mended, n, os.path.getsize(path) / 1e6))
+    print("%s: roofs of %d of %d buildings made anew, %d of several levels cleared of specks, %.1f MB" % (name, mended, n, levelled, os.path.getsize(path) / 1e6))
 
 
 def building(rings, height, surface, ground, rng):
@@ -325,7 +345,9 @@ def building(rings, height, surface, ground, rng):
                     keep = np.ones(len(pts), bool); keep[len(bnd):] = near[len(bnd):] > 0.3
                     pts = pts[keep]
                 pts = np.concatenate([pts, E])
-    hs = level_spikes(roof_at(pts[:, 0], pts[:, 1]), ring_of)
+    hs = roof_at(pts[:, 0], pts[:, 1])
+    if model == "nearest": hs = level_specks(pts, hs)
+    hs = level_spikes(hs, ring_of)
     T = roof_triangles(pts, inside)
     if len(T) == 0: return None
     nb, nr = len(bnd), len(pts)
