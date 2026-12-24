@@ -74,20 +74,25 @@ public static class MapCatalog
         new MapInfo { Name = "Ghent", City = "Ghent", Country = "Belgium", Continent = "Europe", Population = 265000, Latitude = 51.0543, Longitude = 3.7210, UtcOffsetJune = 2, Area = "historic centre" },
         // Asia
         new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", TerrainBumps = 50f, SignalCycle = 100f },
-        new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1", SignalCycle = 90f },
+        // (Ho Chi Minh City: District 1 lies within a few metres of the river's level, but GEDTM30 kept its blocks as humps and its
+        // roads rose up to 24%; opened at 300 m and smoothed over 45 m they rise 0.5% in the median and 3% at most)
+        new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1", TerrainBumps = 300f, TerrainSmooth = 45f, SignalCycle = 90f },
         new MapInfo { Name = "LuangPrabang", City = "Luang Prabang", Country = "Laos", Continent = "Asia", Population = 56000, Latitude = 19.8890, Longitude = 102.1360, UtcOffsetJune = 7, Area = "old town" },
         // Africa
         // (Cairo: downtown on the Nile's floodplain, GEDTM30 left its blocks as humps up to 45 m apart, 12% of the ground
         // steeper than 20%; opened at 300 m and smoothed over 45 m, none is and 0.4% is steeper than 8%)
         new MapInfo { Name = "Cairo", City = "Cairo", Country = "Egypt", Continent = "Africa", Population = 10000000, Latitude = 30.0444, Longitude = 31.2357, UtcOffsetJune = 3, Area = "Tahrir Square, downtown", TerrainBumps = 300f, TerrainSmooth = 45f, SignalCycle = 90f },
-        new MapInfo { Name = "Nairobi", City = "Nairobi", Country = "Kenya", Continent = "Africa", Population = 4400000, Latitude = -1.2864, Longitude = 36.8172, UtcOffsetJune = 3, LeftHandTraffic = true, Area = "central business district" },
+        // (Nairobi: roads up to 14% where its centre is nearly level; 8% at most at these)
+        new MapInfo { Name = "Nairobi", City = "Nairobi", Country = "Kenya", Continent = "Africa", Population = 4400000, Latitude = -1.2864, Longitude = 36.8172, UtcOffsetJune = 3, LeftHandTraffic = true, Area = "central business district", TerrainBumps = 200f, TerrainSmooth = 30f },
         new MapInfo { Name = "Stellenbosch", City = "Stellenbosch", Country = "South Africa", Continent = "Africa", Population = 175000, Latitude = -33.9360, Longitude = 18.8610, UtcOffsetJune = 2, LeftHandTraffic = true, Area = "town centre" },
         // North America
         new MapInfo { Name = "NewYork", City = "New York", Country = "United States", Continent = "North America", Population = 8300000, Latitude = 40.7580, Longitude = -73.9855, UtcOffsetJune = -4, Area = "Midtown Manhattan, Times Square", SignalCycle = 90f },
         new MapInfo { Name = "Montreal", City = "Montreal", Country = "Canada", Continent = "North America", Population = 1800000, Latitude = 45.5017, Longitude = -73.5673, UtcOffsetJune = -4, Area = "downtown", SignalCycle = 80f },
         new MapInfo { Name = "Boulder", City = "Boulder", Country = "United States", Continent = "North America", Population = 105000, Latitude = 40.0176, Longitude = -105.2797, UtcOffsetJune = -6, Area = "Pearl Street" },
         // South America
-        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista", TerrainBumps = 140f, TerrainSmooth = 15f, SignalCycle = 100f },
+        // (São Paulo: Avenida Paulista runs along a ridge's level top; at 140 m and 15 m it still rolled over the towers' blocks,
+        // 3.9% in the mean, at 350 m and 45 m 1.3%, with the streets down the ridge's sides at up to 18%, as they are)
+        new MapInfo { Name = "SaoPaulo", City = "São Paulo", Country = "Brazil", Continent = "South America", Population = 11500000, Latitude = -23.5614, Longitude = -46.6559, UtcOffsetJune = -3, Area = "Avenida Paulista", TerrainBumps = 350f, TerrainSmooth = 45f, SignalCycle = 100f },
         new MapInfo { Name = "Montevideo", City = "Montevideo", Country = "Uruguay", Continent = "South America", Population = 1300000, Latitude = -34.9060, Longitude = -56.1990, UtcOffsetJune = -3, Area = "Centro", SignalCycle = 80f },
         new MapInfo { Name = "Cusco", City = "Cusco", Country = "Peru", Continent = "South America", Population = 430000, Latitude = -13.5170, Longitude = -71.9785, UtcOffsetJune = -5, Area = "Plaza de Armas" },
         // Oceania
