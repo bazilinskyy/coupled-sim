@@ -84,7 +84,7 @@ latitude), so a clip there gets a summer date (`date=01-20`) unless it is meant 
 | walk_boulder | 1 | `map=Boulder;time=08:30;weather=Clear;start=40.01795,-105.2788,90;animalMix=Dog:1,Deer:1,Pigeon:6;animalRole=1;animalRadius=30;animalAhead=12` | `chase=rel:0,1.9,-3.2,0,6,62` | 6 / 30 | 0, 20 | |
 | race_stellenbosch | 7 | `map=Stellenbosch;time=10:30;date=01-20;weather=Clear;animalMix=Horse:1,Dog:1,Pigeon:4` | `chase=rel:0,1.8,-3.8,0,8,62` | 6 / 30 | 2, 20 | `-videoListener 1` |
 | escooter_tokyo | 3 | `map=Tokyo;time=11:00;weather=Clear` | `chase=rel:0,1.8,-3.8,0,8,62` | 6 / 30 | 0, 20 | `-videoListener 1` |
-| drive_saopaulo | 0 | `map=SaoPaulo;time=16:00;weather=Clear;start=-23.5605,-46.6573,129` | `chase=rel:0,2.4,-6.5,0,10,60` | 6 / 60 | 0, 20 | `-autopilot 40 -driverCar ToyotaCorolla` |
+| drive_saopaulo | 0 | `map=SaoPaulo;time=16:00;weather=Clear;start=-23.5605,-46.6573,129` | `chase=rel:0,2.4,-6.5,0,10,60` | 52 / 50 | 13, 20 | `-autopilot 40 -driverCar ToyotaCorolla` |
 | bus_nairobi | 0 | `map=Nairobi;time=10:00;weather=Clear` | `chase=rel:0,5,-16,0,12,60` | 6 / 30 | 0, 20 | `-autopilot 35 -driverCar ArticulatedBus` |
 | moped_hcmc | 4 | `map=HoChiMinhCity;time=17:30;weather=Clear` | `chase=rel:0,2.4,-4.5,0,12,62` | 6 / 30 | 0, 20 | |
 | rain_london | 0 | `map=London;time=17:30;weather=HeavyRain;animalMix=Fox:1,Pigeon:6` | `own=driver:45` | 6 / 48 | 0, 20 | `-autopilot 35 -driverCar ToyotaCorolla` |
