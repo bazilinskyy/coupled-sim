@@ -198,8 +198,8 @@ def level_specks(pts, hs, near=21, times=4):
 
 
 def several_levels(V, T):
-    """Whether a flat roof has steps of over a metre between points a metre apart in more than 1 % of its triangles."""
-    return len(T) > 0 and (np.ptp(V[T][:, :, 2], axis=1) > 1.0).mean() > 0.01
+    """Whether a flat roof has steps of over a metre between points a metre apart in more than 0.2 % of its triangles."""
+    return len(T) > 0 and (np.ptp(V[T][:, :, 2], axis=1) > 1.0).mean() > 0.002
 
 
 def mend(name):
