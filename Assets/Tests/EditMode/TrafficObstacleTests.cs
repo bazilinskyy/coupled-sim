@@ -38,5 +38,15 @@ namespace CoupledSim.Tests
             var oncoming = new Vector3(-1.9f, 0f, 10f);
             Assert.GreaterOrEqual(BodyDist(new Vector3(0f, 0f, 10f), oncoming, Vector3.back, 2.25f, 0.9f), 0.9f + 0.05f);
         }
+
+        [Test]
+        public void AnArticulatedBussNoseIsWithinReach()
+        {
+            // a car (4.6 m) creeping towards an oncoming articulated bus (18 m): with their noses touching, their middles
+            // are 11.3 m apart, and the bus has to be among the vehicles the car's last check looks at
+            float reach2 = (float)Type.GetType("TrafficCar, Assembly-CSharp", true).GetMethod("Reach2").Invoke(null, new object[] { 2f, 2.3f, 9f });
+            Assert.Greater(reach2, 11.3f * 11.3f, "noses touching");
+            Assert.Greater(reach2, 13.3f * 13.3f, "the nose 2 m ahead, the whole reach");
+        }
     }
 }

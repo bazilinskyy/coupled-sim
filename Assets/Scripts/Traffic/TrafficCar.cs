@@ -860,6 +860,10 @@ public class TrafficCar : MonoBehaviour
     }
     public int Rank => _rank;
 
+    /// <summary>How far apart (squared) the middles of two vehicles can be, by their half lengths, for one to touch the other
+    /// within <paramref name="reach"/> m (2 m over, for their widths and margins).</summary>
+    public static float Reach2(float reach, float halfLength, float otherHalfLength) => (reach + halfLength + otherHalfLength + 2f) * (reach + halfLength + otherHalfLength + 2f);
+
     /// <summary>How far (m, up to 5) this vehicle can back up straight before its body (0.15 m more at the sides, 0.3 m
     /// behind) touches another agent or something fixed.</summary>
     float ClearBehind()
@@ -871,8 +875,9 @@ public class TrafficCar : MonoBehaviour
             var pos = me - f * sd - f * 0.15f;
             foreach (var c in _cars)
             {
-                if (c.t == transform || Flat2(c.pos - me) > 15f * 15f) continue;
+                if (c.t == transform) continue;
                 float chl = (c.tc != null ? (c.tc.IsRider ? 1.8f : c.tc.VehicleLength) : 4.5f) / 2f;
+                if (Flat2(c.pos - me) > Mathf.Max(15f * 15f, Reach2(5f, hl, chl))) continue;
                 if (BoxesGap(pos, f, hl + 0.15f, hw + 0.15f, c.pos, Flat(c.fwd).normalized, chl, HalfWidth(c.t)) <= 0f
                     && BoxesGap(pos, f, hl, hw, c.pos, Flat(c.fwd).normalized, chl, HalfWidth(c.t)) < BoxesGap(me, f, hl, hw, c.pos, Flat(c.fwd).normalized, chl, HalfWidth(c.t))) return sd - 0.5f;
             }
@@ -1071,10 +1076,14 @@ public class TrafficCar : MonoBehaviour
         for (int i = 0; i < _cars.Count; i++)
         {
             var c = _cars[i];
-            if (c.t == transform || Flat2(c.pos - me) > near2 || Mathf.Abs(c.pos.y - me.y) > 3f || BesideMate(c.tc)) continue;
+            if (c.t == transform || Mathf.Abs(c.pos.y - me.y) > 3f) continue;
+            // (within reach by its own length too: an articulated bus's nose is 9 m ahead of its middle, and a car in a narrow
+            // street in Eindhoven, 11.5 m from the bus's middle, did not see it and pushed it 2 m back into the car behind it)
+            float chl0 = (c.tc != null ? (c.tc.IsRider ? 1.8f : c.tc.VehicleLength) : 4.5f) / 2f;
+            if (Flat2(c.pos - me) > (chl0 > 4f ? Reach2(reach, hl, chl0) : near2) || BesideMate(c.tc)) continue;
             _guardCars.Add(c);
             // (its half length and width, and its heading, once per check, not at every sample)
-            _guardSize.Add(((c.tc != null ? (c.tc.IsRider ? 1.8f : c.tc.VehicleLength) : 4.5f) / 2f, HalfWidth(c.t), Flat(c.fwd).normalized));
+            _guardSize.Add((chl0, HalfWidth(c.t), Flat(c.fwd).normalized));
         }
         for (int i = 0; i < _pedestrians.Count; i++) { var pd = _pedestrians[i]; if (Flat2(pd.pos - me) <= near2 && Mathf.Abs(pd.pos.y - me.y) <= 2.5f) _guardPeds.Add(pd.pos); }
         for (int i = 0; i < _animals.Count; i++) { var an = _animals[i]; if (Flat2(an.pos - me) <= near2 && Mathf.Abs(an.pos.y - me.y) <= 2.5f) _guardPeds.Add(an.pos); }
