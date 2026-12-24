@@ -84,8 +84,17 @@ namespace CoupledSim.Tests
                     if (!surfaces.Contains(h.collider)) continue;
                     var n = h.collider.name;
                     if (n.StartsWith("Buildings") || n.StartsWith("Roofs") || n == "Cornices") continue;
-                    float d = Mathf.Abs(h.point.y - p.y);
-                    if (d < best) { best = d; y = h.point.y; hitName = n; }
+                    float at = h.point.y;
+                    // (a sign or lamp at a bridge's edge stands in line with its parapet: the deck beside it, not the
+                    // parapet's top, 1 m up)
+                    if (n.StartsWith("Bridge decks") && at > p.y + 0.5f)
+                        for (int k = 0; k < 8 && at > p.y + 0.5f; k++)
+                        {
+                            var beside = p + Quaternion.Euler(0f, 45f * k, 0f) * Vector3.forward * 0.6f + Vector3.up * 0.5f;
+                            if (h.collider.Raycast(new Ray(beside, Vector3.down), out var deck, 1f)) at = deck.point.y;
+                        }
+                    float d = Mathf.Abs(at - p.y);
+                    if (d < best) { best = d; y = at; hitName = n; }
                 }
                 return best < float.MaxValue;
             }

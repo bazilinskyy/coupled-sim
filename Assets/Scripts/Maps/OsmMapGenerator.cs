@@ -3102,7 +3102,10 @@ public partial class OsmMapGenerator
                 if (!water.Inside(q) || !water.NearestShore(q, 30f, out var shore)) continue;
                 var away = shore - q; float len = away.Length();
                 var to = shore + (len > 1e-3f ? away / len : V2.UnitX) * 0.6f;
-                o.position += new Vector3(to.X - q.X, 0f, to.Y - q.Y);
+                // (and up onto it: bicycles parked against a canal's railing had been set on the water, 0.9 m down, and stood
+                // that deep in the quay's paving)
+                float up = o.position.y < -0.5f * WaterDepth ? GroundAt(to, 0f) - GroundAt(q, 0f) : 0f;
+                o.position += new Vector3(to.X - q.X, Mathf.Max(0f, up), to.Y - q.Y);
                 moved++;
             }
         if (moved > 0) Debug.Log($"OsmMap: {moved} objects moved out of the water onto the quay");
@@ -3323,6 +3326,12 @@ public partial class OsmMapGenerator
     {
         int moved = 0, movedOffDrawn = 0, keptBack = 0;
         Physics.SyncTransforms();
+        // (a signal's foot goes with it: lifted onto the terrain at its old foot, one stood 1.9 m off the ground)
+        void Move(Transform o, V2 q, V2 to, float up)
+        {
+            o.position += new Vector3(to.X - q.X, up, to.Y - q.Y);
+            if (Feet.TryGetValue(o, out var foot)) Feet[o] = foot + (to - q);
+        }
         var containers = new HashSet<string> { "Street furniture", "Street furniture (OSM)", "Traffic signs", "Traffic signals", "Pedestrian crossings" };
         foreach (var c in root.GetComponentsInChildren<Transform>(true).Where(t => containers.Contains(t.name)).ToList())
             for (int i = 0; i < c.childCount; i++)
@@ -3341,7 +3350,7 @@ public partial class OsmMapGenerator
                 float reach = bench ? Mathf.Max(b.size.x, b.size.z) / 2f + 0.3f : 0.3f;
                 if (InCarriageway(q, reach, reach + 0.3f, out var edge))
                 {
-                    o.position += new Vector3(edge.X - q.X, PavementHeight - Mathf.Min(o.position.y, PavementHeight), edge.Y - q.Y);
+                    Move(o, q, edge, PavementHeight - Mathf.Min(o.position.y, PavementHeight));
                     moved++;
                     q = edge;
                     // (and on to the drawn road's check: the drawn road is often wider than OpenStreetMap's estimate, with
@@ -3360,7 +3369,7 @@ public partial class OsmMapGenerator
                     var back = q;
                     for (int k = 0; k < 4 && (OnDrawnRoad(back - away * 0.5f, true) || OnDrawnRoad(back, true)); k++) back += away * 0.25f;
                     if (OnDrawnRoad(back - away * 0.5f, true) || InBuilding(back)) continue;
-                    o.position += new Vector3(back.X - q.X, 0f, back.Y - q.Y);
+                    Move(o, q, back, 0f);
                     keptBack++;
                     continue;
                 }
@@ -3369,7 +3378,7 @@ public partial class OsmMapGenerator
                 if (OnDrawnRoad(p2, true)) continue;
                 p2 += away * 0.5f;
                 if (OnDrawnRoad(p2, true)) p2 -= away * 0.3f;
-                o.position += new Vector3(p2.X - q.X, PavementHeight - Mathf.Min(o.position.y, PavementHeight), p2.Y - q.Y);
+                Move(o, q, p2, PavementHeight - Mathf.Min(o.position.y, PavementHeight));
                 movedOffDrawn++;
             }
         if (moved > 0) Debug.Log($"OsmMap: {moved} posts moved out of the carriageway to its edge");
@@ -4702,6 +4711,7 @@ public partial class OsmMapGenerator
         // (turned a little, ±1.5°: ±5° and 0.7 m apart, the handlebars, 0.76 m wide, went through each other)
         void Bike(V2 p, float yaw) { if (Inside(p)) bikes.Add((p, yaw + (float)(rng.NextDouble() * 3 - 1.5))); }
 
+        var benches = new List<V2>();
         foreach (var node in _data.Nodes.Values)
         {
             if (node.Tags.Count == 0 || !_pos.TryGetValue(node.Id, out var p) || !Inside(p)) continue;
@@ -4710,7 +4720,13 @@ public partial class OsmMapGenerator
             float along = Yaw(dir);
             float y = GroundAt(p, PavementHeight);
             var p3 = new Vector3(p.X, y, p.Y);
-            if (amenity == "bench") Place(assets?.Bench, p, along + 180, "Bench");
+            if (amenity == "bench")
+            {
+                // (two mapped half a metre apart: one, as the second was set on the first one's seat)
+                if (benches.Any(q => V2.Distance(q, p) < 0.7f)) continue;
+                benches.Add(p);
+                Place(assets?.Bench, p, along + 180, "Bench");
+            }
             else if (amenity == "waste_basket") Place(assets?.WasteBin, p, along, "Waste bin");
             else if (amenity == "bicycle_parking")
             {
