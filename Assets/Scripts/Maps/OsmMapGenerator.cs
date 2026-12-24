@@ -2640,15 +2640,22 @@ public partial class OsmMapGenerator
         var drawnCrossings = new List<V2>();
         var crossingRoot = new GameObject("Pedestrian crossings").transform;
         crossingRoot.SetParent(root, false);
+        var armsAt = new Dictionary<long, int>();
+        foreach (var (w, _, _) in roadWays)
+            for (int i = 0; i < w.NodeIds.Count; i++)
+                armsAt[w.NodeIds[i]] = (armsAt.TryGetValue(w.NodeIds[i], out var arms) ? arms : 0) + (i > 0 ? 1 : 0) + (i < w.NodeIds.Count - 1 ? 1 : 0);
+        bool Joins(long id) => armsAt.TryGetValue(id, out var arms) && arms >= 3;
         foreach (var (w, line, width) in roadWays)
         {
             int deck = DeckUnder(w); float mark = 0.04f + Math.Max(0, Layer(w)) * 0.02f;   // (as high as the road is built, and 2 cm)
             var zebras = OfDeck(zebrasAll, deck);
             for (int i = 0; i < w.NodeIds.Count; i++)
             {
-                if (!_data.Nodes.TryGetValue(w.NodeIds[i], out var node) || node.Tag("highway") != "crossing" || !_pos.ContainsKey(node.Id)) continue;
+                if (!_data.Nodes.TryGetValue(w.NodeIds[i], out var node) || !IsCrossing(node) || !_pos.ContainsKey(node.Id)) continue;
+                // (a junction's own signal, tagged as a crossing too: its arms' crossings are not at its middle)
+                if (node.Tag("highway") != "crossing" && Joins(node.Id)) continue;
                 var c = node.Tag("crossing"); var cr = node.Tag("crossing_ref") ?? node.Tag("crossing:markings");
-                bool marked = cr == "zebra" || cr == "yes" || c == "zebra" || c == "marked" || c == "uncontrolled" || c == "traffic_signals";
+                bool marked = cr == "zebra" || cr == "yes" || c == "zebra" || c == "marked" || c == "uncontrolled" || Signalised(node);
                 var p = _pos[node.Id];
                 if (!Inside(p)) continue;
                 var a = _pos[w.NodeIds[Math.Max(0, i - 1)]]; var b = _pos[w.NodeIds[Math.Min(w.NodeIds.Count - 1, i + 1)]];
@@ -2661,9 +2668,20 @@ public partial class OsmMapGenerator
                 bool zebra = marked;
                 if (drawnCrossings.Any(q => V2.DistanceSquared(q, p) < 5f * 5f)) marked = false;
                 else if (marked) drawnCrossings.Add(p);
-                // signalised crossings without zebra stripes (as in the Netherlands): two dashed lines
-                bool signalDashes = marked && (c == "traffic_signals" || node.Tag("crossing:signals") == "yes") && cr != "zebra" && c != "zebra";
-                if (signalDashes)
+                // signalised crossings without zebra stripes (as in the Netherlands): two broken or solid lines, by country
+                var marksHere = marked && Signalised(node) && cr != "zebra" && c != "zebra" ? SignalCrossingMarks(_map.Country) : CrossingMarks.Stripes;
+                if (marked && marksHere == CrossingMarks.SolidLines)
+                {
+                    foreach (var along in new[] { -2f, 2f })
+                        for (float o = -width / 2 + 0.15f; o < width / 2 - 0.2f; o += 1.0f)   // (in metres, to follow the ground)
+                        {
+                            float o1 = Mathf.Min(o + 1.0f, width / 2 - 0.15f);
+                            var c0 = p + nrm * o + dir * (along - 0.1f); var c1 = p + nrm * o + dir * (along + 0.1f);
+                            var c2 = p + nrm * o1 + dir * (along + 0.1f); var c3 = p + nrm * o1 + dir * (along - 0.1f);
+                            zebras.Quad(P(c0, mark), P(c1, mark), P(c2, mark), P(c3, mark), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                        }
+                }
+                else if (marked && marksHere == CrossingMarks.BrokenLines)
                 {
                     foreach (var along in new[] { -2f, 2f })
                         for (float o = -width / 2 + 0.25f; o < width / 2 - 0.3f; o += 1.0f)

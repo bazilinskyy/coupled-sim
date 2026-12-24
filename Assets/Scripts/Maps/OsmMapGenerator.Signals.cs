@@ -61,6 +61,30 @@ public partial class OsmMapGenerator
         return h == "motorway" || h == "trunk" ? 5 : h == "primary" ? 4 : h == "secondary" ? 3 : h == "tertiary" ? 2 : 1;
     }
 
+    /// <summary>A crossing's node with pedestrian lights.</summary>
+    static bool Signalised(OsmNode n) => n.Tag("crossing") == "traffic_signals" || n.Tag("crossing:signals") == "yes" || n.Tag("traffic_signals") == "crossing";
+
+    /// <summary>A pedestrian crossing's node: highway=crossing, or a traffic signal that is a crossing too
+    /// (highway=traffic_signals with crossing=traffic_signals). The second kind had its lights but no stripes, and no one
+    /// crossed there: on Avenida Paulista in São Paulo the traffic waited 40 s at red before an empty road; 70 such crossings in
+    /// Montevideo, 54 in Barcelona.</summary>
+    static bool IsCrossing(OsmNode n) => n.Tag("highway") == "crossing" || n.Tag("highway") == "traffic_signals" && Signalised(n);
+
+    /// <summary>How a country marks a crossing with lights: broken lines either side (the Netherlands, the United Kingdom's
+    /// studs), solid lines either side (Australia, New Zealand, South Africa, Canada), or the stripes of any other crossing.</summary>
+    public enum CrossingMarks { Stripes, BrokenLines, SolidLines }
+    public static CrossingMarks SignalCrossingMarks(string country) => country switch
+    {
+        "Netherlands" or "United Kingdom" => CrossingMarks.BrokenLines,
+        "Australia" or "New Zealand" or "South Africa" or "Canada" => CrossingMarks.SolidLines,
+        _ => CrossingMarks.Stripes,
+    };
+
+    /// <summary>The crossing road's fixed green beside the main road's 24 s: 16 s for a road of the same class down to 10 s for
+    /// a side street across a main road (a primary road over a residential street: 24 : 11.5), as cities share a cycle by the
+    /// traffic on each.</summary>
+    public static float SideGreenFor(int mainRank, int sideRank) => Mathf.Lerp(10f, SideGreen, Mathf.Clamp01(sideRank / (float)Mathf.Max(1, mainRank)));
+
     // actuated control (s): the minimum and maximum green of the main road's stage, of the crossing road's, of the turn
     // arrows' and of the pedestrians' (a signalised crossing of one road); the green ends earlier when the traffic on it
     // has gone and someone waits elsewhere, and a junction with no one waiting rests in the main road's green
@@ -103,7 +127,6 @@ public partial class OsmMapGenerator
         }
         int Degree(long id) => at.TryGetValue(id, out var l) ? l.Sum(e => (e.i > 0 ? 1 : 0) + (e.i < e.pts.Count - 1 ? 1 : 0)) : 0;
         float JunctionWidth(long id) => at.TryGetValue(id, out var l) ? l.Max(e => e.width) : 6f;
-        bool Signalised(OsmNode n) => n.Tag("crossing") == "traffic_signals" || n.Tag("crossing:signals") == "yes" || n.Tag("traffic_signals") == "crossing";
         // the approach to node i of way w0 for the traffic coming from index i + from: up to `length` metres upstream,
         // on along the way joined at its end (the straightest one the traffic may come along)
         List<V2> Upstream(OsmWay w0, int i0, int from0, float length)
@@ -184,7 +207,7 @@ public partial class OsmMapGenerator
                     var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
                     for (int j = i; j >= 0 && j < ids.Count; j += from)
                     {
-                        if (!_data.Nodes.TryGetValue(ids[j], out var cn) || cn.Tag("highway") != "crossing") continue;
+                        if (!_data.Nodes.TryGetValue(ids[j], out var cn) || !IsCrossing(cn) || cn.Tag("highway") != "crossing" && Degree(ids[j]) >= 3) continue;
                         var cp = _pos[ids[j]];
                         float along = V2.Dot(cp - stop, t);
                         if (along > -2.5f && along < 25f && Math.Abs(Cross(t, cp - stop)) < width / 2f + 1f) stop += t * (along - 2.5f);   // (2.5 m before its node)
@@ -311,7 +334,8 @@ public partial class OsmMapGenerator
                 (A, PA, arrows ? MainGreen - 6f : MainGreen, "A", 0, false, MinMainGreen, MaxGreen(RankOf(0), true)),
             };
             if (turnByPhase[0].Count > 0) stages.Add((Section("Phase A turns", turnByPhase[0]), null, TurnGreen, "A turns", 0, true, MinTurnGreen, MaxTurnGreen));
-            if (twoPhase) stages.Add((B, PB, arrows ? SideGreen - 3f : SideGreen, "B", 1, false, pedByPhase[1].Count > 0 ? MinSideGreen + 1f : MinSideGreen, MaxGreen(RankOf(1), false)));
+            float side = SideGreenFor(RankOf(0), RankOf(1));
+            if (twoPhase) stages.Add((B, PB, arrows ? side - 3f : side, "B", 1, false, pedByPhase[1].Count > 0 ? MinSideGreen + 1f : MinSideGreen, MaxGreen(RankOf(1), false)));
             else stages.Add((B, PB, 10f, "B", 1, false, PedestrianGreen, PedestrianGreen));   // (one direction: the pedestrians' green)
             if (turnByPhase[1].Count > 0) stages.Add((Section("Phase B turns", turnByPhase[1]), null, TurnGreen, "B turns", 1, true, MinTurnGreen, MaxTurnGreen));
             var none = new CarSection[0]; var noPed = new PedestrianSection[0];
@@ -382,7 +406,7 @@ public partial class OsmMapGenerator
             var manager = go.AddComponent<TrafficLightsManager>();
             // a city on fixed time (MapInfo.SignalCycle): the stages in turn every cycle, whoever waits; the turn arrows' and a
             // crossing's pedestrian stage keep their greens, the two directions share the rest of the cycle after each
-            // change's amber and all-red as their greens stand (main 24 : crossing 16)
+            // change's amber and all-red as their greens stand (main 24 : crossing 10-16, SideGreenFor)
             bool fixedTime = _map.SignalCycle > 0f;
             if (fixedTime)
             {

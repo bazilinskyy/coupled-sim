@@ -25,12 +25,12 @@ namespace CoupledSim.Tests
             "<way id=\"10\"><nd ref=\"2\"/><nd ref=\"1\"/><nd ref=\"3\"/><tag k=\"highway\" v=\"secondary\"/></way>" +
             "<way id=\"11\"><nd ref=\"5\"/><nd ref=\"1\"/><nd ref=\"6\"/><nd ref=\"4\"/><tag k=\"highway\" v=\"residential\"/></way></osm>";
 
-        object Build(string xml)
+        object Build(string xml, string country = "Netherlands")
         {
             var infoType = TypeNamed("MapInfo");
             object info = Activator.CreateInstance(infoType);
             void Set(string f, object v) => infoType.GetField(f).SetValue(info, v);
-            Set("Name", "SignalTest"); Set("City", "SignalTest"); Set("Country", "Netherlands"); Set("Latitude", 51.44); Set("Longitude", 5.47);
+            Set("Name", "SignalTest"); Set("City", "SignalTest"); Set("Country", country); Set("Latitude", 51.44); Set("Longitude", 5.47);
             var dataType = TypeNamed("CoupledSim.Maps.OsmData") ?? AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => a.GetTypes()).First(t => t.Name == "OsmData");
             var data = dataType.GetMethod("Parse").Invoke(null, new object[] { xml });
             var assets = TypeNamed("MapAssets").GetProperty("Instance").GetValue(null);
@@ -277,6 +277,33 @@ namespace CoupledSim.Tests
         {
             var m = TypeNamed("OsmMapGenerator").GetMethod("CycleScale", BindingFlags.NonPublic | BindingFlags.Static);
             return (float)m.Invoke(null, new object[] { cycle, stages.ToList() });
+        }
+
+        [TestCase("Brazil", 7)]        // stripes: one every metre of the residential street's width
+        [TestCase("New Zealand", 12)]   // two solid lines, in pieces of a metre
+        public void ASignalThatIsACrossingTooIsCrossed(string country, int least)
+        {
+            // the crossing on the east arm mapped as a signal (highway=traffic_signals with crossing=traffic_signals, as on
+            // Avenida Paulista): it had its lights, but no stripes and no place to cross
+            var gen = Build(CrossroadsXml("").Replace("<tag k=\"highway\" v=\"crossing\"/>", "<tag k=\"highway\" v=\"traffic_signals\"/>"), country);
+            var crossings = _root.GetComponentsInChildren(TypeNamed("PedestrianCrossing"));
+            Assert.AreEqual(2, crossings.Length, "from both kerbs");
+            foreach (var c in crossings) Assert.IsNotNull(c.GetType().GetField("Signal").GetValue(c), c.name + " waits for its light");
+            var stripes = _root.GetComponentsInChildren<MeshFilter>().Single(m => m.name.StartsWith("Zebra crossings")).sharedMesh;
+            int quads = stripes.triangles.Length / 6;
+            Assert.That(quads, Is.InRange(least - 3, least + 4), "its markings");
+            float along = stripes.bounds.size.x, across = stripes.bounds.size.z;
+            Assert.That(along, Is.InRange(3.9f, 4.4f)); Assert.Greater(across, 4f);
+        }
+
+        [Test]
+        public void ASideStreetGetsLessOfAFixedCycle()
+        {
+            var side = TypeNamed("OsmMapGenerator").GetMethod("SideGreenFor", BindingFlags.Static | BindingFlags.Public);
+            float Of(int main, int cross) => (float)side.Invoke(null, new object[] { main, cross });
+            Assert.That(Of(2, 2), Is.EqualTo(16f).Within(0.01f), "roads alike");
+            Assert.That(Of(4, 1), Is.EqualTo(11.5f).Within(0.01f), "a residential street over a primary road");
+            Assert.That(Of(1, 4), Is.EqualTo(16f).Within(0.01f), "never more than the main road's share");
         }
 
         [Test]
