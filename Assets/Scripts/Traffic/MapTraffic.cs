@@ -2546,18 +2546,21 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// <summary>Signal detector bands moved or widened to where the routes run (<see cref="JunctionDemand.FitToRoutes"/>).</summary>
     public static int DetectorsFitted;
 
-    public enum Ground { None, Road, Cycle, Paving, Pavement, Green, Bare }
+    public enum Ground { None, Road, Cycle, Paving, Pavement, Green, Bare, Air }
     /// <summary>The ground one sees at a point (a cyclist's room to overtake: a cycle path or cycle lane).</summary>
     public static Ground SeenGroundAt(Vector3 p) => SeenGround(p);
 
     static Ground GroundAt(Vector3 p)
     {
         // (a sphere 0.7 m across, not a thin ray: a lamp or sign post standing in a cycle path is found, and ends it there)
-        if (!Physics.SphereCast(p + Vector3.up * 4f, 0.35f, Vector3.down, out var hit, 10f, ~0, QueryTriggerInteraction.Ignore)) return Ground.None;
+        // (nothing there: past the edge of a bridge. It counted as unknown ground, which may be road: on a slip road's
+        // bridge in New York a cyclist's line ran out over the edge, through the parapet, and the cyclist fell 10 m)
+        if (!Physics.SphereCast(p + Vector3.up * 4f, 0.35f, Vector3.down, out var hit, 10f, ~0, QueryTriggerInteraction.Ignore)) return Ground.Air;
         if (hit.collider.attachedRigidbody != null) return Ground.None;   // a vehicle: unknown ground
         var n = hit.collider.name;
         if (n.IndexOf("ycle", StringComparison.Ordinal) >= 0) return Ground.Cycle;
-        if (n.StartsWith("Roads") || n.StartsWith("BGT roads")) return Ground.Road;   // ("BGT parking" is paving: cars park there)
+        // ("BGT parking" is paving: cars park there; a bridge's asphalt between its parapets is driven on where roads join on it)
+        if (n.StartsWith("Roads") || n.StartsWith("BGT roads") || n.StartsWith("Bridge decks asphalt")) return Ground.Road;
         return Ground.Paving;
     }
 
@@ -2585,6 +2588,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             pts.Add((rp.position, side));
         }
         var off = new float[pts.Count];
+        var road = new float[pts.Count]; var roadLimit = new float[pts.Count]; var onPath = new bool[pts.Count];   // (LeavePathsBeforeParapets)
         var limit = new float[pts.Count];   // on the carriageway: no closer than 1 m to what ends it (a parked car, a kerb)
         for (int i = 0; i < pts.Count; i++)
         {
@@ -2605,6 +2609,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             float roadEdge = bestB >= 0 ? (bestB - inner) * 0.5f : 0f, roadStart = bestB >= 0 ? (bestA - inner) * 0.5f : 0f;
             float pick = bestB >= 0 ? Mathf.Max(roadStart + 0.5f, Mathf.Min(roadEdge - edge, 4f)) : 0.5f;
             bool farSide = false;
+            road[i] = pick; roadLimit[i] = roadEdge - 1.0f;
             if (preferCycle || (cycleAboveKmh < float.MaxValue && RoadSpeedLimits.At(p) > cycleAboveKmh))
             {
                 // a cycle path starting within 14 m of the carriageway's edge, at least 1 m wide (6 m missed the Dutch
@@ -2617,7 +2622,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                     if (cyc && start < 0f) start = k * 0.5f;
                     if (cyc) end = k * 0.5f; else if (start >= 0f) break;
                 }
-                if (start >= 0f && end - start >= 0.9f) pick = end - start >= 2.4f ? start + 0.7f * (end - start) : (start + end) / 2f;
+                if (start >= 0f && end - start >= 0.9f) { pick = end - start >= 2.4f ? start + 0.7f * (end - start) : (start + end) / 2f; onPath[i] = true; }
                 else
                 {
                     // none on this side: a two-way cycle path (2.4 m and wider) on the far side, within 14 m beyond the
@@ -2631,7 +2636,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                         if (cyc && fs > 0f) fs = k * 0.5f;
                         if (cyc) fe = k * 0.5f; else if (fs <= 0f) break;
                     }
-                    if (fs <= 0f && fs - fe >= 2.4f) { pick = fs - 0.3f * (fs - fe); farSide = true; }
+                    if (fs <= 0f && fs - fe >= 2.4f) { pick = fs - 0.3f * (fs - fe); farSide = onPath[i] = true; }
                 }
             }
             limit[i] = farSide || pick > roadEdge + 0.4f ? float.MaxValue : roadEdge - 1.0f;   // (a cycle path beside the road: no limit)
@@ -2643,6 +2648,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 Debug.Log($"RideLine {i}: carriageway {roadStart}..{roadEdge}, pick {pick}: {sb}");
             }
         }
+        LeavePathsBeforeParapets(pts, off, limit, road, roadLimit, onPath);
         // smoothing: median over 7 points, the clearance kept, then an average over 3
         var med = new float[off.Length];
         for (int i = 0; i < off.Length; i++)
@@ -2713,6 +2719,47 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     public static int Loops, LoopPoints;
 
     /// <summary>
+    /// Where a riding line goes over between a cycle path beside the road and the carriageway, no bridge's parapet stands
+    /// between the two, from 3 points (12 m) before to 3 after: else it stays on the carriageway from before the parapet on.
+    /// A line on the path all the way past a bridge stays there. In New York a cyclist left the Hudson River Greenway for
+    /// the ramp beside it half-way along the ramp's parapet, and stood against it.
+    /// </summary>
+    static void LeavePathsBeforeParapets(List<(Vector3 p, Vector3 side)> pts, float[] off, float[] limit, float[] road, float[] roadLimit, bool[] onPath)
+    {
+        int n = pts.Count;
+        // (on the path as the median over 7 points has it: a gap of up to 3 points at a junction is ridden across)
+        var path = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            int yes = 0, all = 0;
+            for (int k = Math.Max(0, i - 3); k <= Math.Min(n - 1, i + 3); k++) { all++; if (onPath[k]) yes++; }
+            path[i] = yes * 2 > all;
+        }
+        bool Parapet(int i, float a, float b)
+        {
+            var (p, side) = pts[i];
+            var from = p + side * a + Vector3.up * 0.4f; var way = side * (b - a);
+            int c = Physics.RaycastNonAlloc(from, way.normalized, _surfaceHits, way.magnitude, ~0, QueryTriggerInteraction.Ignore);
+            for (int k = 0; k < c; k++) if (_surfaceHits[k].collider.name.StartsWith("Bridge decks", StringComparison.Ordinal)) return true;
+            return false;
+        }
+        for (int start = 0; start < n; start++)
+        {
+            if (!path[start]) continue;
+            int end = start; while (end + 1 < n && path[end + 1]) end++;
+            // (how far across the path runs at a point of this stretch, or at its nearest one that has it)
+            float Across(int i) { for (int d = 0; d < n; d++) { if (i - d >= start && i - d <= end && onPath[i - d]) return off[i - d]; if (i + d >= start && i + d <= end && onPath[i + d]) return off[i + d]; } return off[start]; }
+            bool Walled(int at) { for (int k = Math.Max(0, at - 3); k <= Math.Min(n - 1, at + 3); k++) if (Parapet(k, road[k], Across(k))) return true; return false; }
+            int a = start, b = end;
+            if (start > 0) while (a <= b && Walled(a)) a++;
+            if (end < n - 1) while (b >= a && Walled(b)) b--;
+            for (int i = Math.Max(0, start - 3); i <= Math.Min(n - 1, end + 3); i++)
+                if ((i < a && a > start) || (i > b && b < end)) { off[i] = road[i]; limit[i] = roadLimit[i]; }
+            start = end;
+        }
+    }
+
+    /// <summary>
     /// The participant's riding line (the autopilot of a rider) clear of what stands in its way: the line is read across the road only every few metres, so a
     /// sign post, a lamp post or a bollard between two readings (one at the end of a zebra crossing, at a junction's
     /// corner) and a pavement corner the smoothed line cuts were ridden through. Every half metre along the line, a rider
@@ -2771,7 +2818,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 foreach (float sgn in new[] { -1f, 1f })   // (-: away from the kerb)
                 {
                     float off = sgn * k * 0.25f;
-                    bool clear = true;
+                    bool clear = SeenGround(a) == Ground.None || SeenGround(a + side[i] * off) != Ground.None;   // (not off a bridge)
                     for (int j = 0; j < steps && clear; j++) clear = !Blocked(Vector3.Lerp(a, b, j / (float)steps) + side[i] * off);
                     if (clear && shift[i] == 0f) shift[i] = off;
                 }
