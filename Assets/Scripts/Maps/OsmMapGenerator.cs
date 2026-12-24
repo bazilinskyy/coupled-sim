@@ -759,6 +759,31 @@ public partial class OsmMapGenerator
             }
         }
 
+        /// <summary>A strip whose two edges lie at a height of their own at each point.</summary>
+        public void Strip(List<V2> left, List<V2> right, List<float> y, float uvScale)
+        {
+            float along = 0;
+            for (int i = 0; i < left.Count - 1; i++)
+            {
+                float seg = V2.Distance((left[i] + right[i]) / 2, (left[i + 1] + right[i + 1]) / 2);
+                float w0 = V2.Distance(left[i], right[i]) / uvScale, w1 = V2.Distance(left[i + 1], right[i + 1]) / uvScale;
+                Quad(P(left[i], y[i]), P(left[i + 1], y[i + 1]), P(right[i + 1], y[i + 1]), P(right[i], y[i]),
+                    new Vector2(0, along / uvScale), new Vector2(0, (along + seg) / uvScale),
+                    new Vector2(w1, (along + seg) / uvScale), new Vector2(w0, along / uvScale));
+                along += seg;
+            }
+        }
+
+        /// <summary>A wall from <paramref name="y0"/> up to a height of its own at each point.</summary>
+        public void Wall(List<V2> edge, float y0, List<float> y1, bool flip)
+        {
+            for (int i = 0; i < edge.Count - 1; i++)
+            {
+                int j = flip ? i + 1 : i, k = flip ? i : i + 1;
+                Quad(P(edge[j], y0), P(edge[j], y1[j]), P(edge[k], y1[k]), P(edge[k], y0), Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+            }
+        }
+
         public void Wall(List<V2> edge, float y0, float y1, bool flip)
         {
             for (int i = 0; i < edge.Count - 1; i++)
@@ -2537,15 +2562,24 @@ public partial class OsmMapGenerator
                         // (one carriageway of a dual carriageway, untagged: no pavement on the side where the other one lies
                         // within 4 m beyond it, the central reservation; people walked there between the two streams)
                         if (untagged && OneWayDir(w) != 0 && InCarriageway(mid + new V2(midDir.Y, -midDir.X) * side * (width / 2 + 4f), 0f, 0f, out _)) continue;
-                        Geometry2D.Strip(piece, 2.0f, side * (width / 2 + 1.0f), left, right);
+                        Geometry2D.Strip(WithRampPoints(piece), 2.0f, side * (width / 2 + 1.0f), left, right);
                         if (bi == 0) OffCarriageways(left, right);
-                        walks.Strip(left, right, PavementHeight, 1.5f);
-                        kerbs.Wall(side < 0 ? right : left, 0.02f, PavementHeight, side < 0);
+                        // (its ends slope down to the road over their last 1.2 m, as dropped kerbs at a crossing do: cut off
+                        // square, 14 cm high, a pavement ended in the air like a slab where a street met open paving, in Ghent)
+                        var heights = RampedHeights(left, right);
+                        walks.Strip(left, right, heights, 1.5f);
+                        var road = side < 0 ? right : left; var back = side < 0 ? left : right;
+                        kerbs.Wall(road, 0.02f, heights, side < 0);
+                        // the kerbstones, 15 cm wide, along the road's edge
+                        var inner = new List<V2>();
+                        for (int k = 0; k < road.Count; k++) inner.Add(road[k] + Unit(back[k] - road[k]) * Math.Min(KerbWidth, V2.Distance(back[k], road[k]) / 2f));
+                        var stone = heights.Select(h => h + 0.006f).ToList();
+                        if (side < 0) kerbs.Strip(inner, road, stone, 1.5f); else kerbs.Strip(road, inner, stone, 1.5f);
                         // kerb at both ends of the piece too, and its back edge down into the ground (which lies under the
                         // streets: without it the pavement looked like a slab floating over the ground beside it)
-                        kerbs.Wall(new List<V2> { left[0], right[0] }, -0.45f, PavementHeight, side > 0);
-                        kerbs.Wall(new List<V2> { left[left.Count - 1], right[right.Count - 1] }, -0.45f, PavementHeight, side < 0);
-                        kerbs.Wall(side < 0 ? left : right, -0.45f, PavementHeight, side > 0);
+                        kerbs.Wall(new List<V2> { left[0], right[0] }, -0.45f, heights[0], side > 0);
+                        kerbs.Wall(new List<V2> { left[left.Count - 1], right[right.Count - 1] }, -0.45f, heights[heights.Count - 1], side < 0);
+                        kerbs.Wall(back, -0.45f, heights, side > 0);
                         var centre = new List<V2>(); var dummy = new List<V2>();
                         Geometry2D.Strip(piece, 0f, side * (width / 2 + 1.0f), centre, dummy);
                         // (the walking line off the other carriageways, as the paving is: on a dual carriageway the inner
@@ -3206,6 +3240,32 @@ public partial class OsmMapGenerator
 
     /// <summary>Whether a point lies in a car road's carriageway or within <paramref name="margin"/> m of its edge; then
     /// <paramref name="edge"/> is the point <paramref name="outside"/> m beyond that edge, square to the road.</summary>
+    /// <summary>The length (m) over which a pavement's end slopes down to the road, its height there, and a kerbstone's width.</summary>
+    const float PavementRamp = 1.2f, PavementEnd = 0.03f, KerbWidth = 0.15f;
+    static V2 Unit(V2 v) => v.LengthSquared() > 1e-8f ? V2.Normalize(v) : V2.Zero;
+
+    /// <summary>A pavement's piece of road with points where its ends' slopes begin.</summary>
+    static List<V2> WithRampPoints(List<V2> piece)
+    {
+        float len = Geometry2D.Length(piece);
+        if (len < 2.5f * PavementRamp) return piece;
+        var l = Geometry2D.SubLine(piece, 0f, PavementRamp);
+        l.AddRange(Geometry2D.SubLine(piece, PavementRamp, len - PavementRamp).Skip(1));
+        l.AddRange(Geometry2D.SubLine(piece, len - PavementRamp, len).Skip(1));
+        return l;
+    }
+
+    /// <summary>A pavement's height at each point of its strip: <see cref="PavementHeight"/>, sloping down at both ends. (On the
+    /// maps with the national topography pavements lie at the road's height already.)</summary>
+    static List<float> RampedHeights(List<V2> left, List<V2> right)
+    {
+        var at = new List<float> { 0f };
+        for (int i = 1; i < left.Count; i++) at.Add(at[i - 1] + V2.Distance((left[i - 1] + right[i - 1]) / 2f, (left[i] + right[i]) / 2f));
+        float total = at[at.Count - 1], end = Mathf.Min(PavementEnd, PavementHeight);
+        if (total < 2.4f * PavementRamp) return at.Select(_ => PavementHeight).ToList();
+        return at.Select(d => Mathf.Lerp(end, PavementHeight, Mathf.Min(d, total - d) / (PavementRamp - 0.01f))).ToList();
+    }
+
     /// <summary>
     /// A pavement's, footpath's or cycle path's strip (its two edges, point by point) kept off the carriageways: the
     /// edges get a point at least every metre, and each point more than 5 cm inside a car road (its estimated width) moves
