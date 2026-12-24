@@ -5004,7 +5004,7 @@ public partial class OsmMapGenerator
                 var car = Place(prefab, c.p, c.yaw, "Parked car");
                 if (car != null) LampsOff(car);
                 _parkedCars.Add((car, c.yaw)); ParkedCarCount++;
-                NumberPlates.Fit(car, prefab.name, NumberPlates.For(_map.Country), new System.Random(ParkedCarCount * 7919 + 17), Quaternion.Euler(0f, c.yaw, 0f));
+                NumberPlates.Fit(car, prefab.name, NumberPlates.For(_map), new System.Random(ParkedCarCount * 7919 + 17), Quaternion.Euler(0f, c.yaw, 0f));
             }
         if (assets != null && assets.ParkedBicycles != null && assets.ParkedBicycles.Length > 0)
             foreach (var b in bikes.OrderBy(b => b.p.Length()).Take(MaxParkedBicycles))

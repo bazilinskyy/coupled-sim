@@ -319,7 +319,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         _signPosts = null; RideMoves = 0; Loops = 0; LoopPoints = 0;   // (this map's)
         ApplyDensities();
         // the participants' cars carry the country's plates too, as every car around them does (the models' own are blank)
-        var plates = NumberPlates.For(OsmMap.Current.Info.Country);
+        var plates = NumberPlates.For(OsmMap.Current.Info);
         if (plates != null)
             foreach (var a in FindObjectsByType<PlayerAvatar>())
                 if (a != null && a.Type == AvatarType.Driver && !a.name.StartsWith("Map ") && a.transform.Find("Number plate rear") == null && a.transform.Find("Number plate front") == null)
@@ -791,7 +791,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var car = Spawn(p, false);
             car.GetComponent<WaypointProgressTracker>().SetProgress(d);
             car.name = $"Map traffic {route.name} {i}";
-            NumberPlates.Fit(car.gameObject, p.Car.name, NumberPlates.For(OsmMap.Current.Info.Country), new System.Random(Seed * 7919 + Cars.Count), car.transform.rotation);   // (its own draws: the traffic stays as it was)
+            NumberPlates.Fit(car.gameObject, p.Car.name, NumberPlates.For(OsmMap.Current.Info), new System.Random(Seed * 7919 + Cars.Count), car.transform.rotation);   // (its own draws: the traffic stays as it was)
             var traffic = car.gameObject.AddComponent<TrafficCar>();
             traffic.FitToBody();
             traffic.CentrePivot();
