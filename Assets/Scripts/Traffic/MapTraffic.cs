@@ -2365,14 +2365,16 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// Street lamps still standing in a lane once the lanes are moved clear of what they can (a lamp from the register or
     /// the map's own, which the map's check left in the road at a junction, where its step away from the road found no
     /// end of the drawn road within 6 m: on a three-lane road in Eindhoven a lamp stood 0.34 m beside a lane's middle, and
-    /// a car stopped from 42 km/h for it): one within 1.5 m of a lane's middle (half a bus and a margin; 2.6 m where the lane
+    /// a car stopped from 42 km/h for it): one within 2 m of a lane's middle (half a bus, 1.5 m with its mirrors, the 0.15 m the
+    /// last check keeps, the pole and the tail's swing: at 1.65 m a lamp on Boulcott Street in Wellington held a bus for good,
+    /// and the street behind it; 2.6 m where the lane
     /// bends tighter than 15 m round) moves 0.3 m beyond that, on its own side; if that is still too near a lane, it is taken away.
     /// </summary>
     static void LampsOutOfLanes(List<List<Vector3>> lanes)
     {
         // (where the lane bends tighter than 15 m round, the corners of a turning car's body sweep wider than its path: a
         // car turning at 5 km/h stopped for a lamp 1.9 m beside it)
-        const float Near = 1.5f, NearInBend = 2.6f, Further = 0.3f, Cell = 4f;
+        const float Near = 2f, NearInBend = 2.6f, Further = 0.3f, Cell = 4f;
         var grid = new Dictionary<(int, int), List<(Vector3 a, Vector3 b, bool bend)>>();
         (int, int) CellOf(Vector3 q) => (Mathf.FloorToInt(q.x / Cell), Mathf.FloorToInt(q.z / Cell));
         foreach (var lane in lanes)
