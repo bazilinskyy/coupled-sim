@@ -1456,7 +1456,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (places.Count >= MaxCyclists * 2 && near > places.Select(x => Near(x.at)).OrderBy(x => x).ElementAt(MaxCyclists - 1)) break;
             var kerb = RideLine(route, from, to, 4f, lht, true);
             if (kerb.Count < 10) continue;
+            var before = DebugRide ? new List<Vector3>(kerb) : null;
             KeepRideClear(kerb, lht);   // (posts, lamps, trees and walls: a cyclist rode into a street lamp)
+            if (DebugRide)
+                for (int i = 0; i < kerb.Count; i++)
+                    if (Flat(kerb[i] - before[i]).magnitude > 0.2f) Debug.Log($"RideLine: route {index + 1} point {i} moved {Flat(kerb[i] - before[i]).magnitude:F2} m from ({before[i].x:F1},{before[i].z:F1}): {SeenGround(before[i])}, near {string.Join(", ", Physics.OverlapCapsule(before[i] + Vector3.up * 0.4f, before[i] + Vector3.up * 1.6f, 1f, ~0, QueryTriggerInteraction.Ignore).Where(c => c.attachedRigidbody == null).Select(c => c.name).Distinct().Take(4))}");
             var bikeRoute = MakeCircuit(kerb, Routes.Count + 1000 + index++);
             bikeRoute.centripetal = true;   // (see WaypointCircuit.centripetal; the cars' lanes keep the uniform spline, which they followed closer)
             bikeRoute.name = "Map cycle route " + index;
@@ -2645,7 +2649,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             {
                 var sb = new System.Text.StringBuilder();
                 for (int k = 0; k <= 24; k++) { var h = Physics.Raycast(p + side * (k * 0.5f) + Vector3.up * 4f, Vector3.down, out var hh, 10f, ~0, QueryTriggerInteraction.Ignore); sb.Append(h ? hh.collider.name.Substring(0, Math.Min(6, hh.collider.name.Length)) : "-").Append('|'); }
-                Debug.Log($"RideLine {i}: carriageway {roadStart}..{roadEdge}, pick {pick}: {sb}");
+                Debug.Log($"RideLine {i} at ({p.x:F1},{p.z:F1}) along {Vector3.Cross(side, Vector3.up) * (lht ? -1f : 1f):F2}: carriageway {roadStart}..{roadEdge}, {(onPath[i] ? farSide ? "far-side path" : "path" : "road")}, pick {pick:F2}: {sb}");
             }
         }
         LeavePathsBeforeParapets(pts, off, limit, road, roadLimit, onPath);
