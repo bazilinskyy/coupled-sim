@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Realism check: runs the scenes of the README's clips (docs/readme-videos.md) as smoke tests with -debugTraffic and
-reports what went wrong in each: cars overlapping or falling under their lane, the participant standing long, signal controllers wider than
+"""Realism check: runs the scenes of the README's clips (docs/readme-videos.md), and a drive on each map no clip shows,
+as smoke tests with -debugTraffic and reports what went wrong in each: cars overlapping or falling under their lane, the participant standing long, signal controllers wider than
 100 m, exceptions, and the signals' greens, waits and cycles. Meant to run every night on a workstation, on master,
 so that a change that makes the traffic worse is seen before it reaches a clip or an experiment.
 
@@ -22,6 +22,12 @@ MIN_SECONDS = 60               # game seconds a scene runs at least (a clip's wi
 PEDESTRIAN = 1                 # the role that walks (no autopilot log)
 IGNORED_EXCEPTIONS = ("DllNotFoundException: UnityOpenXR",)
 
+# the maps no clip shows, so that every map is driven each night: a car on the autopilot for a minute, at a time of day of
+# its own (name, map, time)
+MAPS_WITHOUT_CLIP = (("day_auckland", "Auckland", "08:30"), ("day_cairo", "Cairo", "13:00"), ("day_cusco", "Cusco", "10:00"),
+                     ("day_delft", "Delft", "17:00"), ("day_luangprabang", "LuangPrabang", "09:00"),
+                     ("day_montevideo", "Montevideo", "18:00"), ("day_wellington", "Wellington", "08:00"))
+
 ROW = re.compile(r"^\| (\w+) \| (\d+) \| `([^`]*)` \| `([^`]*)` \| (\d+) / (\d+) \| [^|]* \|(.*)\|\s*$")
 
 
@@ -41,6 +47,12 @@ def scenes(doc):
     return out
 
 
+def map_scenes():
+    """The scenes of the maps without a clip, as scenes() gives them."""
+    return [{"name": n, "role": 0, "params": f"map={m};time={t};weather=Clear", "seconds": MIN_SECONDS, "extra": ["-autopilot", "40"]}
+            for n, m, t in MAPS_WITHOUT_CLIP]
+
+
 def measures(log_text):
     """What a smoke-test log with -debugTraffic says about the run."""
     m = {}
@@ -48,6 +60,10 @@ def measures(log_text):
     m["game_seconds"] = int(reports[-1][0]) if reports else None
     m["overlap_frames"] = int(reports[-1][1]) if reports else None
     for key, words in (("over_step", "put over a step in the road"), ("fell", "fell under their lane")):
+        n = re.findall(words + r" (\d+)", log_text)
+        m[key] = int(n[-1]) if n else None
+    # (since the start: the last report's; driven through something fixed after it held them, and slid sideways)
+    for key, words in (("freed", "freed from obstacles"), ("slides", "sideways slides")):
         n = re.findall(words + r" (\d+)", log_text)
         m[key] = int(n[-1]) if n else None
     # (once a second: a car's autopilot as "participant", a two-wheeler's as "rider")
@@ -138,14 +154,14 @@ def run_scene(sc, args, outdir):
 
 
 def table(results, before):
-    lines = ["| Scene | Overlap frames | Fell / put over a step | Mean speed | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|---|---|"]
+    lines = ["| Scene | Overlap frames | Fell / put over a step | Held by something fixed / slides | Mean speed | Standing (longest) | Widest controller | Exceptions | Problems |", "|---|---|---|---|---|---|---|---|---|"]
     for name, m in results.items():
         b = before.get(name, {})
         def d(k, fmt="{}"):
             v, w = m.get(k), b.get(k)
             s = "-" if v is None else fmt.format(v)
             return s + (f" (was {fmt.format(w)})" if w is not None and v is not None and w != v else "")
-        lines.append(f"| {name} | {d('overlap_frames')} | {d('fell')} / {d('over_step')} | {d('mean_kmh')} km/h | {d('standing_s')} s ({d('longest_stand_s')} s) | "
+        lines.append(f"| {name} | {d('overlap_frames')} | {d('fell')} / {d('over_step')} | {d('freed')} / {d('slides')} | {d('mean_kmh')} km/h | {d('standing_s')} s ({d('longest_stand_s')} s) | "
                      f"{d('widest_controller_m', '{:.0f}')} m | {d('exceptions')} | {'; '.join(m['problems']) or 'none'} |")
     return "\n".join(lines)
 
@@ -171,7 +187,7 @@ def main():
             print(f, json.dumps(m, indent=1))
         return 0
 
-    todo = scenes(args.project / "docs" / "readme-videos.md")
+    todo = scenes(args.project / "docs" / "readme-videos.md") + map_scenes()
     if args.scenes:
         want = set(args.scenes.split(","))
         todo = [s for s in todo if s["name"] in want]
