@@ -573,6 +573,13 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     {
         var found = new List<(Vector3 at, string on, int lane)>();
         var near = new Collider[32]; var slopes = new Dictionary<Vector3, string>();
+        // (how far it is from a car's middle there to what stands beside, before, behind and over it)
+        string Room(Vector3 p, Vector3 f)
+        {
+            var fwd = Flat(f).normalized; var right = Vector3.Cross(Vector3.up, fwd); var from = p + Vector3.up * 0.8f;
+            return string.Join(", ", new[] { ("left", -right), ("right", right), ("ahead", fwd), ("behind", -fwd), ("up", Vector3.up) }
+                .Select(d => $"{d.Item1} {(Physics.Raycast(from, d.Item2, out var h, 8f, ~0, QueryTriggerInteraction.Ignore) ? $"{h.distance:F2} {h.collider.name}" : "free")}"));
+        }
         for (int k = 0; k < driven.Count; k++)
             for (int i = 2; i + 2 < driven[k].Count; i++)
             {
@@ -585,7 +592,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead) && Mathf.Abs(ahead.y - back.y) < Flat(ahead - back).magnitude / 3f) f = ahead - back;
                 int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
                 for (int j = 0; j < n; j++)
-                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); slopes[on] = $"slope {f.y / Mathf.Max(0.01f, Flat(f).magnitude):F2}, lane {q.y - on.y:F2} m over it"; break; }
+                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); slopes[on] = $"slope {f.y / Mathf.Max(0.01f, Flat(f).magnitude):F2}, lane {q.y - on.y:F2} m over it, room {Room(on, f)}"; break; }
             }
         var places = new List<(Vector3 at, List<(Vector3 at, string on, int lane)> all)>();
         foreach (var x in found)
