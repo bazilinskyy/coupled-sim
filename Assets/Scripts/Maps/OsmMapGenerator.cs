@@ -1568,6 +1568,12 @@ public partial class OsmMapGenerator
             }
         }
         float total = chain[chain.Count - 1].to;
+        // (where nothing on the ground joins an end, what it ends over counts too: a deck in Tokyo ends over the middle of a
+        // street, at its lift, and hung 2.4 m over the cars)
+        GroundWays();
+        bool Joined(OsmWay w, bool start) => _groundWaysAt.ContainsKey(start ? w.NodeIds[0] : w.NodeIds[w.NodeIds.Count - 1]);
+        var c0 = chain[0]; var c1 = chain[chain.Count - 1];
+        float clear0 = Joined(c0.w, c0.fwd) ? 2f : 0f, clear1 = Joined(c1.w, !c1.fwd) ? 2f : 0f;
         foreach (var (w, fwd, from, _) in chain)
         {
             var l = Line(w); if (!fwd) l.Reverse();
@@ -1589,7 +1595,7 @@ public partial class OsmMapGenerator
                             float t = (ap.X * e.Y - ap.Y * e.X) / den, u = (ap.X * r.Y - ap.Y * r.X) / den;
                             if (t < 0f || t > 1f || u < 0f || u > 1f) continue;
                             float at = run + t * len;
-                            if (at < 2f || at > total - 2f) continue;
+                            if (at < clear0 || at > total - clear1) continue;
                             var q = p + r * t;
                             yield return (at, Terrain.At(q.X, q.Y), clear);
                         }
