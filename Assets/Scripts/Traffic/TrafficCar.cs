@@ -2229,7 +2229,12 @@ public class TrafficCar : MonoBehaviour
             float behind = VehicleLength / 2f + 4f + (_passing.TryGetComponent<TrafficCar>(out var pt) && !pt.IsRider ? pt.VehicleLength / 2f : 0f);
             // (on a call, the head of a whole queue may be 150 m on)
             bool past = Vector3.Dot(rel, f) < -behind || !_passing.gameObject.activeInHierarchy || rel.magnitude > (_onCall ? 150f : 40f);
-            if (past || _edge > 0f || OncomingWithin(start, _onCall ? 10f : 30f)) { _passing = null; _pass = 0f; }
+            // (a rider that rides away from it, or something fixed ahead of it out there while the rider is still ahead: back
+            // into its lane behind it. An 18 m bus in London, moving off at 7 km/h, went out for a rider at 17, stayed out
+            // for 35 m and stood against the house fronts)
+            float ahead = Vector3.Dot(rel, f) - VehicleLength / 2f;
+            bool giveUp = !_onCall && ahead > 2f && (pt != null && pt.IsRider && ahead > 20f && pt.Speed > Speed + 0.5f || !RoomOut(start, _pass, VehicleLength / 2f + 10f));
+            if (past || giveUp || _edge > 0f || OncomingWithin(start, _onCall ? 10f : 30f)) { _passing = null; _pass = 0f; }
             else return;
         }
         // (or a van standing at its delivery stop, or a bus at its stop: also from a standstill behind it, an oncoming
@@ -2237,6 +2242,7 @@ public class TrafficCar : MonoBehaviour
         if (_edge > 0f || _blocker == null || LeaderGap > 25f || !_blocker.TryGetComponent<TrafficCar>(out var rd) || !(rd.IsRider || rd.Unloading || rd.AtBusStop || _onCall)) return;
         if (rd.IsRider) FollowRider(rd);
         if (rd.IsRider && Speed < 2f) { NoPass(rd, "slower than 2 m/s"); return; }
+        if (rd.IsRider && Speed < _leaderSpeed - 1f) { NoPass(rd, "slower than the rider"); return; }
         if (_leaderSpeed > Model.DesiredSpeed - 2f) { NoPass(rd, "the rider near its own speed"); return; }
         // (on a call, behind a queue: past the whole queue, the cars standing or crawling one behind the other its way,
         // up to twelve, to its head; one car at a time it moved back in behind the next and out again)
@@ -2296,13 +2302,24 @@ public class TrafficCar : MonoBehaviour
             var side = Vector3.Cross(Vector3.up, dd);
             if (MapTraffic.SeenGroundAt(rp.position + side * (target - _kerbSide * hw)) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
-            // (and nothing fixed there, a wall, a post, a parked car, within 0.2 m: on Long Acre in London an 18 m bus went
-            // round a car at the kerb 3.5 m out, into the building across the street, and stood there for good)
-            if (FixedAt(rp.position + side * target, dd, 2.5f, hw + 0.2f, out _, out _)) { NoPass(rd, "something fixed beside"); return; }
         }
+        if (!RoomOut(start, target, dist)) { NoPass(rd, "something fixed beside"); return; }
         _passing = passed.transform; _pass = target;
         if (rd.IsRider) RiderPasses++; else if (_onCall) EmergencyPasses++; else if (rd.IsBus) BusPasses++; else if (rd.DropsOff) KerbPasses++; else DeliveryPasses++;
         if (DebugTraffic && NearAutopilot(150f)) Debug.Log($"TrafficDebug: {name} passes {passed.name}{(passed != rd ? $" (a queue from {rd.name})" : "")} at ({me.x:F0},{me.z:F0}), {Speed * 3.6f:F0} km/h, {target:F1} m across");
+    }
+
+    /// <summary>Whether nothing fixed (a wall, a post, a parked car) stands in its way <paramref name="across"/> m beside its route
+    /// over the next <paramref name="dist"/> m, with 0.3 m and a twentieth of its length to spare at its sides (a long
+    /// vehicle's front swings out further than its middle).</summary>
+    bool RoomOut(float start, float across, float dist)
+    {
+        for (float d = 0f; d <= dist; d += 5f)
+        {
+            var rp = _circuit.GetRoutePoint(start + d); var dd = Flat(rp.direction).normalized;
+            if (FixedAt(rp.position + Vector3.Cross(Vector3.up, dd) * across, dd, 2.5f, VehicleWidth / 2f + 0.3f + 0.05f * VehicleLength, out _, out _)) return false;
+        }
+        return true;
     }
 
     /// <summary>-debugTraffic: why a car behind a rider did not pass it (counted once a second a car), and the cars that
