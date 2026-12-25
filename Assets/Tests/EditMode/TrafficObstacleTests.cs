@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -37,6 +38,35 @@ namespace CoupledSim.Tests
             // two-way lanes 1.9 m apart (the narrowest streets): a car standing in the oncoming lane does not block this one
             var oncoming = new Vector3(-1.9f, 0f, 10f);
             Assert.GreaterOrEqual(BodyDist(new Vector3(0f, 0f, 10f), oncoming, Vector3.back, 2.25f, 0.9f), 0.9f + 0.05f);
+        }
+
+        static (float from, float to) HeadOnPart(List<(Vector3, Vector3)> own, List<(Vector3, Vector3)> theirs, float need) =>
+            ((float, float))Type.GetType("TrafficCar, Assembly-CSharp", true).GetMethod("HeadOnPart").Invoke(null, new object[] { own, theirs, need });
+
+        /// <summary>A way through the given corners as points 2 m apart, each with its direction.</summary>
+        static List<(Vector3, Vector3)> Way(params Vector3[] corners)
+        {
+            var way = new List<(Vector3, Vector3)>();
+            for (int i = 0; i + 1 < corners.Length; i++)
+            {
+                var d = corners[i + 1] - corners[i];
+                for (float u = 0f; u < d.magnitude; u += 2f) way.Add((corners[i] + d.normalized * u, d.normalized));
+            }
+            return way;
+        }
+
+        [Test]
+        public void OnlyAnOncomingVehiclesWayMakesAStreetNarrow()
+        {
+            // one street, two cars towards each other, their lanes 1.9 m apart from 10 to 20 m ahead and 3 m elsewhere
+            var up = Way(Vector3.zero, new Vector3(0f, 0f, 40f));
+            var down = Way(new Vector3(-3f, 0f, 40f), new Vector3(-3f, 0f, 21f), new Vector3(-1.9f, 0f, 20f), new Vector3(-1.9f, 0f, 10f), new Vector3(-3f, 0f, 9f), new Vector3(-3f, 0f, 0f));
+            var (from, to) = HeadOnPart(up, down, 2.1f);
+            Assert.That(from, Is.InRange(8f, 12f)); Assert.That(to, Is.InRange(18f, 22f));
+            // a one-way triangle: the other comes down its far side and turns into this one's next side, both the same way there
+            var mine = Way(Vector3.zero, new Vector3(0f, 0f, 16f), new Vector3(20f, 0f, 16f));
+            var theirs = Way(new Vector3(-4f, 0f, 36f), new Vector3(-4f, 0f, 16f), new Vector3(20f, 0f, 16f));
+            Assert.AreEqual((-1f, -1f), HeadOnPart(mine, theirs, 2.1f), "joining is not meeting");
         }
 
         [Test]
