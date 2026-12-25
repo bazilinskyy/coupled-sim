@@ -1461,7 +1461,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (DebugRide)
                 for (int i = 0; i < kerb.Count; i++)
                     if (Flat(kerb[i] - before[i]).magnitude > 0.2f) Debug.Log($"RideLine: route {index + 1} point {i} moved {Flat(kerb[i] - before[i]).magnitude:F2} m from ({before[i].x:F1},{before[i].z:F1}): {SeenGround(before[i])}, near {string.Join(", ", Physics.OverlapCapsule(before[i] + Vector3.up * 0.4f, before[i] + Vector3.up * 1.6f, 1f, ~0, QueryTriggerInteraction.Ignore).Where(c => c.attachedRigidbody == null && !DrivenOn(c)).Select(c => $"{c.transform.root.name}/{c.transform.parent?.name}/{c.name} {Flat(c.ClosestPoint(before[i] + Vector3.up) - before[i]).magnitude:F2} m").Take(4))}, signs {string.Join(", ", (_signPosts ?? new List<Vector3>()).Where(q => Flat(q - before[i]).magnitude < 1.5f).Select(q => $"{Flat(q - before[i]).magnitude:F2} m"))}");
-            var bikeRoute = MakeCircuit(kerb, Routes.Count + 1000 + index++);
+            var ridden = new List<Vector3>(kerb); KeepOnBanks(ridden);
+            var bikeRoute = MakeCircuit(ridden, Routes.Count + 1000 + index++);
             bikeRoute.centripetal = true;   // (see WaypointCircuit.centripetal; the cars' lanes keep the uniform spline, which they followed closer)
             bikeRoute.name = "Map cycle route " + index;
             bikeRoute.GetRoutePoint(0f);
@@ -1497,6 +1498,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 for (int k = 0; k < m; k++) apart += Vector3.Distance(line[k], kerb[k]);
                 if (!anyCyclePaths || cyclingCountry || apart / Mathf.Max(1, m) > 1.5f)
                 {
+                    KeepOnBanks(line);
                     rr = MakeCircuit(line, Routes.Count + 3000 + raceIndex++);
                     rr.centripetal = true;
                     rr.name = "Map race route " + raceIndex;
@@ -1573,7 +1575,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             {
                 var right = Vector3.Cross(Vector3.up, dir.normalized);
                 var q = pos + right * ((OsmMap.Current.Info.LeftHandTraffic ? 1f : -1f) * 0.9f);
-                if (SeenGround(q) == Ground.Cycle && RiderClear(q, rp.direction) && !VehicleAt(q, rp.direction, 1.4f, 0.35f) && !InParticipantsWay(q, participants))
+                if (SeenGround(q) == Ground.Cycle && !AtDrop(q, right) && RiderClear(q, rp.direction) && !VehicleAt(q, rp.direction, 1.4f, 0.35f) && !InParticipantsWay(q, participants))
                 {
                     spawn.SetPositionAndRotation(q + Vector3.up * 0.05f, Quaternion.LookRotation(dir.normalized, Vector3.up));
                     var p2 = spawnParams;
@@ -1600,7 +1602,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         foreach (var rr in raceLines.Values) if (rr != null && used.Add(rr)) Destroy(rr.gameObject);
         _laneCells = null;   // (built again with the cycle routes)
         Destroy(spawn.gameObject);
-        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({pairs} pairs riding two abreast; {raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points), {RideBendsEased} points eased out of bends under 4 m" : "")}");
+        Debug.Log($"MapTraffic: {count} cyclists on {withCyclists} cycle routes ({pairs} pairs riding two abreast; {raceCount} of them race cyclists{(cyclingCountry ? ", on the cycle path where there is one" : " on the carriageway")}){(BankMoves > 0 ? $"; {BankMoves} riding-line points kept on paths on banks" : "")}{(Loops > 0 ? $"; {Loops} loops at corners cut out of their lines ({LoopPoints} points), {RideBendsEased} points eased out of bends under 4 m" : "")}");
     }
 
     List<List<Vector3>> _correctedLanes;
@@ -1940,6 +1942,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 path = racer ? RideLine(bestR, bestD, end, 3f, OsmMap.Current.Info.LeftHandTraffic, false, RaceOnRoadUpToKmh, 1.0f)
                     : RideLine(bestR, bestD, end, 3f, OsmMap.Current.Info.LeftHandTraffic, !moped);
                 KeepRideClear(path, OsmMap.Current.Info.LeftHandTraffic);
+                KeepOnBanks(path);
                 TreesOffLanes(new[] { path }, 0.4f);   // (the participant's own riding line too: one rode into a trunk on De Zaale)
                 if (Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0 && _signPosts != null)
                 {
@@ -2116,10 +2119,35 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// the road).</summary>
     public static bool OnCarriageway(Vector3 p) => SeenGround(p) == Ground.Road;
 
-    static Ground SeenGround(Vector3 p)
+    static Ground SeenGround(Vector3 p) => SeenGround(p, out _);
+
+    /// <summary>
+    /// Whether a rider at <paramref name="p"/> is at a drop: on a road or cycle path within 0.35 m of an edge over 0.25 m high
+    /// (<paramref name="side"/>: across its way), or beside one, at its foot. A cycle path in Boulder runs on a bank 1 m above
+    /// the grass; the riding line cut the inside of its bend there, and two cyclists rode off its edge and stood against it.
+    /// </summary>
+    public static bool AtDrop(Vector3 p, Vector3 side)
+    {
+        static bool Ridden(Ground g) => g == Ground.Road || g == Ground.Cycle;
+        var here = SeenGround(p, out float at);
+        if (here == Ground.None) return false;
+        if (Ridden(here))
+        {
+            foreach (float s in new[] { -0.35f, 0.35f })
+                if (SeenGround(p + side * s, out float beside) is var g && g != Ground.None && !Ridden(g) && beside < at - 0.25f) return true;
+            return false;
+        }
+        for (float off = 0.25f; off <= 2f; off += 0.25f)
+            foreach (float s in new[] { -off, off })
+                // (not a bridge high over it, nor a road far above or below the line's)
+                if (Ridden(SeenGround(p + side * s, out float edge)) && edge > at + 0.25f && edge < at + 3f && Mathf.Abs(edge - p.y) < 1.5f) return true;
+        return false;
+    }
+
+    static Ground SeenGround(Vector3 p, out float top)
     {
         int n = Physics.RaycastNonAlloc(p + Vector3.up * 4f, Vector3.down, _groundHits, 10f, ~0, QueryTriggerInteraction.Ignore);
-        float top = float.MinValue;
+        top = float.MinValue;
         for (int i = 0; i < n; i++) if (Seen(_groundHits[i]) && _groundHits[i].point.y > top) top = _groundHits[i].point.y;
         if (top == float.MinValue) return MapTraffic.Ground.None;
         // the surfaces at the top (within 5 cm: the topography's polygons overlap, a cycle path or cycle lane lies on the
@@ -2844,6 +2872,73 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         RideMoves += moved;
     }
+    /// <summary>
+    /// A riding line kept on a road or cycle path that runs on a bank (<see cref="AtDrop"/>): where it comes to the edge or
+    /// leaves it, across the inside of a bend, it gets a point every metre and each goes to the nearest place on the path.
+    /// (Each on its own: KeepRideClear's moves, held over 12 m, put the line off the other side of the path.)
+    /// </summary>
+    static void KeepOnBanks(List<Vector3> line)
+    {
+        if (line.Count < 2) return;
+        static Vector3 Across(Vector3 d) { d.y = 0f; return d.sqrMagnitude > 1e-6f ? Vector3.Cross(Vector3.up, d.normalized) : Vector3.right; }
+        static bool Drop(Vector3 p, Vector3 side) => AtDrop(p, side) || AtDrop(p, Vector3.Cross(Vector3.up, side));
+        var at = new bool[line.Count - 1]; bool any = false;
+        for (int i = 0; i < at.Length; i++)
+        {
+            var side = Across(line[i + 1] - line[i]); int steps = Math.Max(1, Mathf.CeilToInt(Flat(line[i + 1] - line[i]).magnitude));
+            for (int k = 0; k <= steps && !at[i]; k++) at[i] = AtDrop(Vector3.Lerp(line[i], line[i + 1], k / (float)steps), side);
+            any |= at[i];
+        }
+        if (!any) return;
+        var dense = new List<(Vector3 p, bool moves)>();
+        for (int i = 0; i < line.Count; i++)
+        {
+            dense.Add((line[i], (i > 0 && at[i - 1]) || (i < at.Length && at[i])));
+            if (i >= at.Length || !at[i]) continue;
+            int steps = Math.Max(1, Mathf.RoundToInt(Flat(line[i + 1] - line[i]).magnitude));
+            for (int k = 1; k < steps; k++) dense.Add((Vector3.Lerp(line[i], line[i + 1], k / (float)steps), true));
+        }
+        for (int i = 0; i < dense.Count; i++)
+        {
+            if (!dense[i].moves) continue;
+            var p = dense[i].p; var side = Across(dense[Math.Min(i + 1, dense.Count - 1)].p - dense[Math.Max(i - 1, 0)].p);
+            if (Drop(p, side) && OntoPath(p, side) is Vector3 q) { dense[i] = (q, true); BankMoves++; }
+        }
+        // the nearest place on the path, 0.35 m from its edges
+        static Vector3? OntoPath(Vector3 p, Vector3 side)
+        {
+            for (float r = 0.25f; r <= 3f; r += 0.25f)
+                for (int k = 0; k < 16; k++)
+                {
+                    var q = p + Quaternion.Euler(0f, k * 22.5f, 0f) * side * r;
+                    if (SeenGround(q) is var g && (g == Ground.Road || g == Ground.Cycle) && !Drop(q, side)) return q;
+                }
+            return null;
+        }
+        line.Clear();
+        for (int i = 0; i < dense.Count; i++)
+        {
+            var p = dense[i].p;
+            if (dense[i].moves && i > 0 && i < dense.Count - 1)
+            {
+                var even = (dense[i - 1].p + p + dense[i + 1].p) / 3f;
+                if (!Drop(even, Across(dense[i + 1].p - dense[i - 1].p))) p = even;
+                if (line.Count > 0 && Flat(p - line[line.Count - 1]).sqrMagnitude < 0.5f * 0.5f) continue;
+            }
+            line.Add(p);
+        }
+        // (and round a corner's inside between two points)
+        for (int round = 0; round < 2; round++)
+            for (int i = line.Count - 2; i >= 0; i--)
+            {
+                var d = line[i + 1] - line[i]; if (Flat(d).magnitude is < 0.7f or > 4.5f) continue;
+                var mid = (line[i] + line[i + 1]) / 2f; var side = Across(d);
+                if (AtDrop(mid, side) && OntoPath(mid, side) is Vector3 q) line.Insert(i + 1, q);
+            }
+    }
+    /// <summary>Riding-line points moved back onto a path on a bank.</summary>
+    public static int BankMoves;
+
     /// <summary>Riding-line points moved clear of posts, pavement corners and the like.</summary>
     public static int RideMoves;
     static List<Vector3> _signPosts;

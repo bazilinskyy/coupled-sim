@@ -1099,6 +1099,17 @@ public partial class OsmMapGenerator
     static float ParseMetres(string s, float fallback)
     {
         if (string.IsNullOrEmpty(s)) return fallback;
+        // (in feet and inches, 10'0" or 12', as mappers in the United States give it: 113 widths in Boulder were not read, and
+        // its 3 m cycle paths were drawn 2.2 m wide)
+        int foot = s.IndexOf('\'');
+        if (foot > 0)
+        {
+            var inch = s.Substring(foot + 1).Replace("\"", "").Trim();
+            float inches = 0f;
+            if (!float.TryParse(s.Substring(0, foot).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var feet)
+                || (inch.Length > 0 && !float.TryParse(inch, NumberStyles.Float, CultureInfo.InvariantCulture, out inches))) return fallback;
+            return feet * 0.3048f + inches * 0.0254f;
+        }
         return float.TryParse(s.Replace("m", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
     }
 

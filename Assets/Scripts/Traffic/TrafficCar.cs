@@ -1799,7 +1799,7 @@ public class TrafficCar : MonoBehaviour
         for (float a = 0f; a <= 10f; a += 2.5f)
         {
             var q = RidePoint(start + a, lateral);
-            if (MapTraffic.SeenGroundAt(q) != MapTraffic.Ground.Cycle) return false;
+            if (MapTraffic.SeenGroundAt(q) != MapTraffic.Ground.Cycle || MapTraffic.AtDrop(q, Vector3.Cross(Vector3.up, fwd))) return false;
             foreach (var c in _cars)
             {
                 if (c.t == transform || c.tc == except) continue;
