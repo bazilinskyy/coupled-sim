@@ -3443,7 +3443,7 @@ public partial class OsmMapGenerator
     /// </summary>
     void PostsOutOfCarriageway(Transform root)
     {
-        int moved = 0, movedOffDrawn = 0, keptBack = 0;
+        int moved = 0, movedOffDrawn = 0, keptBack = 0, atPathEdge = 0;
         Physics.SyncTransforms();
         // (a signal's foot goes with it: lifted onto the terrain at its old foot, one stood 1.9 m off the ground)
         void Move(Transform o, V2 q, V2 to, float up)
@@ -3494,15 +3494,36 @@ public partial class OsmMapGenerator
                 }
                 var p2 = q;
                 for (int k = 0; k < 24 && OnDrawnRoad(p2, true); k++) p2 += away * 0.25f;
-                if (OnDrawnRoad(p2, true)) continue;
+                if (OnDrawnRoad(p2, true))
+                {
+                    // (in a cycle path with a carriageway close on both sides, as in Avenida Paulista's median in São Paulo: to
+                    // the path's nearer edge. Left in it, a signal's post stood in the riders' way and moved their line to the
+                    // path's middle, where they stood nose to nose with those coming the other way)
+                    if (ToPathEdge(q, away) is V2 side) { Move(o, q, side, 0f); atPathEdge++; }
+                    continue;
+                }
+                // (half a metre further back; less, or none, where the strip between a path and a road is narrower)
+                var free = p2;
                 p2 += away * 0.5f;
                 if (OnDrawnRoad(p2, true)) p2 -= away * 0.3f;
+                if (OnDrawnRoad(p2, true)) p2 = free;
                 Move(o, q, p2, PavementHeight - Mathf.Min(o.position.y, PavementHeight));
                 movedOffDrawn++;
             }
         if (moved > 0) Debug.Log($"OsmMap: {moved} posts moved out of the carriageway to its edge");
         if (movedOffDrawn > 0) Debug.Log($"OsmMap: {movedOffDrawn} posts moved off the drawn road at junctions");
+        if (atPathEdge > 0) Debug.Log($"OsmMap: {atPathEdge} posts moved to the edge of the cycle path they stood in");
         if (keptBack > 0) Debug.Log($"OsmMap: {keptBack} posts moved back to half a metre from the drawn road's edge");
+        // (the last place in a cycle path before its edge, the nearer way across it, within 4 m; null when q is not in one)
+        V2? ToPathEdge(V2 q, V2 across)
+        {
+            bool InPath(V2 r) => OnDrawnRoad(r, true) && !OnDrawnRoad(r);
+            if (!InPath(q)) return null;
+            for (int k = 1; k <= 40; k++)
+                foreach (float way in new[] { 0.1f, -0.1f })
+                    if (!InPath(q + across * (way * k))) return q + across * (way * (k - 1));
+            return null;
+        }
         // (a building's walls or roof at the post's foot, its 30 cm round)
         bool InBuilding(V2 q)
         {

@@ -78,5 +78,16 @@ namespace CoupledSim.Tests
             Assert.Greater(reach2, 11.3f * 11.3f, "noses touching");
             Assert.Greater(reach2, 13.3f * 13.3f, "the nose 2 m ahead, the whole reach");
         }
+
+        // (own place across the line, the other's across, own side; where it rides: right-hand traffic is side 1)
+        [TestCase(-0.4f, -0.9f, 1, 0.3f, TestName = "ARiderMovesOverForOneComingClose")]
+        [TestCase(-0.4f, -1.8f, 1, -0.4f, TestName = "ARiderKeepsItsPlaceForOnePassingClear")]
+        [TestCase(0f, 0f, -1, -0.9f, TestName = "ARiderMovesOverToTheLeftInLeftHandTraffic")]
+        [TestCase(0f, 0.8f, 1, 0f, TestName = "ARiderDoesNotCrossOverToOneOnItsOwnSide")]
+        public void RidersMeetingKeepToTheirSides(float own, float across, int side, float expected)
+        {
+            float place = (float)Type.GetType("TrafficCar, Assembly-CSharp", true).GetMethod("MeetingPlace").Invoke(null, new object[] { own, across, side });
+            Assert.AreEqual(expected, place, 0.001f);
+        }
     }
 }
