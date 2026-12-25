@@ -578,6 +578,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             {
                 var q = driven[k][i]; var f = driven[k][i + 2] - driven[k][i - 2];
                 if (f.sqrMagnitude < 1e-4f || !SurfaceAt(q, out var on)) continue;
+                // (the road's surface, not the ground 0.2 m under it)
+                if (Physics.Raycast(on + Vector3.up * 0.4f, Vector3.down, out var top, 0.4f, ~0, QueryTriggerInteraction.Ignore) && top.collider.attachedRigidbody == null) on = top.point;
                 // (pitched as the road is: a level box ran into the road itself on a hill)
                 if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead)) f = ahead - back;
                 int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
