@@ -434,7 +434,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
         var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
         LampsOutOfLanes(driven);
-        if (TrafficCar.DebugTraffic) LogLaneSteps(driven);
+        if (TrafficCar.DebugTraffic) { LogLaneSteps(driven); LogLaneBlocks(driven); }
         // (the signals' detectors where the lanes are: a turn arrow's band where the routes turning its way run)
         if (gen.Signals != null && gen.Signals.LightManagers != null)
         {
@@ -562,6 +562,36 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (places <= 10) Debug.Log($"LaneSteps: at ({f.at.x:F1},{f.at.z:F1}) {f.text}");
         }
         Debug.Log($"LaneSteps: {places} places where a lane's surface steps ({found.Count} lane metres)");
+    }
+
+    /// <summary>
+    /// -debugTraffic: the places where a car's body on its lane meets something fixed (a parapet, a wall, a building's
+    /// corner, a kerb over 0.3 m): a box 1.8 m wide and 4.2 m long, 0.35-1.3 m over the lane's surface, a step a metre.
+    /// Cars were held there and driven through it (LaneBlocks lines: the 25 places most lane metres run over).
+    /// </summary>
+    static int LogLaneBlocks(List<List<Vector3>> driven)
+    {
+        var found = new List<(Vector3 at, string on, int lane)>();
+        var near = new Collider[32];
+        for (int k = 0; k < driven.Count; k++)
+            for (int i = 2; i + 2 < driven[k].Count; i++)
+            {
+                var q = driven[k][i]; var f = driven[k][i + 2] - driven[k][i - 2];
+                if (f.sqrMagnitude < 1e-4f || !SurfaceAt(q, out var on)) continue;
+                int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
+                for (int j = 0; j < n; j++)
+                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); break; }
+            }
+        var places = new List<(Vector3 at, List<(Vector3 at, string on, int lane)> all)>();
+        foreach (var x in found)
+        {
+            int p = places.FindIndex(y => (y.at - x.at).sqrMagnitude < 10f * 10f);
+            if (p < 0) places.Add((x.at, new List<(Vector3, string, int)> { x })); else places[p].all.Add(x);
+        }
+        foreach (var (at, all) in places.OrderByDescending(y => y.all.Count).Take(25))
+            Debug.Log($"LaneBlocks: at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
+        Debug.Log($"LaneBlocks: {places.Count} places where a car's body on its lane meets something fixed ({found.Count} of {driven.Sum(l => l.Count)} lane metres)");
+        return places.Count;
     }
 
     // -debugTraffic on a map with corridors: the first vehicles that leave its area, and how
