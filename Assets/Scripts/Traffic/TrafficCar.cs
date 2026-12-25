@@ -678,7 +678,7 @@ public class TrafficCar : MonoBehaviour
                     if (rad < tight) { tight = rad; bendSign = Mathf.Sign(cr); }
                 }
                 string bend = tight < 200f ? $"bend {tight:F1} m to the {(bendSign > 0 ? "right" : "left")}, off to its {(Mathf.Sign(off) == bendSign ? "inside" : "outside")}" : "straight";
-                Debug.Log($"TrafficDebug: off its lane: {name} ({(IsRider ? "rider" : $"{VehicleLength:F1} m")}) {off:F2} m at ({transform.position.x:F1},{transform.position.z:F1}), {bend}; near: {(near.Length > 0 ? near : "nothing")}; the last 3 s: " + string.Join(" | ", _history));
+                Debug.Log($"TrafficDebug: off its lane: {name} ({(IsRider ? "rider" : $"{VehicleLength:F1} m")}) {off:F2} m at ({transform.position.x:F1},{transform.position.z:F1}), {bend}; wants {LateralRight:F2} m across (lane {_laneDelta}, passing {(_passing != null ? _passing.name : "none")} {_pass:F2}, verge {_edge:F2}); near: {(near.Length > 0 ? near : "nothing")}; the last 3 s: " + string.Join(" | ", _history));
             }
             if (Mathf.Abs(off) < 0.4f) _offLogged = false;
             // (-debugCar "Map traffic Map route 24 15": that vehicle's every line, with its heading)
