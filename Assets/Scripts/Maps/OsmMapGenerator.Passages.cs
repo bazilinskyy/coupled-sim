@@ -34,6 +34,27 @@ public partial class OsmMapGenerator
     /// <summary>Where the walls end at the passage's ends: a little beyond the building's outline.</summary>
     const float PassageOverhang = 1f;
 
+    /// <summary>How far a passage's street lies above the foot of the building over it, at the most: a building stands on the
+    /// lowest ground under its walls (BuildingLifts), and its passage's opening and ceiling with it. Under Mark City in
+    /// Tokyo, on a slope, the ceiling hung 1.3 m over the street.</summary>
+    float PassageRise(List<V2> line)
+    {
+        if (Terrain == null) return 0f;
+        float rise = 0f; var lows = new Dictionary<OsmWay, float>();
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            int n = Math.Max(1, (int)(V2.Distance(line[i], line[i + 1]) / 2f));
+            for (int k = 0; k <= n; k++)
+            {
+                var q = V2.Lerp(line[i], line[i + 1], k / (float)n);
+                var building = OsmBuildingAt(q); if (building == null) continue;
+                if (!lows.TryGetValue(building, out float low)) lows[building] = low = Line(building).Min(c => Terrain.At(c.X, c.Y));
+                rise = Math.Max(rise, Terrain.At(q.X, q.Y) - low);
+            }
+        }
+        return Math.Min(rise, 8f);
+    }
+
     void FindPassages()
     {
         _passages.Clear(); _passageLines.Clear(); _passageLineColumns.Clear(); _passageJoined.Clear(); PassageStreets.Clear();
@@ -70,6 +91,7 @@ public partial class OsmMapGenerator
             // (its real size where the landmarks give it: De Zaale under Atlas is 11 m wide, the carriageway and its pavements, and
             // 4.2 m high, as the sign there says; by OpenStreetMap's estimate it was a 5 m tunnel the street ran into)
             if (_passageSizes.TryGetValue(w.Id, out var size)) { half = size.width / 2f; top = size.clearance; }
+            top += PassageRise(line);
             // (an end inside a building runs on to its façade: De Zaale's ways under Atlas end short of the far façade, and the
             // passage was closed there by a wall)
             V2 Out(V2 end, V2 dir)

@@ -104,6 +104,22 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void APassageOnABuildingsHighSideClearsItsStreet()
+        {
+            // a building 80 m long on ground rising 5 % along it (4 m), and a street through it near its high end: the building
+            // stands on its low end's ground, and the passage's ceiling was 1 m over the street
+            float Ground(float x) => Mathf.Clamp(x, -60f, 60f) * 0.05f;
+            Build(Osm(
+                Node(1, 30, -80) + Node(2, 30, -10) + Node(3, 30, 10) + Node(4, 30, 80) + Node(5, -40, -10) + Node(6, 40, -10) + Node(7, 40, 10) + Node(8, -40, 10) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "tunnel=building_passage") + Way(12, new[] { 3, 4 }, "highway=residential") +
+                Way(13, new[] { 5, 6, 7, 8, 5 }, "building=yes", "building:levels=6")), (x, z) => Ground(x));
+            Physics.SyncTransforms();
+            Assert.IsTrue(_root.GetComponentsInChildren<MeshFilter>().Any(m => m.name.StartsWith("Building passage ceilings")), "the passage");
+            foreach (float z in new[] { -9.8f, -5f, 0f, 5f, 9.8f })
+                Assert.IsFalse(Physics.Raycast(new Vector3(30f, Ground(30f) + 0.5f, z), Vector3.up, out var h, 3.6f), $"{(h.collider != null ? h.collider.name : "")} {h.distance + 0.5f:F1} m over the street at z={z}");
+        }
+
+        [Test]
         public void WhatIsOnAnotherFloorIsNotOnTheStreet()
         {
             var parse = AppDomain.CurrentDomain.GetAssemblies().SelectMany(x => x.GetTypes()).First(t => t.Name == "OsmData").GetMethod("Parse");
