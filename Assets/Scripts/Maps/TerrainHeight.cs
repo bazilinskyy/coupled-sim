@@ -583,6 +583,7 @@ public sealed class TerrainHeight
             if (gen.EmittedMeshes.Contains(t.gameObject))
             {
                 var mf = t.GetComponent<MeshFilter>();
+                if (OsmMapGenerator.IsPassageLining(t.name)) return;   // (built at its final height)
                 if (mf != null && mf.sharedMesh != null)
                 {
                     Lap();

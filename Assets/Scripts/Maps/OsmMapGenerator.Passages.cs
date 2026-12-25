@@ -61,9 +61,13 @@ public partial class OsmMapGenerator
     /// <summary>The height each passage's lining stands on (by its index in _passageLines), where a building stands over it.</summary>
     readonly Dictionary<int, float> _passageFeet = new Dictionary<int, float>();
 
-    /// <summary>What to add to a point of a passage's lining so that it ends up on the passage's own foot: TerrainHeight lifts
-    /// it with the nearest building, and where several stand over one passage its corners went to different heights.</summary>
-    float OnPassageFoot(int li, V2 q) => Terrain != null && _passageFeet.TryGetValue(li, out float foot) ? foot - (BuildingLifts.At(q.X, q.Y) ?? Terrain.Lift(q.X, q.Y, 0)) : 0f;
+    /// <summary>The height a passage's lining stands on at a point. The lining is built at its final height (<see
+    /// cref="IsPassageLining"/>: TerrainHeight leaves it there): lifted with the nearest building, its corners went to
+    /// different heights where several buildings stand over one passage, and at its ends just outside them.</summary>
+    float OnPassageFoot(int li, V2 q) => Terrain == null ? 0f : _passageFeet.TryGetValue(li, out float foot) ? foot : BuildingLifts.At(q.X, q.Y) ?? Terrain.Lift(q.X, q.Y, 0);
+
+    /// <summary>A mesh of the passages' walls, ceilings and ends (not their columns, which stand with the building).</summary>
+    public static bool IsPassageLining(string name) => name.StartsWith("Building passage ", StringComparison.Ordinal) && !name.StartsWith("Building passage columns", StringComparison.Ordinal);
 
     void FindPassages()
     {
