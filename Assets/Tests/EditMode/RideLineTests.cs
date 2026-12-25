@@ -60,6 +60,31 @@ namespace CoupledSim.Tests
             foreach (var p in line) Assert.Less(Mathf.Abs(p.x), 1.5f, $"on the deck at z = {p.z:F0}");
         }
 
+        [Test]
+        public void ALineCuttingABendOfAPathOnABankIsMovedOntoIt()
+        {
+            // a cycle path 3 m wide, 1 m above the grass, north and then west round a square corner; the line cuts the corner
+            Box("Ground", -40f, 40f, -40f, 40f, -1f);
+            Box("Cycle paths", -1.5f, 1.5f, -30f, 1.5f, 0f, 0.9f); Box("Cycle paths", -30f, -1.5f, -1.5f, 1.5f, 0f, 0.9f);
+            Physics.SyncTransforms();
+            var line = new List<Vector3>();
+            for (float z = -28f; z <= -8f; z += 4f) line.Add(new Vector3(X, Y, z));
+            line.Add(new Vector3(X - 1.2f, Y, -4.5f)); line.Add(new Vector3(X - 4.5f, Y, -1.2f));
+            for (float x = -8f; x >= -28f; x -= 4f) line.Add(new Vector3(X + x, Y, 0f));
+            bool Off(Vector3 p) { float x = p.x - X; return !(Mathf.Abs(x) < 1.5f && p.z < 1.5f) && !(Mathf.Abs(p.z) < 1.5f && x < 1.5f); }
+            int OffPoints() { int n = 0; for (int i = 0; i + 1 < line.Count; i++) for (int k = 0; k < 8; k++) if (Off(Vector3.Lerp(line[i], line[i + 1], k / 8f))) n++; return n; }
+            int before = OffPoints();
+            TypeNamed("MapTraffic").GetMethod("KeepRideClear", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { line, false });
+            Assert.Greater(before, 2, "the line cuts the corner"); Assert.LessOrEqual(OffPoints(), 1, string.Join(" ", line.Select(p => $"({p.x - X:F1},{p.z:F1})")));
+        }
+
+        [TestCase("10'0\"", 3.048f), TestCase("12'", 3.6576f), TestCase("7'8\"", 2.3368f), TestCase("6 m", 6f), TestCase("2.5", 2.5f), TestCase("wide", 9f), TestCase("x'2", 9f)]
+        public void WidthsAreReadInMetresAndInFeet(string tag, float metres)
+        {
+            var m = TypeNamed("OsmMapGenerator").GetMethod("ParseMetres", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.AreEqual(metres, (float)m.Invoke(null, new object[] { tag, 9f }), 0.001f);
+        }
+
         [TestCase(40f, true, TestName = "ALineLeavesACyclePathBeforeTheParapetBesideIt")]
         [TestCase(110f, false, TestName = "ALineOnACyclePathPastABridgeStaysOnIt")]
         public void CyclePathBesideARamp(float pathEnds, bool leaves)

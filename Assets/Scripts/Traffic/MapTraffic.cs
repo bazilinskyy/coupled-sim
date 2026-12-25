@@ -1569,7 +1569,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             {
                 var right = Vector3.Cross(Vector3.up, dir.normalized);
                 var q = pos + right * ((OsmMap.Current.Info.LeftHandTraffic ? 1f : -1f) * 0.9f);
-                if (SeenGround(q) == Ground.Cycle && RiderClear(q, rp.direction) && !VehicleAt(q, rp.direction, 1.4f, 0.35f) && !InParticipantsWay(q, participants))
+                if (SeenGround(q) == Ground.Cycle && !AtDrop(q, right) && RiderClear(q, rp.direction) && !VehicleAt(q, rp.direction, 1.4f, 0.35f) && !InParticipantsWay(q, participants))
                 {
                     spawn.SetPositionAndRotation(q + Vector3.up * 0.05f, Quaternion.LookRotation(dir.normalized, Vector3.up));
                     var p2 = spawnParams;
@@ -2112,10 +2112,35 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// the road).</summary>
     public static bool OnCarriageway(Vector3 p) => SeenGround(p) == Ground.Road;
 
-    static Ground SeenGround(Vector3 p)
+    static Ground SeenGround(Vector3 p) => SeenGround(p, out _);
+
+    /// <summary>
+    /// Whether a rider at <paramref name="p"/> is at a drop: on a road or cycle path within 0.35 m of an edge over 0.25 m high
+    /// (<paramref name="side"/>: across its way), or beside one, at its foot. A cycle path in Boulder runs on a bank 1 m above
+    /// the grass; the riding line cut the inside of its bend there, and two cyclists rode off its edge and stood against it.
+    /// </summary>
+    public static bool AtDrop(Vector3 p, Vector3 side)
+    {
+        static bool Ridden(Ground g) => g == Ground.Road || g == Ground.Cycle;
+        var here = SeenGround(p, out float at);
+        if (here == Ground.None) return false;
+        if (Ridden(here))
+        {
+            foreach (float s in new[] { -0.35f, 0.35f })
+                if (SeenGround(p + side * s, out float beside) is var g && g != Ground.None && !Ridden(g) && beside < at - 0.25f) return true;
+            return false;
+        }
+        for (float off = 0.25f; off <= 2f; off += 0.25f)
+            foreach (float s in new[] { -off, off })
+                // (not a bridge high over it, nor a road far above or below the line's)
+                if (Ridden(SeenGround(p + side * s, out float edge)) && edge > at + 0.25f && edge < at + 3f && Mathf.Abs(edge - p.y) < 1.5f) return true;
+        return false;
+    }
+
+    static Ground SeenGround(Vector3 p, out float top)
     {
         int n = Physics.RaycastNonAlloc(p + Vector3.up * 4f, Vector3.down, _groundHits, 10f, ~0, QueryTriggerInteraction.Ignore);
-        float top = float.MinValue;
+        top = float.MinValue;
         for (int i = 0; i < n; i++) if (Seen(_groundHits[i]) && _groundHits[i].point.y > top) top = _groundHits[i].point.y;
         if (top == float.MinValue) return MapTraffic.Ground.None;
         // the surfaces at the top (within 5 cm: the topography's polygons overlap, a cycle path or cycle lane lies on the
@@ -2788,10 +2813,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // theirs, across the grass)
         bool onBare = false;
         bool Bare(Vector3 p) { var g = SeenGround(p); return g == Ground.Pavement || g == Ground.Green; }
-        bool Blocked(Vector3 p)
+        bool Blocked(Vector3 p, Vector3 across)
         {
             var g = SeenGround(p);
             if (!onBare && (g == Ground.Pavement || g == Ground.Green)) return true;
+            if (AtDrop(p, across)) return true;
             if (FixedNear(p, Clearance, PostClearance)) return true;
             int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, WallClearance, _near, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
@@ -2803,7 +2829,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         if (DebugFocus != null)
             for (int i = 0; i < line.Count; i++)
                 if (Flat(line[i] - DebugFocus.Value).sqrMagnitude < 12f * 12f)
-                    Debug.Log($"TrafficDebug: riding line point {i}/{line.Count} at {line[i]}: ground {SeenGround(line[i])}, blocked {Blocked(line[i])}");
+                    Debug.Log($"TrafficDebug: riding line point {i}/{line.Count} at {line[i]}: ground {SeenGround(line[i])}, blocked {Blocked(line[i], side[i])}");
         for (int i = 0; i < line.Count; i++)
         {
             // (this point, and halfway to the next one)
@@ -2812,14 +2838,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // (the point and those either side of it, 4 m away: a line cutting a pavement's corner is still moved off it)
             onBare = Bare(line[Math.Max(i - 1, 0)]) && Bare(a) && Bare(line[Math.Min(i + 1, line.Count - 1)]);
             bool blocked = false;
-            for (int k = 0; k < steps && !blocked; k++) blocked = Blocked(Vector3.Lerp(a, b, k / (float)steps));
+            for (int k = 0; k < steps && !blocked; k++) blocked = Blocked(Vector3.Lerp(a, b, k / (float)steps), side[i]);
             if (!blocked) continue;
             for (int k = 1; k <= 8 && shift[i] == 0f; k++)
                 foreach (float sgn in new[] { -1f, 1f })   // (-: away from the kerb)
                 {
                     float off = sgn * k * 0.25f;
                     bool clear = SeenGround(a) == Ground.None || SeenGround(a + side[i] * off) != Ground.None;   // (not off a bridge)
-                    for (int j = 0; j < steps && clear; j++) clear = !Blocked(Vector3.Lerp(a, b, j / (float)steps) + side[i] * off);
+                    for (int j = 0; j < steps && clear; j++) clear = !Blocked(Vector3.Lerp(a, b, j / (float)steps) + side[i] * off, side[i]);
                     if (clear && shift[i] == 0f) shift[i] = off;
                 }
             if (shift[i] != 0f) moved++;
