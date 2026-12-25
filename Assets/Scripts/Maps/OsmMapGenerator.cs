@@ -4889,12 +4889,24 @@ public partial class OsmMapGenerator
             else if (barrier == "bollard") { bollards.Box(p3, new Vector3(0.14f, 0.9f, 0.14f), along); PropCount++; }
             else if (hw == "bus_stop")
             {
+                // (away from the street, on whichever side of it the stop is: always to the right of the way as mapped, a
+                // shelter on Queen Street in Auckland stood in the lanes; and the pole 0.4 m clear of the carriageway, as
+                // drawn: two of Sydney's stood in it)
                 var right = new V2(dir.Y, -dir.X);
+                NearestRoad(p + right * 0.5f, out _, out var further, out _);
+                if (further < dist) { dir = -dir; right = -right; along = Yaw(dir); }
+                float into = width / 2f + 0.4f - dist;
+                if (into > 0f && into < 4f) { p += right * into; p3 = new Vector3(p.X, GroundAt(p, PavementHeight), p.Y); }
                 // a pole with a blue sign
                 BusStopPoints.Add(p3);
                 bollards.Box(p3, new Vector3(0.07f, 2.6f, 0.07f), along);
                 busSigns.Box(p3 + Vector3.up * 2.1f, new Vector3(0.05f, 0.6f, 0.45f), along);
-                if (node.Tag("shelter") == "yes" || node.Tag("bench") == "yes")
+                bool roomForOne = OsmBuildingAt(p + right * 2.3f) == null;
+                if (node.Tag("shelter") == "no" || !roomForOne)
+                {
+                    if (node.Tag("bench") == "yes" && roomForOne) Place(assets?.Bench, p + right * 1.5f, along - 90, "Bus stop bench");
+                }
+                else if (node.Tag("shelter") == "yes" || node.Tag("bench") == "yes")
                 {
                     var c3 = p3 + new Vector3(right.X, 0, right.Y) * 1.5f;
                     var fwd = Quaternion.Euler(0, along, 0);

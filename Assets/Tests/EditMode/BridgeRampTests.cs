@@ -93,6 +93,17 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ABusStopsShelterStandsAwayFromTheStreet()
+        {
+            // a street along x=0, a stop with a shelter to its left as mapped, and one without a shelter (a bench only) to its right
+            string Stop(int id, double x, double z, string shelter) => Node(id, x, z).Replace("/>", ">") + $"<tag k=\"highway\" v=\"bus_stop\"/><tag k=\"bench\" v=\"yes\"/><tag k=\"shelter\" v=\"{shelter}\"/></node>";
+            Build(Osm(Node(1, 0, -100) + Node(2, 0, 100) + Stop(3, -4, 0, "yes") + Stop(4, 4, 40, "no") + Way(10, new[] { 1, 2 }, "highway=residential")));
+            var frames = _root.GetComponentsInChildren<MeshFilter>().Where(m => m.name.StartsWith("Bus shelter frames")).ToList();
+            Assert.IsNotEmpty(frames, "the shelter");
+            foreach (var m in frames) { Assert.Less(m.sharedMesh.bounds.max.x, -2.75f, "clear of the street, 5.5 m wide"); Assert.Greater(m.sharedMesh.bounds.min.x, -9f); }
+        }
+
+        [Test]
         public void WhatIsOnAnotherFloorIsNotOnTheStreet()
         {
             var parse = AppDomain.CurrentDomain.GetAssemblies().SelectMany(x => x.GetTypes()).First(t => t.Name == "OsmData").GetMethod("Parse");
