@@ -572,7 +572,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     static int LogLaneBlocks(List<List<Vector3>> driven)
     {
         var found = new List<(Vector3 at, string on, int lane)>();
-        var near = new Collider[32];
+        var near = new Collider[32]; var slopes = new Dictionary<Vector3, string>();
         for (int k = 0; k < driven.Count; k++)
             for (int i = 2; i + 2 < driven[k].Count; i++)
             {
@@ -585,7 +585,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead) && Mathf.Abs(ahead.y - back.y) < Flat(ahead - back).magnitude / 3f) f = ahead - back;
                 int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
                 for (int j = 0; j < n; j++)
-                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); break; }
+                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); slopes[on] = $"slope {f.y / Mathf.Max(0.01f, Flat(f).magnitude):F2}, lane {q.y - on.y:F2} m over it"; break; }
             }
         var places = new List<(Vector3 at, List<(Vector3 at, string on, int lane)> all)>();
         foreach (var x in found)
@@ -597,7 +597,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         string There(Vector3 p) => string.Join(", ", Physics.RaycastAll(p + Vector3.up * 5f, Vector3.down, 8f, ~0, QueryTriggerInteraction.Ignore).Where(h => h.collider.attachedRigidbody == null)
             .OrderByDescending(h => h.point.y).Take(6).Select(h => $"{h.collider.name} {h.point.y:F2}"));
         foreach (var (at, all) in places.OrderByDescending(y => y.all.Count).Take(25))
-            Debug.Log($"LaneBlocks: there {There(at)}; at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
+            Debug.Log($"LaneBlocks: there {There(at)} ({slopes[at]}); at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
         Debug.Log($"LaneBlocks: {places.Count} places where a car's body on its lane meets something fixed ({found.Count} of {driven.Sum(l => l.Count)} lane metres)");
         return places.Count;
     }
