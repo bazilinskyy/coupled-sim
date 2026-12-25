@@ -917,7 +917,25 @@ public class TrafficCar : MonoBehaviour
     [System.NonSerialized] public string GuardState;
     static readonly bool AuditOn = System.Array.IndexOf(CommandLine.Args, "-debugCollisions") >= 0;
     float _nextNarrow, _narrowWait = float.MaxValue; string _narrowWhat; Transform _narrowFor;
-    readonly List<Vector3> _theirWay = new List<Vector3>();
+    readonly List<(Vector3 at, Vector3 way)> _theirWay = new List<(Vector3, Vector3)>(), _ownWay = new List<(Vector3, Vector3)>();
+
+    /// <summary>The part (m along the first way, its points 2 m apart; -1, -1: none) where two ways run head-on nearer than
+    /// <paramref name="need"/> m to each other. Only head-on (within 60 degrees of opposite): where they cross or join, the
+    /// junction's rules hold. On a small one-way triangle in São Paulo cars on its far side counted as oncoming in a narrow
+    /// street, as their ways join on its next side, and stood waiting for each other over 20 s.</summary>
+    public static (float from, float to) HeadOnPart(List<(Vector3 at, Vector3 way)> own, List<(Vector3 at, Vector3 way)> theirs, float need)
+    {
+        float from = -1f, to = -1f;
+        for (int i = 0; i < own.Count; i++)
+            for (int j = 0; j < theirs.Count; j++)
+                if (Flat2(own[i].at - theirs[j].at) < need * need && Vector3.Dot(Flat(own[i].way).normalized, Flat(theirs[j].way).normalized) < -0.5f)
+                {
+                    if (from < 0f) from = 2f * i;
+                    to = 2f * i;
+                    break;
+                }
+        return (from, to);
+    }
 
     /// <summary>
     /// Where (m ahead of the progress point, its front 1 m short) this car waits for an oncoming vehicle (within 40 m
@@ -951,15 +969,10 @@ public class TrafficCar : MonoBehaviour
             // (its way towards this car, every 2 m; this car's way towards it, the parts nearer than need)
             _theirWay.Clear();
             float cStart = c.tc._tracker.ProgressDistance;
-            for (float u = 0f; u <= along + 6f; u += 2f) _theirWay.Add(c.tc._circuit.GetRoutePoint(cStart + u).position);
-            float from = -1f, to = -1f;
-            for (float sd = 0f; sd <= along + 2f; sd += 2f)
-            {
-                var p = _circuit.GetRoutePoint(start + sd).position;
-                float g = float.MaxValue;
-                for (int j = 0; j < _theirWay.Count; j++) g = Mathf.Min(g, Flat2(p - _theirWay[j]));
-                if (g < need * need) { if (from < 0f) from = sd; to = sd; }
-            }
+            for (float u = 0f; u <= along + 6f; u += 2f) { var rp = c.tc._circuit.GetRoutePoint(cStart + u); _theirWay.Add((rp.position, rp.direction)); }
+            _ownWay.Clear();
+            for (float sd = 0f; sd <= along + 2f; sd += 2f) { var rp = _circuit.GetRoutePoint(start + sd); _ownWay.Add((rp.position, rp.direction)); }
+            var (from, to) = HeadOnPart(_ownWay, _theirWay, need);
             if (from < 0f) continue;
             float chl = c.tc.VehicleLength / 2f;
             bool meIn = from <= hl + 0.5f, theyIn = to >= along - chl - 0.5f;
