@@ -74,8 +74,8 @@ namespace CoupledSim.Tests
             bool Off(Vector3 p) { float x = p.x - X; return !(Mathf.Abs(x) < 1.5f && p.z < 1.5f) && !(Mathf.Abs(p.z) < 1.5f && x < 1.5f); }
             int OffPoints() { int n = 0; for (int i = 0; i + 1 < line.Count; i++) for (int k = 0; k < 8; k++) if (Off(Vector3.Lerp(line[i], line[i + 1], k / 8f))) n++; return n; }
             int before = OffPoints();
-            TypeNamed("MapTraffic").GetMethod("KeepRideClear", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { line, false });
-            Assert.Greater(before, 2, "the line cuts the corner"); Assert.LessOrEqual(OffPoints(), 1, string.Join(" ", line.Select(p => $"({p.x - X:F1},{p.z:F1})")));
+            TypeNamed("MapTraffic").GetMethod("KeepOnBanks", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { line });
+            Assert.Greater(before, 2, "the line cuts the corner"); Assert.AreEqual(0, OffPoints(), string.Join(" ", line.Select(p => $"({p.x - X:F1},{p.z:F1})")));
         }
 
         [TestCase("10'0\"", 3.048f), TestCase("12'", 3.6576f), TestCase("7'8\"", 2.3368f), TestCase("6 m", 6f), TestCase("2.5", 2.5f), TestCase("wide", 9f), TestCase("x'2", 9f)]
