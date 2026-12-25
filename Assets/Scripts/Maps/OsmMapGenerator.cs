@@ -1605,7 +1605,6 @@ public partial class OsmMapGenerator
         }
     }
 
-    Dictionary<long, int> _pathNodeUse;
     /// <summary>The bridges' ways (their layer, line, node ids and a deck's half width), for the parapets between
     /// carriageways side by side on one bridge.</summary>
     List<(OsmWay way, int layer, List<V2> line, HashSet<long> nodes, float half)> _bridgeWays;
@@ -1639,6 +1638,44 @@ public partial class OsmMapGenerator
         }
         return false;
     }
+    Dictionary<long, List<OsmWay>> _waysAt;
+    /// <summary>The highways through a node.</summary>
+    List<OsmWay> WaysAt(long id)
+    {
+        if (_waysAt == null)
+        {
+            _waysAt = new Dictionary<long, List<OsmWay>>();
+            foreach (var x in _data.Ways)
+                if (x.Tag("highway") != null && x.Tag("area") != "yes")
+                    foreach (var n in x.NodeIds.Distinct())
+                    {
+                        if (!_waysAt.TryGetValue(n, out var l)) _waysAt[n] = l = new List<OsmWay>();
+                        l.Add(x);
+                    }
+        }
+        return _waysAt.TryGetValue(id, out var ways) ? ways : new List<OsmWay>();
+    }
+    /// <summary>Whether another bridge way goes on from <paramref name="w"/> at its end <paramref name="end"/>.</summary>
+    bool BridgeGoesOn(OsmWay w, long end) => WaysAt(end).Any(x => x != w && (x.Tag("bridge") ?? "no") != "no");
+    /// <summary>Whether the street off a bridge's end comes to a junction within 6 m (how far past the end: <paramref name="beyond"/>):
+    /// vehicles and cyclists turning there cut across the end of the parapet, as on the quays beside Delft's canal bridges.</summary>
+    bool JunctionBeyond(OsmWay w, long end, out float beyond)
+    {
+        beyond = 0f;
+        var on = WaysAt(end).FirstOrDefault(x => x != w);
+        if (on == null || (on.Tag("bridge") ?? "no") != "no") return false;
+        var ids = on.NodeIds.Where(_pos.ContainsKey).ToList();
+        int at = ids.IndexOf(end), step = at == 0 ? 1 : -1;
+        if (at < 0 || at != 0 && at != ids.Count - 1) return false;
+        for (int k = at + step; k >= 0 && k < ids.Count; k += step)
+        {
+            beyond += V2.Distance(_pos[ids[k - step]], _pos[ids[k]]);
+            if (beyond > 6f) return false;
+            if (WaysAt(ids[k]).Count >= (k == 0 || k == ids.Count - 1 ? 3 : 2)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether another street's carriageway runs through a parapet at <paramref name="q"/>, at the deck's height (within
     /// 2.5 m: not one passing under the bridge): where a street joins or leaves beside a bridge's end, the parapet stood
     /// across its lanes, and cars were held at it and driven through it.</summary>
@@ -1731,18 +1768,11 @@ public partial class OsmMapGenerator
     /// than 6 m over the ground, so it keeps 4.7 m clear over the road below), its fascias and a 1 m parapet along both
     /// edges, 0.4 m beyond the deck's width. Lifted with the bridge's own layer, so it follows the deck; without it a deck
     /// was a sheet of asphalt floating over the motorway. The parapet stops 4 m short of the road or path joining the
-    /// bridge at a node (beyond half its width), and runs on to the ends of the bridge.
+    /// bridge at a node (beyond half its width), or a junction just past its end, and runs on to the ends of the bridge.
     /// </summary>
     void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer)
     {
         if (Terrain == null || line.Count < 2) return;
-        if (_pathNodeUse == null)
-        {
-            _pathNodeUse = new Dictionary<long, int>();
-            foreach (var x in _data.Ways)
-                if (x.Tag("highway") != null && x.Tag("area") != "yes")
-                    foreach (var id in x.NodeIds.Distinct()) _pathNodeUse[id] = _pathNodeUse.TryGetValue(id, out var c) ? c + 1 : 1;
-        }
         // where along the line other ways join (an end node only when a third way meets there: two are the bridge going on)
         var cuts = new List<(float at, float half)>();
         var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
@@ -1751,7 +1781,8 @@ public partial class OsmMapGenerator
         {
             if (k > 0) run += V2.Distance(_pos[ids[k - 1]], _pos[ids[k]]);
             bool end = k == 0 || k == ids.Count - 1;
-            if (_pathNodeUse.TryGetValue(ids[k], out var uses) && uses >= (end ? 3 : 2)) cuts.Add((run, 6f));
+            if (WaysAt(ids[k]).Count >= (end ? 3 : 2)) cuts.Add((run, 6f));
+            else if (end && ids.Count > 1 && JunctionBeyond(w, ids[k], out float beyond)) cuts.Add((k == 0 ? -beyond : run + beyond, 7f));
         }
         // the line in pieces of 2 m at most
         var dense = new List<V2> { line[0] }; var at = new List<float> { 0f };
@@ -1775,6 +1806,32 @@ public partial class OsmMapGenerator
             mb.Quad(a, b, c, d, new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v1), new Vector2(u1, v0));
             mb.Quad(d, c, b, a, new Vector2(u1, v0), new Vector2(u1, v1), new Vector2(u0, v1), new Vector2(u0, v0));
         }
+        // where each side has its parapet: not near a junction, not between carriageways side by side on one bridge (walls ran
+        // between the Smits van Oyenlaan's lanes over the A270, and fanned out at its ends), not in a street beside its end
+        // (each piece's ends and its middle: only the middle was looked at, and pieces' ends stood in the streets along
+        // Delft's canals), and no stub shorter than 3 m left between those, unless the bridge is that short itself
+        var walls = new bool[2, dense.Count];
+        for (int side = 0; side < 2; side++)
+        {
+            var o = side == 0 ? outerL : outerR;
+            for (int i = 0; i + 1 < dense.Count; i++)
+            {
+                float mid = (at[i] + at[i + 1]) / 2f;
+                if (cuts.Any(c => Math.Abs(c.at - mid) < c.half)) continue;
+                var m = (o[i] + o[i + 1]) / 2f;
+                if (DeckBeside(w, Layer(w), m) || StreetThrough(w, layer, m) || StreetThrough(w, layer, o[i]) || StreetThrough(w, layer, o[i + 1])) { ParapetsLeftOut++; continue; }
+                walls[side, i] = true;
+            }
+            for (int i = 0; i + 1 < dense.Count; i++)
+            {
+                if (!walls[side, i]) continue;
+                int j = i; while (j + 1 < dense.Count && walls[side, j]) j++;
+                // (one that goes on along the next way of the same bridge is no stub)
+                bool goesOn = i == 0 && BridgeGoesOn(w, ids[0]) || j == dense.Count - 1 && BridgeGoesOn(w, ids[ids.Count - 1]);
+                if (at[j] - at[i] < 3f && at[at.Count - 1] >= 3f && !goesOn) for (int k = i; k < j; k++) { walls[side, k] = false; ParapetsLeftOut++; }
+                i = j;
+            }
+        }
         for (int i = 0; i + 1 < dense.Count; i++)
         {
             float u0 = at[i] / uv, u1 = at[i + 1] / uv, d0 = -depth[i], d1 = -depth[i + 1];
@@ -1790,14 +1847,10 @@ public partial class OsmMapGenerator
                 new Vector2(0, u0), new Vector2(2f * edge / uv, u0), new Vector2(2f * edge / uv, u1), new Vector2(0, u1));
             Both(new Vector3(l0.X, d0, l0.Y), P(l0, top), P(l1, top), new Vector3(l1.X, d1, l1.Y), u0, u1, 0f, 0.25f);
             Both(new Vector3(r0.X, d0, r0.Y), P(r0, top), P(r1, top), new Vector3(r1.X, d1, r1.Y), u0, u1, 0f, 0.25f);
-            float mid = (at[i] + at[i + 1]) / 2f;
-            if (cuts.Any(c => Math.Abs(c.at - mid) < c.half)) continue;
             // the parapets: outer face (the fascia going on up), inner face and coping
-            foreach (var (o0, o1, n0, n1) in new[] { (l0, l1, innerL[i], innerL[i + 1]), (r0, r1, innerR[i], innerR[i + 1]) })
+            foreach (var (on, o0, o1, n0, n1) in new[] { (walls[0, i], l0, l1, innerL[i], innerL[i + 1]), (walls[1, i], r0, r1, innerR[i], innerR[i + 1]) })
             {
-                // (not between carriageways side by side on one bridge: walls ran between the Smits van Oyenlaan's lanes
-                // over the A270, and fanned out at its ends)
-                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f) || StreetThrough(w, layer, (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
+                if (!on) continue;
                 Both(P(o0, top), P(o0, parapet), P(o1, parapet), P(o1, top), u0, u1, 0f, parapet / uv);
                 Both(P(n0, top), P(n0, parapet), P(n1, parapet), P(n1, top), u0, u1, 0f, parapet / uv);
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);

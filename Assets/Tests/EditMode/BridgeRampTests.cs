@@ -107,6 +107,22 @@ namespace CoupledSim.Tests
             Assert.IsFalse(Wall(1f), "a parapet in the street's carriageway");
         }
 
+        [TestCase(0, false, TestName = "AParapetRunsToTheEndOfABridge")]
+        [TestCase(4, true, TestName = "AParapetStopsShortOfAJunctionJustPastTheBridge")]
+        public void AParapetAtABridgesEnd(int junction, bool stops)
+        {
+            // a canal bridge 24 m long along z=0, a street along the quay 4 m past its eastern end (or none)
+            Build(Osm(
+                Node(1, -100, 0) + Node(2, -12, 0) + Node(3, 12, 0) + Node(4, 16, 0) + Node(5, 100, 0) + Node(6, 16, -80) + Node(7, 16, 80) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "bridge=yes", "layer=1") +
+                Way(12, new[] { 3, 4, 5 }, "highway=residential") + (junction > 0 ? Way(13, new[] { 6, 4, 7 }, "highway=residential") : "")));
+            Physics.SyncTransforms();
+            bool Wall(float x) => Physics.RaycastAll(new Vector3(x, 0.7f, 0f), Vector3.back, 8.5f)
+                .Any(h => h.collider.name.StartsWith("Bridge decks") && Mathf.Abs(h.normal.y) < 0.3f);
+            Assert.IsTrue(Wall(0f), "the parapet in the bridge's middle");
+            Assert.AreEqual(!stops, Wall(11f), "a parapet a metre before the bridge's end");
+        }
+
         [Test]
         public void ABusStopsShelterStandsAwayFromTheStreet()
         {
