@@ -65,6 +65,20 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void APostInAMedianCyclePathStandsAtThePathsEdge()
+        {
+            // two one-way carriageways (8 m wide, at x=-6 and 6) with a 4 m cycle path filling the median between them, and a
+            // lamp near the path's middle: no room beside the path, so at its edge
+            Build(Osm(
+                Node(1, -6, -80) + Node(2, -6, 80) + Node(3, 6, 80) + Node(4, 6, -80) + Node(5, 0, -80) + Node(6, 0, 80) +
+                Way(10, new[] { 1, 2 }, "highway=primary", "oneway=yes", "width=8") + Way(11, new[] { 3, 4 }, "highway=primary", "oneway=yes", "width=8") +
+                Way(12, new[] { 5, 6 }, "highway=cycleway", "width=4")),
+                lamps: FormattableString.Invariant($"{Lat:F8},{Lon + 0.4 / (111320.0 * Math.Cos(Lat * Math.PI / 180)):F8},8\n"));
+            var lamp = _root.GetComponentsInChildren<Transform>().Single(t => t.name == "StreetLamp (register)");
+            Assert.That(Mathf.Abs(lamp.position.x), Is.InRange(1.7f, 2.3f), "the lamp's distance from the path's middle (m)");
+        }
+
+        [Test]
         public void AFootbridgesRampDoesNotLiftTheNextStreet()
         {
             // a footbridge over a main street at x=0; its path goes on east and crosses another street at x=40
