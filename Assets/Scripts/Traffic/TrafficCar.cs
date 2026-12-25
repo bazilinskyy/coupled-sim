@@ -2296,6 +2296,9 @@ public class TrafficCar : MonoBehaviour
             var side = Vector3.Cross(Vector3.up, dd);
             if (MapTraffic.SeenGroundAt(rp.position + side * (target - _kerbSide * hw)) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
             if (MapTraffic.SeenGroundAt(rp.position + side * target) != MapTraffic.Ground.Road) { NoPass(rd, "no carriageway beside"); return; }
+            // (and nothing fixed there, a wall, a post, a parked car, within 0.2 m: on Long Acre in London an 18 m bus went
+            // round a car at the kerb 3.5 m out, into the building across the street, and stood there for good)
+            if (FixedAt(rp.position + side * target, dd, 2.5f, hw + 0.2f, out _, out _)) { NoPass(rd, "something fixed beside"); return; }
         }
         _passing = passed.transform; _pass = target;
         if (rd.IsRider) RiderPasses++; else if (_onCall) EmergencyPasses++; else if (rd.IsBus) BusPasses++; else if (rd.DropsOff) KerbPasses++; else DeliveryPasses++;
