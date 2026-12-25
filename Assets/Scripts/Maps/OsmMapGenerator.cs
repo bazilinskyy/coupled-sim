@@ -3461,8 +3461,11 @@ public partial class OsmMapGenerator
                     if (ToPathEdge(q, away) is V2 side) { Move(o, q, side, 0f); atPathEdge++; }
                     continue;
                 }
+                // (half a metre further back; less, or none, where the strip between a path and a road is narrower)
+                var free = p2;
                 p2 += away * 0.5f;
                 if (OnDrawnRoad(p2, true)) p2 -= away * 0.3f;
+                if (OnDrawnRoad(p2, true)) p2 = free;
                 Move(o, q, p2, PavementHeight - Mathf.Min(o.position.y, PavementHeight));
                 movedOffDrawn++;
             }

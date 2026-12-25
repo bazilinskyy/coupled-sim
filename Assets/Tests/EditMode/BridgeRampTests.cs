@@ -64,18 +64,19 @@ namespace CoupledSim.Tests
             return (x, z, layer) => (float)lift.Invoke(terrain, new object[] { x, z, layer });
         }
 
-        [Test]
-        public void APostInAMedianCyclePathStandsAtThePathsEdge()
+        [TestCase(6.2, TestName = "APostInAMedianCyclePathStandsInTheStripBesideIt")]
+        [TestCase(6.0, TestName = "APostInACyclePathThatFillsTheMedianStandsAtItsEdge")]
+        public void APostInAMedianCyclePath(double road)
         {
-            // two one-way carriageways (8 m wide, at x=-6.2 and 6.2) with a 4 m cycle path filling the median between them, and a
-            // lamp near the path's middle: no room beside the path, so at its edge
+            // two one-way carriageways (8 m wide, 6-6.2 m to either side) with a 4 m cycle path between them, and a lamp near
+            // the path's middle
             Build(Osm(
-                Node(1, -6.2, -80) + Node(2, -6.2, 80) + Node(3, 6.2, 80) + Node(4, 6.2, -80) + Node(5, 0, -80) + Node(6, 0, 80) +
+                Node(1, -road, -80) + Node(2, -road, 80) + Node(3, road, 80) + Node(4, road, -80) + Node(5, 0, -80) + Node(6, 0, 80) +
                 Way(10, new[] { 1, 2 }, "highway=primary", "oneway=yes", "width=8", "sidewalk=no") + Way(11, new[] { 3, 4 }, "highway=primary", "oneway=yes", "width=8", "sidewalk=no") +
                 Way(12, new[] { 5, 6 }, "highway=cycleway", "width=4")),
                 lamps: FormattableString.Invariant($"{Lat:F8},{Lon + 0.4 / (111320.0 * Math.Cos(Lat * Math.PI / 180)):F8},8\n"));
             var lamp = _root.GetComponentsInChildren<Transform>().Single(t => t.name == "StreetLamp (register)");
-            Assert.That(Mathf.Abs(lamp.position.x), Is.InRange(1.7f, 2.3f), "the lamp's distance from the path's middle (m); drawn there: " + string.Join(", ", Enumerable.Range(0, 14).Select(k => k * 0.2f).Select(x => $"{x:F1} " + string.Join("+", Physics.RaycastAll(new Vector3(x, 5f, 0f), Vector3.down, 8f).OrderBy(h => h.distance).Take(2).Select(h => $"{h.collider.name} {h.point.y:F2}")))));
+            Assert.That(Mathf.Abs(lamp.position.x), Is.InRange(1.7f, 2.3f), "the lamp's distance from the path's middle (m)");
         }
 
         [Test]
