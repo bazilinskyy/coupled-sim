@@ -2386,11 +2386,12 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var c = _near[i];
             if (c.attachedRigidbody != null) continue;
             var nm = c.name;
-            if (nm.StartsWith("Bridge decks", StringComparison.Ordinal))
+            if (nm.StartsWith("Bridge decks", StringComparison.Ordinal) || nm.StartsWith("Ground", StringComparison.Ordinal))
             {
-                // (the deck and its parapets are one surface: only the parapets count)
-                if (!ParapetBeside(p, f, 0.9f + clearance)) continue;
-                what = nm + " (parapet)";
+                // (a deck and its parapets are one surface, as are the ground and the bank of a street lowered under a
+                // bridge: only what stands upright counts)
+                if (!UprightBeside(p, f, 0.9f + clearance)) continue;
+                what = nm + " (upright)";
                 return true;
             }
             if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
@@ -2400,10 +2401,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         return false;
     }
-    /// <summary>Whether a bridge's parapet (part of its deck's surface) stands within <paramref name="reach"/> m to either
-    /// side of a car at p heading along f, or across its way: the lanes were moved clear of walls and posts but not of
-    /// parapets, and cars were held by them and driven through them in São Paulo, London and Tokyo.</summary>
-    static bool ParapetBeside(Vector3 p, Vector3 f, float reach)
+    /// <summary>Whether a bridge's parapet (part of its deck's surface) or a steep bank of the ground stands within
+    /// <paramref name="reach"/> m to either side of a car at p heading along f, or across its way: the lanes were moved
+    /// clear of walls and posts but not of these, and cars were held by them and driven through them in São Paulo, London
+    /// and Tokyo, and by the bank of Market Street in Sydney.</summary>
+    static bool UprightBeside(Vector3 p, Vector3 f, float reach)
     {
         f.y = 0f; f.Normalize(); var side = Vector3.Cross(Vector3.up, f);
         if (SurfaceAt(p, out var on)) p.y = on.y;
@@ -2411,7 +2413,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         {
             int n = Physics.RaycastNonAlloc(from, way, _surfaceHits, length, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
-                if (Mathf.Abs(_surfaceHits[i].normal.y) < 0.5f && _surfaceHits[i].collider.name.StartsWith("Bridge decks", StringComparison.Ordinal)) return true;
+                if (Mathf.Abs(_surfaceHits[i].normal.y) < 0.5f && (_surfaceHits[i].collider.name.StartsWith("Bridge decks", StringComparison.Ordinal) || _surfaceHits[i].collider.name.StartsWith("Ground", StringComparison.Ordinal))) return true;
             return false;
         }
         for (float along = -2f; along <= 2f; along += 1f)
