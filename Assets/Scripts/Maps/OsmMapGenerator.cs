@@ -2494,7 +2494,10 @@ public partial class OsmMapGenerator
                     TurnLanes = owDir != 0 ? (w.Tag("turn:lanes") ?? w.Tag(owDir > 0 ? "turn:lanes:forward" : "turn:lanes:backward"))?.Split('|') : null,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
                     BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,
-                    NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley")) || Barred(w) });
+                    NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley"
+                        // (nor into a car park under a building, or round a drive-through: in Montreal cars turned into an
+                        // 8 m passage two levels down, and out of the building's walls sideways)
+                        || w.Tag("service") == "drive-through" || int.TryParse(w.Tag("layer"), out var below) && below < 0)) || Barred(w) });
                 // a dual carriageway's motorway: a steel guard rail along its inner edge (the central reservation), 0.45-0.8 m
                 // high, no collider (the lanes keep traffic off it)
                 if (hw == "motorway" && owDir != 0 && bi == 0 && roadLine.Count >= 2)
