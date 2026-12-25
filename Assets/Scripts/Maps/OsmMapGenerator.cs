@@ -1300,7 +1300,10 @@ public partial class OsmMapGenerator
                 bool on0Deck = deckAt.TryGetValue((node0, Layer(first.w)), out float deck0), on1Deck = deckAt.TryGetValue((node1, Layer(last.w)), out float deck1);
                 float h0 = on0Deck ? deck0 : Terrain.At(s0.X, s0.Y), h1 = on1Deck ? deck1 : Terrain.At(s1.X, s1.Y);
                 float bump = 0f;
-                if (Layer(first.w) >= 1 && run > 10f)
+                // (a short footbridge over a street too, as those between two buildings in London, 9 m long, which hung 1 m
+                // over the street with the cars driving through them)
+                bool shortOver = run <= 10f && !CarRoads.Contains(first.w.Tag("highway")) && PassesOver(chain).Any();
+                if (Layer(first.w) >= 1 && (run > 10f || shortOver))
                 {
                     float g0 = h0, g1 = h1;   // the ground at the ends
                     bool cars = CarRoads.Contains(first.w.Tag("highway"));
@@ -1363,6 +1366,8 @@ public partial class OsmMapGenerator
                         if (low > 0.1f) { h0 += low; h1 += low; BridgesTooHigh++; }
                         bump = b; BridgesCleared++;
                     }
+                    // (a short one goes from building to building: no ramp up to it along the pavement below)
+                    if (shortOver) { on0.Clear(); on1.Clear(); }
                     if (on0Deck) h0 = deck0;
                     if (on1Deck) h1 = deck1;
                     if (h0 > g0 + 0.1f) foreach (var (l, half) in on0) Ramp(l, half, h0);
@@ -1628,6 +1633,22 @@ public partial class OsmMapGenerator
         }
         return false;
     }
+    /// <summary>Whether another street's carriageway runs through a parapet at <paramref name="q"/>, at the deck's height (within
+    /// 2.5 m: not one passing under the bridge): where a street joins or leaves beside a bridge's end, the parapet stood
+    /// across its lanes, and cars were held at it and driven through it.</summary>
+    bool StreetThrough(OsmWay w, int layer, V2 q)
+    {
+        GroundWays();
+        if (!_groundRoadCells.TryGetValue(((int)Math.Floor(q.X / 20f), (int)Math.Floor(q.Y / 20f)), out var near)) return false;
+        foreach (var (a, b, _, way) in near)
+        {
+            if (way == w) continue;
+            var ab = b - a; float len2 = ab.LengthSquared();
+            float t = len2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / len2) : 0f;
+            if (V2.Distance(q, a + ab * t) < RoadWidth(way) / 2f - 0.2f && Mathf.Abs(Terrain.Lift(q.X, q.Y, layer) - Terrain.Lift(q.X, q.Y, 0)) < 2.5f) return true;
+        }
+        return false;
+    }
     MeshBuilder _piers;   // the columns under elevated bridges, on the ground (BridgePiers)
     readonly List<V2> _pierSpots = new List<V2>();
     Dictionary<(int, int), List<(V2 a, V2 b, float half)>> _underCells;
@@ -1770,7 +1791,7 @@ public partial class OsmMapGenerator
             {
                 // (not between carriageways side by side on one bridge: walls ran between the Smits van Oyenlaan's lanes
                 // over the A270, and fanned out at its ends)
-                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
+                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f) || StreetThrough(w, layer, (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
                 Both(P(o0, top), P(o0, parapet), P(o1, parapet), P(o1, top), u0, u1, 0f, parapet / uv);
                 Both(P(n0, top), P(n0, parapet), P(n1, parapet), P(n1, top), u0, u1, 0f, parapet / uv);
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);

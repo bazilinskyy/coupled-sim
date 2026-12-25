@@ -65,6 +65,47 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AShortFootbridgeBetweenBuildingsClearsTheStreet()
+        {
+            // (two in London, 9 m long, hung 1 m over their streets; their ends join nothing but the buildings, or the
+            // pavement's line on the map, which is not lifted to them)
+            var lift = Build(Osm(
+                Node(1, 0, -100) + Node(2, 0, 100) + Node(3, -4.6, 0) + Node(4, 4.6, 0) + Node(5, 4.6, 60) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1") +
+                Way(12, new[] { 4, 5 }, "highway=footway")));
+            Assert.GreaterOrEqual(lift(0f, 0f, 1), 3.9f, "the footbridge's height over the street (m)");
+            Assert.Less(Mathf.Abs(lift(4.6f, 20f, 0)), 0.1f, "the pavement under its end stays on the ground");
+        }
+
+        [Test]
+        public void NoParapetStandsInAStreetBesideTheBridge()
+        {
+            // a bridge along z=0 and a street beside it at the same height, its carriageway over the bridge's northern edge
+            Build(Osm(
+                Node(1, -100, 0) + Node(2, -40, 0) + Node(3, 40, 0) + Node(4, 100, 0) + Node(5, -100, 6) + Node(6, 100, 6) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "bridge=yes", "layer=1") +
+                Way(12, new[] { 3, 4 }, "highway=residential") + Way(13, new[] { 5, 6 }, "highway=residential")));
+            Physics.SyncTransforms();
+            bool Wall(float dir) => Physics.RaycastAll(new Vector3(0f, 0.7f, 0f), new Vector3(0f, 0f, dir), 8.5f)
+                .Any(h => h.collider.name.StartsWith("Bridge decks") && Mathf.Abs(h.normal.y) < 0.3f);
+            Assert.IsTrue(Wall(-1f), "the parapet on the side without a street");
+            Assert.IsFalse(Wall(1f), "a parapet in the street's carriageway");
+        }
+
+        [Test]
+        public void WhatIsOnAnotherFloorIsNotOnTheStreet()
+        {
+            var parse = AppDomain.CurrentDomain.GetAssemblies().SelectMany(x => x.GetTypes()).First(t => t.Name == "OsmData").GetMethod("Parse");
+            var data = parse.Invoke(null, new object[] { Osm(Node(1, 0, 0) + Node(2, 0, 50) +
+                Way(10, new[] { 1, 2 }, "highway=service", "level=5", "tunnel=building_passage") + Way(11, new[] { 1, 2 }, "highway=service", "level=0;1") +
+                Way(12, new[] { 1, 2 }, "highway=service") + Way(13, new[] { 1, 2 }, "highway=footway", "level=2", "bridge=yes") +
+                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall")) });
+            var ways = (System.Collections.IEnumerable)(data.GetType().GetField("Ways")?.GetValue(data) ?? data.GetType().GetProperty("Ways").GetValue(data));
+            var ids = ways.Cast<object>().Select(w => (long)(w.GetType().GetField("Id")?.GetValue(w) ?? w.GetType().GetProperty("Id").GetValue(w))).ToList();
+            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16 }, ids);
+        }
+
+        [Test]
         public void AFootbridgesRampDoesNotLiftTheNextStreet()
         {
             // a footbridge over a main street at x=0; its path goes on east and crosses another street at x=40
