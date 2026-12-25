@@ -2895,16 +2895,18 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         {
             if (!dense[i].moves) continue;
             var p = dense[i].p; var side = Across(dense[Math.Min(i + 1, dense.Count - 1)].p - dense[Math.Max(i - 1, 0)].p);
-            if (!Drop(p, side)) continue;
-            bool found = false;
-            for (float r = 0.25f; r <= 3f && !found; r += 0.25f)
-                for (int k = 0; k < 16 && !found; k++)
+            if (Drop(p, side) && OntoPath(p, side) is Vector3 q) { dense[i] = (q, true); BankMoves++; }
+        }
+        // the nearest place on the path, 0.35 m from its edges
+        static Vector3? OntoPath(Vector3 p, Vector3 side)
+        {
+            for (float r = 0.25f; r <= 3f; r += 0.25f)
+                for (int k = 0; k < 16; k++)
                 {
-                    // (to the sides first)
-                    var q = p + Quaternion.Euler(0f, (k % 2 == 0 ? 1f : -1f) * (k / 2) * 22.5f + (k % 4 < 2 ? 0f : 180f), 0f) * side * r;
-                    if (SeenGround(q) != Ground.Road && SeenGround(q) != Ground.Cycle || Drop(q, side)) continue;
-                    dense[i] = (q, true); found = true; BankMoves++;
+                    var q = p + Quaternion.Euler(0f, k * 22.5f, 0f) * side * r;
+                    if (SeenGround(q) is var g && (g == Ground.Road || g == Ground.Cycle) && !Drop(q, side)) return q;
                 }
+            return null;
         }
         line.Clear();
         for (int i = 0; i < dense.Count; i++)
@@ -2918,6 +2920,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
             line.Add(p);
         }
+        // (and round a corner's inside between two points)
+        for (int round = 0; round < 2; round++)
+            for (int i = line.Count - 2; i >= 0; i--)
+            {
+                var d = line[i + 1] - line[i]; if (Flat(d).magnitude is < 0.7f or > 4.5f) continue;
+                var mid = (line[i] + line[i + 1]) / 2f; var side = Across(d);
+                if (AtDrop(mid, side) && OntoPath(mid, side) is Vector3 q) line.Insert(i + 1, q);
+            }
     }
     /// <summary>Riding-line points moved back onto a path on a bank.</summary>
     public static int BankMoves;
