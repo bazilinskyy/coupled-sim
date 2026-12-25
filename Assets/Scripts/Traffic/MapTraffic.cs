@@ -581,7 +581,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 // (the road's surface, not the ground 0.2 m under it)
                 if (Physics.Raycast(on + Vector3.up * 0.4f, Vector3.down, out var top, 0.4f, ~0, QueryTriggerInteraction.Ignore) && top.collider.attachedRigidbody == null) on = top.point;
                 // (pitched as the road is: a level box ran into the road itself on a hill)
-                if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead)) f = ahead - back;
+                // (and no steeper than 1 in 3: at a passage through a building the height ahead was its roof's)
+                if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead) && Mathf.Abs(ahead.y - back.y) < Flat(ahead - back).magnitude / 3f) f = ahead - back;
                 int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
                 for (int j = 0; j < n; j++)
                     if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); break; }
