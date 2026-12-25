@@ -65,6 +65,77 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AShortFootbridgeBetweenBuildingsClearsTheStreet()
+        {
+            // (two in London, 9 m long, hung 1 m over their streets; their ends join nothing but the buildings, or the
+            // pavement's line on the map, which is not lifted to them)
+            var lift = Build(Osm(
+                Node(1, 0, -100) + Node(2, 0, 100) + Node(3, -4.6, 0) + Node(4, 4.6, 0) + Node(5, 4.6, 60) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1") +
+                Way(12, new[] { 4, 5 }, "highway=footway")));
+            Assert.GreaterOrEqual(lift(0f, 0f, 1), 3.9f, "the footbridge's height over the street (m)");
+            Assert.Less(Mathf.Abs(lift(4.6f, 20f, 0)), 0.1f, "the pavement under its end stays on the ground");
+        }
+
+        [Test]
+        public void NoParapetStandsInAStreetBesideTheBridge()
+        {
+            // a bridge along z=0 and a street beside it at the same height, its carriageway over the bridge's northern edge
+            Build(Osm(
+                Node(1, -100, 0) + Node(2, -40, 0) + Node(3, 40, 0) + Node(4, 100, 0) + Node(5, -100, 6) + Node(6, 100, 6) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "bridge=yes", "layer=1") +
+                Way(12, new[] { 3, 4 }, "highway=residential") + Way(13, new[] { 5, 6 }, "highway=residential")));
+            Physics.SyncTransforms();
+            bool Wall(float dir) => Physics.RaycastAll(new Vector3(0f, 0.7f, 0f), new Vector3(0f, 0f, dir), 8.5f)
+                .Any(h => h.collider.name.StartsWith("Bridge decks") && Mathf.Abs(h.normal.y) < 0.3f);
+            Assert.IsTrue(Wall(-1f), "the parapet on the side without a street");
+            Assert.IsFalse(Wall(1f), "a parapet in the street's carriageway");
+        }
+
+        [Test]
+        public void ABusStopsShelterStandsAwayFromTheStreet()
+        {
+            // a street along x=0, a stop with a shelter to its left as mapped, and one without a shelter (a bench only) to its right
+            string Stop(int id, double x, double z, string shelter) => Node(id, x, z).Replace("/>", ">") + $"<tag k=\"highway\" v=\"bus_stop\"/><tag k=\"bench\" v=\"yes\"/><tag k=\"shelter\" v=\"{shelter}\"/></node>";
+            Build(Osm(Node(1, 0, -100) + Node(2, 0, 100) + Stop(3, -4, 0, "yes") + Stop(4, 4, 40, "no") + Way(10, new[] { 1, 2 }, "highway=residential")));
+            var frames = _root.GetComponentsInChildren<MeshFilter>().Where(m => m.name.StartsWith("Bus shelter frames")).ToList();
+            Assert.IsNotEmpty(frames, "the shelter");
+            foreach (var m in frames) { Assert.Less(m.sharedMesh.bounds.max.x, -2.75f, "clear of the street, 5.5 m wide"); Assert.Greater(m.sharedMesh.bounds.min.x, -9f); }
+        }
+
+        [TestCase(false), TestCase(true)]
+        public void APassageOnABuildingsHighSideClearsItsStreet(bool twoBuildings)
+        {
+            // a building 80 m long on ground rising 5 % along it (4 m), and a street through it near its high end: the building
+            // stands on its low end's ground, and the passage's ceiling was 1 m over the street
+            float Ground(float x) => Mathf.Clamp(x, -60f, 60f) * 0.05f;
+            Build(Osm(
+                Node(1, 30, -80) + Node(2, 30, -10) + Node(3, 30, 10) + Node(4, 30, 80) + Node(5, -40, -10) + Node(6, 40, -10) + Node(7, 40, 10) + Node(8, -40, 10) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "tunnel=building_passage") + Way(12, new[] { 3, 4 }, "highway=residential") +
+                (twoBuildings   // (a small one on the high side beside it, over the passage's second half: it stands higher)
+                    ? Node(9, -40, 0) + Node(11, 40, 0) + Node(12, 20, 0) + Node(13, 20, 10) +
+                      Way(13, new[] { 5, 6, 11, 9, 5 }, "building=yes", "building:levels=6") + Way(14, new[] { 12, 11, 7, 13, 12 }, "building=yes", "building:levels=6")
+                    : Way(13, new[] { 5, 6, 7, 8, 5 }, "building=yes", "building:levels=6"))), (x, z) => Ground(x));
+            Physics.SyncTransforms();
+            Assert.IsTrue(_root.GetComponentsInChildren<MeshFilter>().Any(m => m.name.StartsWith("Building passage ceilings")), "the passage");
+            foreach (float z in new[] { -9.8f, -5f, 0f, 5f, 9.8f })
+                Assert.IsFalse(Physics.Raycast(new Vector3(30f, Ground(30f) + 0.5f, z), Vector3.up, out var h, 3.6f), $"{(h.collider != null ? h.collider.name : "")} {h.distance + 0.5f:F1} m over the street at z={z}");
+        }
+
+        [Test]
+        public void WhatIsOnAnotherFloorIsNotOnTheStreet()
+        {
+            var parse = AppDomain.CurrentDomain.GetAssemblies().SelectMany(x => x.GetTypes()).First(t => t.Name == "OsmData").GetMethod("Parse");
+            var data = parse.Invoke(null, new object[] { Osm(Node(1, 0, 0) + Node(2, 0, 50) +
+                Way(10, new[] { 1, 2 }, "highway=service", "level=5", "tunnel=building_passage") + Way(11, new[] { 1, 2 }, "highway=service", "level=0;1") +
+                Way(12, new[] { 1, 2 }, "highway=service") + Way(13, new[] { 1, 2 }, "highway=footway", "level=2", "bridge=yes") +
+                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall")) });
+            var ways = (System.Collections.IEnumerable)(data.GetType().GetField("Ways")?.GetValue(data) ?? data.GetType().GetProperty("Ways").GetValue(data));
+            var ids = ways.Cast<object>().Select(w => (long)(w.GetType().GetField("Id")?.GetValue(w) ?? w.GetType().GetProperty("Id").GetValue(w))).ToList();
+            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16 }, ids);
+        }
+
+        [Test]
         public void AFootbridgesRampDoesNotLiftTheNextStreet()
         {
             // a footbridge over a main street at x=0; its path goes on east and crosses another street at x=40

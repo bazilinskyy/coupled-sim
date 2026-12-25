@@ -59,7 +59,7 @@ namespace CoupledSim.Maps
                         foreach (XmlNode c in n.ChildNodes)
                             if (c.Name == "nd") way.NodeIds.Add(L(c, "ref"));
                         ReadTags(n, way.Tags);
-                        data.Ways.Add(way);
+                        if (!IndoorsOffTheGround(way)) data.Ways.Add(way);
                         break;
                     }
                 }
@@ -73,6 +73,28 @@ namespace CoupledSim.Maps
                 }
             }
             return data;
+        }
+
+        /// <summary>What is on another floor than the street's: a car park's lanes upstairs (a service road wholly on level 1
+        /// and up), and the walls and fences of a storey below ground (a negative layer or level). Drawn at street level, the
+        /// fifth floor's ramps of a car park in Tokyo, with their passages' walls, stood across the streets under them, and
+        /// the traffic took them for streets; a fence in Barcelona's underground station ran along the lanes above it.</summary>
+        public static bool IndoorsOffTheGround(OsmWay w)
+        {
+            if (w.Tag("highway") == "service") return Lowest(w.Tag("level")) >= 1f;
+            var b = w.Tag("barrier");
+            return (b == "wall" || b == "fence" || b == "hedge" || b == "retaining_wall") && w.Tag("highway") == null && w.Tag("building") == null
+                && (Lowest(w.Tag("layer")) < 0f || Lowest(w.Tag("level")) < 0f);
+        }
+
+        /// <summary>The lowest of a level or layer tag's values ("1", "-1;-2"; not a range, "0-2"), 0 without one.</summary>
+        static float Lowest(string v)
+        {
+            if (string.IsNullOrEmpty(v)) return 0f;
+            float low = float.MaxValue;
+            foreach (var part in v.Split(';'))
+                if (float.TryParse(part.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) low = Math.Min(low, f); else return 0f;
+            return low;
         }
 
         static void ReadTags(XmlNode n, Dictionary<string, string> tags)

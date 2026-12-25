@@ -34,9 +34,44 @@ public partial class OsmMapGenerator
     /// <summary>Where the walls end at the passage's ends: a little beyond the building's outline.</summary>
     const float PassageOverhang = 1f;
 
+    /// <summary>How far a passage's street lies above the foot of the building over it, at the most: a building stands on the
+    /// lowest ground under its walls (BuildingLifts), and its passage's opening and ceiling with it. Under Mark City in
+    /// Tokyo, on a slope, the ceiling hung 1.3 m over the street.</summary>
+    float PassageRise(List<V2> line, out float? foot)
+    {
+        foot = null;
+        if (Terrain == null) return 0f;
+        float rise = 0f, highest = float.MinValue; var lows = new Dictionary<OsmWay, float>();
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            int n = Math.Max(1, (int)(V2.Distance(line[i], line[i + 1]) / 2f));
+            for (int k = 0; k <= n; k++)
+            {
+                var q = V2.Lerp(line[i], line[i + 1], k / (float)n);
+                var building = OsmBuildingAt(q); if (building == null) continue;
+                if (!lows.TryGetValue(building, out float low)) lows[building] = low = Line(building).Min(c => Terrain.At(c.X, c.Y));
+                rise = Math.Max(rise, Terrain.At(q.X, q.Y) - low); highest = Math.Max(highest, Terrain.At(q.X, q.Y));
+            }
+        }
+        rise = Math.Min(rise, 8f);
+        if (highest > float.MinValue) foot = highest - rise;
+        return rise;
+    }
+
+    /// <summary>The height each passage's lining stands on (by its index in _passageLines), where a building stands over it.</summary>
+    readonly Dictionary<int, float> _passageFeet = new Dictionary<int, float>();
+
+    /// <summary>The height a passage's lining stands on at a point. The lining is built at its final height (<see
+    /// cref="IsPassageLining"/>: TerrainHeight leaves it there): lifted with the nearest building, its corners went to
+    /// different heights where several buildings stand over one passage, and at its ends just outside them.</summary>
+    float OnPassageFoot(int li, V2 q) => Terrain == null ? 0f : _passageFeet.TryGetValue(li, out float foot) ? foot : BuildingLifts.At(q.X, q.Y) ?? Terrain.Lift(q.X, q.Y, 0);
+
+    /// <summary>A mesh of the passages' walls, ceilings and ends (not their columns, which stand with the building).</summary>
+    public static bool IsPassageLining(string name) => name.StartsWith("Building passage ", StringComparison.Ordinal) && !name.StartsWith("Building passage columns", StringComparison.Ordinal);
+
     void FindPassages()
     {
-        _passages.Clear(); _passageLines.Clear(); _passageLineColumns.Clear(); _passageJoined.Clear(); PassageStreets.Clear();
+        _passages.Clear(); _passageLines.Clear(); _passageLineColumns.Clear(); _passageJoined.Clear(); _passageFeet.Clear(); PassageStreets.Clear();
         // (how many ways of streets and paths each node is on: a passage's end on another way joins it)
         var onWays = new Dictionary<long, int>();
         foreach (var w in _data.Ways)
@@ -70,6 +105,7 @@ public partial class OsmMapGenerator
             // (its real size where the landmarks give it: De Zaale under Atlas is 11 m wide, the carriageway and its pavements, and
             // 4.2 m high, as the sign there says; by OpenStreetMap's estimate it was a 5 m tunnel the street ran into)
             if (_passageSizes.TryGetValue(w.Id, out var size)) { half = size.width / 2f; top = size.clearance; }
+            top += PassageRise(line, out var foot);
             // (an end inside a building runs on to its façade: De Zaale's ways under Atlas end short of the far façade, and the
             // passage was closed there by a wall)
             V2 Out(V2 end, V2 dir)
@@ -80,6 +116,7 @@ public partial class OsmMapGenerator
             if (line.Count >= 2 && OsmBuildingAt(line[0]) != null) line[0] = Out(line[0], V2.Normalize(line[0] - line[1]));
             if (line.Count >= 2 && OsmBuildingAt(line[line.Count - 1]) != null) line[line.Count - 1] = Out(line[line.Count - 1], V2.Normalize(line[line.Count - 1] - line[line.Count - 2]));
             _passageLines.Add((line, half, top));
+            if (foot.HasValue) _passageFeet[_passageLines.Count - 1] = foot.Value;
             int joined = (onWays.TryGetValue(w.NodeIds[0], out var j0) && j0 > 1 ? 1 : 0) | (onWays.TryGetValue(w.NodeIds[w.NodeIds.Count - 1], out var j1) && j1 > 1 ? 2 : 0);
             if (joined != 0) _passageJoined[_passageLines.Count - 1] = joined;
             if (_passageColumns.TryGetValue(w.Id, out var spacing) && spacing > 1f) _passageLineColumns[_passageLines.Count - 1] = spacing;
@@ -290,7 +327,8 @@ public partial class OsmMapGenerator
         }
         for (int li = 0; li < _passageLines.Count; li++)
         {
-            var (line, half, top) = _passageLines[li];
+            var (line, half, top) = _passageLines[li]; int own = li;
+            Vector3 P(V2 q, float y) => OsmMapGenerator.P(q, y + OnPassageFoot(own, q));
             for (int i = 0; i + 1 < line.Count; i++)
             {
                 var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b);

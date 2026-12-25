@@ -1300,7 +1300,10 @@ public partial class OsmMapGenerator
                 bool on0Deck = deckAt.TryGetValue((node0, Layer(first.w)), out float deck0), on1Deck = deckAt.TryGetValue((node1, Layer(last.w)), out float deck1);
                 float h0 = on0Deck ? deck0 : Terrain.At(s0.X, s0.Y), h1 = on1Deck ? deck1 : Terrain.At(s1.X, s1.Y);
                 float bump = 0f;
-                if (Layer(first.w) >= 1 && run > 10f)
+                // (a short footbridge over a street too, as those between two buildings in London, 9 m long, which hung 1 m
+                // over the street with the cars driving through them)
+                bool shortOver = run <= 10f && !CarRoads.Contains(first.w.Tag("highway")) && PassesOver(chain).Any();
+                if (Layer(first.w) >= 1 && (run > 10f || shortOver))
                 {
                     float g0 = h0, g1 = h1;   // the ground at the ends
                     bool cars = CarRoads.Contains(first.w.Tag("highway"));
@@ -1363,6 +1366,8 @@ public partial class OsmMapGenerator
                         if (low > 0.1f) { h0 += low; h1 += low; BridgesTooHigh++; }
                         bump = b; BridgesCleared++;
                     }
+                    // (a short one goes from building to building: no ramp up to it along the pavement below)
+                    if (shortOver) { on0.Clear(); on1.Clear(); }
                     if (on0Deck) h0 = deck0;
                     if (on1Deck) h1 = deck1;
                     if (h0 > g0 + 0.1f) foreach (var (l, half) in on0) Ramp(l, half, h0);
@@ -1563,6 +1568,12 @@ public partial class OsmMapGenerator
             }
         }
         float total = chain[chain.Count - 1].to;
+        // (where nothing on the ground joins an end, what it ends over counts too: a deck in Tokyo ends over the middle of a
+        // street, at its lift, and hung 2.4 m over the cars)
+        GroundWays();
+        bool Joined(OsmWay w, bool start) => _groundWaysAt.ContainsKey(start ? w.NodeIds[0] : w.NodeIds[w.NodeIds.Count - 1]);
+        var c0 = chain[0]; var c1 = chain[chain.Count - 1];
+        float clear0 = Joined(c0.w, c0.fwd) ? 2f : 0f, clear1 = Joined(c1.w, !c1.fwd) ? 2f : 0f;
         foreach (var (w, fwd, from, _) in chain)
         {
             var l = Line(w); if (!fwd) l.Reverse();
@@ -1584,7 +1595,7 @@ public partial class OsmMapGenerator
                             float t = (ap.X * e.Y - ap.Y * e.X) / den, u = (ap.X * r.Y - ap.Y * r.X) / den;
                             if (t < 0f || t > 1f || u < 0f || u > 1f) continue;
                             float at = run + t * len;
-                            if (at < 2f || at > total - 2f) continue;
+                            if (at < clear0 || at > total - clear1) continue;
                             var q = p + r * t;
                             yield return (at, Terrain.At(q.X, q.Y), clear);
                         }
@@ -1625,6 +1636,22 @@ public partial class OsmMapGenerator
                 float t = len2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / len2) : 0f;
                 if (joined ? t > 0f && t < 1f && V2.Distance(q, a + ab * t) < half - 0.6f : V2.Distance(q, a + ab * t) < half + 1.5f) return true;
             }
+        }
+        return false;
+    }
+    /// <summary>Whether another street's carriageway runs through a parapet at <paramref name="q"/>, at the deck's height (within
+    /// 2.5 m: not one passing under the bridge): where a street joins or leaves beside a bridge's end, the parapet stood
+    /// across its lanes, and cars were held at it and driven through it.</summary>
+    bool StreetThrough(OsmWay w, int layer, V2 q)
+    {
+        GroundWays();
+        if (!_groundRoadCells.TryGetValue(((int)Math.Floor(q.X / 20f), (int)Math.Floor(q.Y / 20f)), out var near)) return false;
+        foreach (var (a, b, _, way) in near)
+        {
+            if (way == w) continue;
+            var ab = b - a; float len2 = ab.LengthSquared();
+            float t = len2 > 1e-6f ? Mathf.Clamp01(V2.Dot(q - a, ab) / len2) : 0f;
+            if (V2.Distance(q, a + ab * t) < RoadWidth(way) / 2f - 0.2f && Mathf.Abs(Terrain.Lift(q.X, q.Y, layer) - Terrain.Lift(q.X, q.Y, 0)) < 2.5f) return true;
         }
         return false;
     }
@@ -1770,7 +1797,7 @@ public partial class OsmMapGenerator
             {
                 // (not between carriageways side by side on one bridge: walls ran between the Smits van Oyenlaan's lanes
                 // over the A270, and fanned out at its ends)
-                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
+                if (DeckBeside(w, Layer(w), (o0 + o1) / 2f) || StreetThrough(w, layer, (o0 + o1) / 2f)) { ParapetsLeftOut++; continue; }
                 Both(P(o0, top), P(o0, parapet), P(o1, parapet), P(o1, top), u0, u1, 0f, parapet / uv);
                 Both(P(n0, top), P(n0, parapet), P(n1, parapet), P(n1, top), u0, u1, 0f, parapet / uv);
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);
@@ -2473,7 +2500,10 @@ public partial class OsmMapGenerator
                     TurnLanes = owDir != 0 ? (w.Tag("turn:lanes") ?? w.Tag(owDir > 0 ? "turn:lanes:forward" : "turn:lanes:backward"))?.Split('|') : null,
                     ParkLeft = owDir < 0 ? parkR : parkL, ParkRight = owDir < 0 ? parkL : parkR,
                     BusLeft = owDir < 0 ? busR : busL, BusRight = owDir < 0 ? busL : busR,
-                    NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley")) || Barred(w) });
+                    NoThroughTraffic = access == "no" || access == "private" || (hw == "service" && (access == "customers" || access == "delivery" || w.Tag("service") == "driveway" || w.Tag("service") == "parking_aisle" || w.Tag("service") == "alley"
+                        // (nor into a car park under a building, or round a drive-through: in Montreal cars turned into an
+                        // 8 m passage two levels down, and out of the building's walls sideways)
+                        || w.Tag("service") == "drive-through" || int.TryParse(w.Tag("layer"), out var below) && below < 0)) || Barred(w) });
                 // a dual carriageway's motorway: a steel guard rail along its inner edge (the central reservation), 0.45-0.8 m
                 // high, no collider (the lanes keep traffic off it)
                 if (hw == "motorway" && owDir != 0 && bi == 0 && roadLine.Count >= 2)
@@ -4859,12 +4889,24 @@ public partial class OsmMapGenerator
             else if (barrier == "bollard") { bollards.Box(p3, new Vector3(0.14f, 0.9f, 0.14f), along); PropCount++; }
             else if (hw == "bus_stop")
             {
+                // (away from the street, on whichever side of it the stop is: always to the right of the way as mapped, a
+                // shelter on Queen Street in Auckland stood in the lanes; and the pole 0.4 m clear of the carriageway, as
+                // drawn: two of Sydney's stood in it)
                 var right = new V2(dir.Y, -dir.X);
+                NearestRoad(p + right * 0.5f, out _, out var further, out _);
+                if (further < dist) { dir = -dir; right = -right; along = Yaw(dir); }
+                float into = width / 2f + 0.4f - dist;
+                if (into > 0f && into < 4f) { p += right * into; p3 = new Vector3(p.X, GroundAt(p, PavementHeight), p.Y); }
                 // a pole with a blue sign
                 BusStopPoints.Add(p3);
                 bollards.Box(p3, new Vector3(0.07f, 2.6f, 0.07f), along);
                 busSigns.Box(p3 + Vector3.up * 2.1f, new Vector3(0.05f, 0.6f, 0.45f), along);
-                if (node.Tag("shelter") == "yes" || node.Tag("bench") == "yes")
+                bool roomForOne = OsmBuildingAt(p + right * 2.3f) == null;
+                if (node.Tag("shelter") == "no" || !roomForOne)
+                {
+                    if (node.Tag("bench") == "yes" && roomForOne) Place(assets?.Bench, p + right * 1.5f, along - 90, "Bus stop bench");
+                }
+                else if (node.Tag("shelter") == "yes" || node.Tag("bench") == "yes")
                 {
                     var c3 = p3 + new Vector3(right.X, 0, right.Y) * 1.5f;
                     var fwd = Quaternion.Euler(0, along, 0);

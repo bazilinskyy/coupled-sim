@@ -434,7 +434,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
         var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
         LampsOutOfLanes(driven);
-        if (TrafficCar.DebugTraffic) LogLaneSteps(driven);
+        if (TrafficCar.DebugTraffic) { LogLaneSteps(driven); LogLaneBlocks(driven); }
         // (the signals' detectors where the lanes are: a turn arrow's band where the routes turning its way run)
         if (gen.Signals != null && gen.Signals.LightManagers != null)
         {
@@ -562,6 +562,51 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (places <= 10) Debug.Log($"LaneSteps: at ({f.at.x:F1},{f.at.z:F1}) {f.text}");
         }
         Debug.Log($"LaneSteps: {places} places where a lane's surface steps ({found.Count} lane metres)");
+    }
+
+    /// <summary>
+    /// -debugTraffic: the places where a car's body on its lane meets something fixed (a parapet, a wall, a building's
+    /// corner, a kerb over 0.3 m): a box 1.8 m wide and 4.2 m long, 0.35-1.3 m over the lane's surface, a step a metre.
+    /// Cars were held there and driven through it (LaneBlocks lines: the 25 places most lane metres run over).
+    /// </summary>
+    static int LogLaneBlocks(List<List<Vector3>> driven)
+    {
+        var found = new List<(Vector3 at, string on, int lane)>();
+        var near = new Collider[32]; var slopes = new Dictionary<Vector3, string>();
+        // (how far it is from a car's middle there to what stands beside, before, behind and over it)
+        string Room(Vector3 p, Vector3 f)
+        {
+            var fwd = Flat(f).normalized; var right = Vector3.Cross(Vector3.up, fwd); var from = p + Vector3.up * 0.8f;
+            return string.Join(", ", new[] { ("left", -right), ("right", right), ("ahead", fwd), ("behind", -fwd), ("up", Vector3.up) }
+                .Select(d => $"{d.Item1} {(Physics.Raycast(from, d.Item2, out var h, 8f, ~0, QueryTriggerInteraction.Ignore) ? $"{h.distance:F2} {h.collider.name}" : "free")}"));
+        }
+        for (int k = 0; k < driven.Count; k++)
+            for (int i = 2; i + 2 < driven[k].Count; i++)
+            {
+                var q = driven[k][i]; var f = driven[k][i + 2] - driven[k][i - 2];
+                if (f.sqrMagnitude < 1e-4f || !SurfaceAt(q, out var on)) continue;
+                // (the road's surface, not the ground 0.2 m under it)
+                if (Physics.Raycast(on + Vector3.up * 0.4f, Vector3.down, out var top, 0.4f, ~0, QueryTriggerInteraction.Ignore) && top.collider.attachedRigidbody == null) on = top.point;
+                // (pitched as the road is: a level box ran into the road itself on a hill)
+                // (and no steeper than 1 in 3: at a passage through a building the height ahead was its roof's)
+                if (SurfaceAt(driven[k][i - 2], out var back) && SurfaceAt(driven[k][i + 2], out var ahead) && Mathf.Abs(ahead.y - back.y) < Flat(ahead - back).magnitude / 3f) f = ahead - back;
+                int n = Physics.OverlapBoxNonAlloc(on + Vector3.up * 0.825f, new Vector3(0.9f, 0.475f, 2.1f), near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
+                for (int j = 0; j < n; j++)
+                    if (near[j].attachedRigidbody == null) { found.Add((on, near[j].name, k)); slopes[on] = $"slope {f.y / Mathf.Max(0.01f, Flat(f).magnitude):F2}, lane {q.y - on.y:F2} m over it, room {Room(on, f)}"; break; }
+            }
+        var places = new List<(Vector3 at, List<(Vector3 at, string on, int lane)> all)>();
+        foreach (var x in found)
+        {
+            int p = places.FindIndex(y => (y.at - x.at).sqrMagnitude < 10f * 10f);
+            if (p < 0) places.Add((x.at, new List<(Vector3, string, int)> { x })); else places[p].all.Add(x);
+        }
+        // (the surfaces over and under the place)
+        string There(Vector3 p) => string.Join(", ", Physics.RaycastAll(p + Vector3.up * 5f, Vector3.down, 8f, ~0, QueryTriggerInteraction.Ignore).Where(h => h.collider.attachedRigidbody == null)
+            .OrderByDescending(h => h.point.y).Take(6).Select(h => $"{h.collider.name} {h.point.y:F2}"));
+        foreach (var (at, all) in places.OrderByDescending(y => y.all.Count).Take(25))
+            Debug.Log($"LaneBlocks: there {There(at)} ({slopes[at]}); at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
+        Debug.Log($"LaneBlocks: {places.Count} places where a car's body on its lane meets something fixed ({found.Count} of {driven.Sum(l => l.Count)} lane metres)");
+        return places.Count;
     }
 
     // -debugTraffic on a map with corridors: the first vehicles that leave its area, and how
@@ -2354,6 +2399,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var c = _near[i];
             if (c.attachedRigidbody != null) continue;
             var nm = c.name;
+            if (nm.StartsWith("Bridge decks", StringComparison.Ordinal) || nm.StartsWith("Ground", StringComparison.Ordinal))
+            {
+                // (a deck and its parapets are one surface, as are the ground and the bank of a street lowered under a
+                // bridge: only what stands upright counts)
+                if (!UprightBeside(p, f, 0.9f + clearance)) continue;
+                what = nm + " (upright)";
+                return true;
+            }
             if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;   // (a surface under it)
             what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm;
@@ -2361,6 +2414,29 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         return false;
     }
+    /// <summary>Whether a bridge's parapet (part of its deck's surface) or a steep bank of the ground stands within
+    /// <paramref name="reach"/> m to either side of a car at p heading along f, or across its way: the lanes were moved
+    /// clear of walls and posts but not of these, and cars were held by them and driven through them in São Paulo, London
+    /// and Tokyo, and by the bank of Market Street in Sydney.</summary>
+    static bool UprightBeside(Vector3 p, Vector3 f, float reach)
+    {
+        f.y = 0f; f.Normalize(); var side = Vector3.Cross(Vector3.up, f);
+        if (SurfaceAt(p, out var on)) p.y = on.y;
+        bool Wall(Vector3 from, Vector3 way, float length)
+        {
+            int n = Physics.RaycastNonAlloc(from, way, _surfaceHits, length, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+                if (Mathf.Abs(_surfaceHits[i].normal.y) < 0.5f && (_surfaceHits[i].collider.name.StartsWith("Bridge decks", StringComparison.Ordinal) || _surfaceHits[i].collider.name.StartsWith("Ground", StringComparison.Ordinal))) return true;
+            return false;
+        }
+        for (float along = -2f; along <= 2f; along += 1f)
+        {
+            var from = p + f * along + Vector3.up * 0.7f;
+            if (Wall(from, side, reach) || Wall(from, -side, reach)) return true;
+        }
+        return Wall(p - f * 2f + Vector3.up * 0.7f, f, 4f);
+    }
+
     static int _unclearedLogged;
 
     /// <summary>Whether a rider's bicycle (1.8 by 0.7 m, 0.2 m to spare) placed at p heading along f stands clear of
