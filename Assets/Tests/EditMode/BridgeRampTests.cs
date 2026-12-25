@@ -103,8 +103,8 @@ namespace CoupledSim.Tests
             foreach (var m in frames) { Assert.Less(m.sharedMesh.bounds.max.x, -2.75f, "clear of the street, 5.5 m wide"); Assert.Greater(m.sharedMesh.bounds.min.x, -9f); }
         }
 
-        [Test]
-        public void APassageOnABuildingsHighSideClearsItsStreet()
+        [TestCase(false), TestCase(true)]
+        public void APassageOnABuildingsHighSideClearsItsStreet(bool twoBuildings)
         {
             // a building 80 m long on ground rising 5 % along it (4 m), and a street through it near its high end: the building
             // stands on its low end's ground, and the passage's ceiling was 1 m over the street
@@ -112,7 +112,10 @@ namespace CoupledSim.Tests
             Build(Osm(
                 Node(1, 30, -80) + Node(2, 30, -10) + Node(3, 30, 10) + Node(4, 30, 80) + Node(5, -40, -10) + Node(6, 40, -10) + Node(7, 40, 10) + Node(8, -40, 10) +
                 Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 2, 3 }, "highway=residential", "tunnel=building_passage") + Way(12, new[] { 3, 4 }, "highway=residential") +
-                Way(13, new[] { 5, 6, 7, 8, 5 }, "building=yes", "building:levels=6")), (x, z) => Ground(x));
+                (twoBuildings   // (a small one on the high side beside it, over the passage's second half: it stands higher)
+                    ? Node(9, -40, 0) + Node(11, 40, 0) + Node(12, 20, 0) + Node(13, 20, 10) +
+                      Way(13, new[] { 5, 6, 11, 9, 5 }, "building=yes", "building:levels=6") + Way(14, new[] { 12, 11, 7, 13, 12 }, "building=yes", "building:levels=6")
+                    : Way(13, new[] { 5, 6, 7, 8, 5 }, "building=yes", "building:levels=6"))), (x, z) => Ground(x));
             Physics.SyncTransforms();
             Assert.IsTrue(_root.GetComponentsInChildren<MeshFilter>().Any(m => m.name.StartsWith("Building passage ceilings")), "the passage");
             foreach (float z in new[] { -9.8f, -5f, 0f, 5f, 9.8f })
