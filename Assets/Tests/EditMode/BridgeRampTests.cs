@@ -71,7 +71,7 @@ namespace CoupledSim.Tests
             // lamp near the path's middle: no room beside the path, so at its edge
             Build(Osm(
                 Node(1, -6.2, -80) + Node(2, -6.2, 80) + Node(3, 6.2, 80) + Node(4, 6.2, -80) + Node(5, 0, -80) + Node(6, 0, 80) +
-                Way(10, new[] { 1, 2 }, "highway=primary", "oneway=yes", "width=8") + Way(11, new[] { 3, 4 }, "highway=primary", "oneway=yes", "width=8") +
+                Way(10, new[] { 1, 2 }, "highway=primary", "oneway=yes", "width=8", "sidewalk=no") + Way(11, new[] { 3, 4 }, "highway=primary", "oneway=yes", "width=8", "sidewalk=no") +
                 Way(12, new[] { 5, 6 }, "highway=cycleway", "width=4")),
                 lamps: FormattableString.Invariant($"{Lat:F8},{Lon + 0.4 / (111320.0 * Math.Cos(Lat * Math.PI / 180)):F8},8\n"));
             var lamp = _root.GetComponentsInChildren<Transform>().Single(t => t.name == "StreetLamp (register)");
