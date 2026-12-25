@@ -75,7 +75,7 @@ namespace CoupledSim.Tests
                 Way(12, new[] { 5, 6 }, "highway=cycleway", "width=4")),
                 lamps: FormattableString.Invariant($"{Lat:F8},{Lon + 0.4 / (111320.0 * Math.Cos(Lat * Math.PI / 180)):F8},8\n"));
             var lamp = _root.GetComponentsInChildren<Transform>().Single(t => t.name == "StreetLamp (register)");
-            Assert.That(Mathf.Abs(lamp.position.x), Is.InRange(1.7f, 2.3f), "the lamp's distance from the path's middle (m)");
+            Assert.That(Mathf.Abs(lamp.position.x), Is.InRange(1.7f, 2.3f), "the lamp's distance from the path's middle (m); drawn there: " + string.Join(", ", Enumerable.Range(0, 14).Select(k => k * 0.2f).Select(x => $"{x:F1} " + string.Join("+", Physics.RaycastAll(new Vector3(x, 5f, 0f), Vector3.down, 8f).OrderBy(h => h.distance).Take(2).Select(h => $"{h.collider.name} {h.point.y:F2}")))));
         }
 
         [Test]
