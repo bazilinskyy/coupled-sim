@@ -50,6 +50,20 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ACarsLaneSeesParapetsAndSteepBanksButNotTheRoadItself()
+        {
+            // (parapets at 1.85 m to either side; a bank of the ground, upright, at 3 m to the right from z = 40)
+            Bridge(-60f, 20f); Box("Roads", -5f, 5f, 20f, 110f, 0f); Box("Ground 1", -20f, 3f, 20f, 110f, -0.1f); Box("Ground 2", 3f, 20f, 40f, 110f, 1.5f, 3f);
+            Physics.SyncTransforms();
+            var see = TypeNamed("MapTraffic").GetMethods(BindingFlags.NonPublic | BindingFlags.Static).First(m => m.Name == "FixedBeside" && m.GetParameters().Length == 3);
+            bool Fixed(float x, float z, float clearance) => (bool)see.Invoke(null, new object[] { new Vector3(X + x, Y, z), Vector3.forward, clearance });
+            Assert.IsFalse(Fixed(0f, 0f, 0.3f), "between the parapets, 0.95 m from each");
+            Assert.IsTrue(Fixed(1.1f, 0f, 0.3f), "against a parapet");
+            Assert.IsFalse(Fixed(0f, 70f, 0.3f), "on the road beside the bank");
+            Assert.IsTrue(Fixed(2.2f, 70f, 0.3f), "against the bank");
+        }
+
+        [Test]
         public void OnABridgeOverNothingTheLineStaysOnTheDeck()
         {
             // (from z = 20 the drawn road is too narrow to count as a carriageway, as where two bridges join: the deck's asphalt
