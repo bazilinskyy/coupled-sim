@@ -2384,6 +2384,13 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var c = _near[i];
             if (c.attachedRigidbody != null) continue;
             var nm = c.name;
+            if (nm.StartsWith("Bridge decks", StringComparison.Ordinal))
+            {
+                // (the deck and its parapets are one surface: only the parapets count)
+                if (!ParapetBeside(p, f, 0.9f + clearance)) continue;
+                what = nm + " (parapet)";
+                return true;
+            }
             if (nm.StartsWith("Roads") || nm.StartsWith("Road ") || nm.StartsWith("BGT") || nm.StartsWith("Ground") || nm.StartsWith("Terrain") || nm.StartsWith("Zebra") || nm.StartsWith("Kerbs") || nm.StartsWith("Pavements") || nm.StartsWith("Cycle") || nm.StartsWith("Bridge decks") || nm.StartsWith("Water")) continue;
             if (c.bounds.max.y < p.y + 0.4f) continue;   // (a surface under it)
             what = (c.transform.parent != null ? c.transform.parent.name + "/" : "") + nm;
@@ -2391,6 +2398,28 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         }
         return false;
     }
+    /// <summary>Whether a bridge's parapet (part of its deck's surface) stands within <paramref name="reach"/> m to either
+    /// side of a car at p heading along f, or across its way: the lanes were moved clear of walls and posts but not of
+    /// parapets, and cars were held by them and driven through them in São Paulo, London and Tokyo.</summary>
+    static bool ParapetBeside(Vector3 p, Vector3 f, float reach)
+    {
+        f.y = 0f; f.Normalize(); var side = Vector3.Cross(Vector3.up, f);
+        if (SurfaceAt(p, out var on)) p.y = on.y;
+        bool Wall(Vector3 from, Vector3 way, float length)
+        {
+            int n = Physics.RaycastNonAlloc(from, way, _surfaceHits, length, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+                if (Mathf.Abs(_surfaceHits[i].normal.y) < 0.5f && _surfaceHits[i].collider.name.StartsWith("Bridge decks", StringComparison.Ordinal)) return true;
+            return false;
+        }
+        for (float along = -2f; along <= 2f; along += 1f)
+        {
+            var from = p + f * along + Vector3.up * 0.7f;
+            if (Wall(from, side, reach) || Wall(from, -side, reach)) return true;
+        }
+        return Wall(p - f * 2f + Vector3.up * 0.7f, f, 4f);
+    }
+
     static int _unclearedLogged;
 
     /// <summary>Whether a rider's bicycle (1.8 by 0.7 m, 0.2 m to spare) placed at p heading along f stands clear of
