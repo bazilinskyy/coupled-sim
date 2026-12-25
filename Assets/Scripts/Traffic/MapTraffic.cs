@@ -1457,7 +1457,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var kerb = RideLine(route, from, to, 4f, lht, true);
             if (kerb.Count < 10) continue;
             var before = DebugRide ? new List<Vector3>(kerb) : null;
-            KeepRideClear(kerb, lht);   // (posts, lamps, trees and walls: a cyclist rode into a street lamp)
+            KeepRideClear(kerb, lht, 0.7f);   // (posts, lamps, trees and walls: a cyclist rode into a street lamp)
             if (DebugRide)
                 for (int i = 0; i < kerb.Count; i++)
                     if (Flat(kerb[i] - before[i]).magnitude > 0.2f) Debug.Log($"RideLine: route {index + 1} point {i} moved {Flat(kerb[i] - before[i]).magnitude:F2} m from ({before[i].x:F1},{before[i].z:F1}): {SeenGround(before[i])}, near {string.Join(", ", Physics.OverlapCapsule(before[i] + Vector3.up * 0.4f, before[i] + Vector3.up * 1.6f, 1f, ~0, QueryTriggerInteraction.Ignore).Where(c => c.attachedRigidbody == null).Select(c => c.name).Distinct().Take(4))}");
@@ -2772,7 +2772,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// (towards the road's middle first); each move holds two points before and after (6-8 m), and they are averaged over 3
     /// points, so the line keeps the whole move past the obstacle and eases out and back.
     /// </summary>
-    static void KeepRideClear(List<Vector3> line, bool lht)
+    /// <param name="onPaths">How close (m) a rider on a cycle path passes a post. The traffic's cyclists 0.7 m: at 1 m each
+    /// lamp post beside a two-way path moved their line up to 0.75 m towards its middle for 12 m, and two riders meeting
+    /// there stood nose to nose (the path along Avenida Paulista in São Paulo, 4 m wide).</param>
+    static void KeepRideClear(List<Vector3> line, bool lht, float onPaths = 1f)
     {
         // (a handlebar is 0.3 m to either side of the rider's middle, and the rider follows its line within some 0.3-0.4 m:
         // a post a metre from the line, other things 0.6 m)
@@ -2796,7 +2799,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         {
             var g = SeenGround(p);
             if (!onBare && (g == Ground.Pavement || g == Ground.Green)) return true;
-            if (FixedNear(p, Clearance, PostClearance)) return true;
+            if (FixedNear(p, Clearance, g == Ground.Cycle ? onPaths : PostClearance)) return true;
             int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, WallClearance, _near, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
                 if (_near[i].attachedRigidbody == null && _near[i].name.StartsWith("Building", StringComparison.Ordinal)) return true;
