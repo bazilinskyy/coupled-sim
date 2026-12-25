@@ -590,8 +590,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             int p = places.FindIndex(y => (y.at - x.at).sqrMagnitude < 10f * 10f);
             if (p < 0) places.Add((x.at, new List<(Vector3, string, int)> { x })); else places[p].all.Add(x);
         }
+        // (the surfaces over and under the place)
+        string There(Vector3 p) => string.Join(", ", Physics.RaycastAll(p + Vector3.up * 5f, Vector3.down, 8f, ~0, QueryTriggerInteraction.Ignore).Where(h => h.collider.attachedRigidbody == null)
+            .OrderByDescending(h => h.point.y).Take(6).Select(h => $"{h.collider.name} {h.point.y:F2}"));
         foreach (var (at, all) in places.OrderByDescending(y => y.all.Count).Take(25))
-            Debug.Log($"LaneBlocks: at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
+            Debug.Log($"LaneBlocks: there {There(at)}; at ({at.x:F1},{at.y:F1},{at.z:F1}) {all.Count} m of routes {string.Join(",", all.Select(x => x.lane).Distinct().Take(8))} meet {string.Join(", ", all.GroupBy(x => x.on).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} {g.Count()}"))}");
         Debug.Log($"LaneBlocks: {places.Count} places where a car's body on its lane meets something fixed ({found.Count} of {driven.Sum(l => l.Count)} lane metres)");
         return places.Count;
     }
