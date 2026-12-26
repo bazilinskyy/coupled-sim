@@ -681,6 +681,32 @@ public class AIPedestrian : MonoBehaviour
         return false;
     }
 
+    /// <summary>
+    /// Where someone who came to a crossing at <paramref name="from"/> waits, and where they walk to over it: off the
+    /// carriageway at both ends. A crossing's kerbs are half its own road's width from that road's line; where another
+    /// carriageway or a turn lane runs beside it without an island, they lie on that one. In Auckland a pedestrian waited
+    /// there in the middle of a junction, for the traffic that had stopped for him, through the whole green of the
+    /// participant's car. The place to wait: up to 2 m back until 2 m from a car lane's line, up to 3 m until off the
+    /// carriageway; false where there is none (the middle of the road: they walk on). The far side: on over the road beside,
+    /// up to 15 m.
+    /// </summary>
+    public static bool KerbPlaces(ref Vector3 from, ref Vector3 to, System.Func<Vector3, bool> onRoad, System.Func<Vector3, float> laneDistance)
+    {
+        var way = to - from; way.y = 0f;
+        if (way.sqrMagnitude < 1e-4f) return true;
+        way.Normalize();
+        var wait = from;
+        for (int k = 0; k < 12 && (onRoad(wait) || k < 8 && laneDistance(wait) < 2f); k++) wait -= way * 0.25f;
+        if (onRoad(wait)) return false;
+        from = wait;
+        if (onRoad(to))
+            for (float d = 0.5f; d <= 15f; d += 0.5f)
+                if (!onRoad(to + way * d)) { to += way * (d + 0.3f); break; }
+        return true;
+    }
+    /// <summary>-debugTraffic: pedestrians who came to a crossing in the middle of a road and walked on over it.</summary>
+    public static int WalkedOn;
+
     void OnTriggerEnter(Collider other)
     {
         if (Behaviour == BehaviourMode.BehaviourModels)
@@ -688,28 +714,22 @@ public class AIPedestrian : MonoBehaviour
             var crossing = other.GetComponent<PedestrianCrossing>();
             if (crossing != null && _crossing == null && _crossingModel != null && WayCrosses(crossing))
             {
-                _crossing = crossing;
-                AtCrossingSince = Time.time;
                 // cross from wherever we reached the kerb, perpendicular-ish to the far kerb point
-                _crossFrom = transform.position;
-                _crossTo = crossing.FarPoint;
                 // (and waits a step back from the road, 2 m or more from a car lane's line, as people wait on the
                 // pavement: a lorry 3 m wide with its mirrors keeps 0.3 m from a pedestrian, so passes one 1.85 m from its
                 // line; in Eindhoven one waited at the kerb 1.73 m from a lane's line, off the carriageway, the lorry stood
                 // for her and she for the traffic, and the queue behind, with the participant's car, stood 115 s)
-                _waitAt = _crossFrom;
+                var from = transform.position; var to = crossing.FarPoint;
                 var mt = MapTraffic.Current;
                 if (mt != null)
                 {
-                    var back = _crossFrom - _crossTo; back.y = 0f;
-                    if (back.sqrMagnitude > 1e-4f)
-                    {
-                        back.Normalize();
-                        for (int k = 0; k < 8 && mt.CarLaneDistance(_waitAt, 3f) < 2f; k++) _waitAt += back * 0.25f;
-                        if (_waitAt != _crossFrom) KerbStepsBack++;
-                        _crossFrom = _waitAt;
-                    }
+                    // (no place to wait: walks on, the crossing of the road before this one)
+                    if (!KerbPlaces(ref from, ref to, MapTraffic.OnCarriageway, q => mt.CarLaneDistance(q, 3f))) { WalkedOn++; return; }
+                    if (from != transform.position) KerbStepsBack++;
                 }
+                _crossing = crossing;
+                AtCrossingSince = Time.time;
+                _crossFrom = _waitAt = from; _crossTo = to;
                 var profile = Profile;
                 if (crossing.Zebra && crossing.Signal == null) profile.CriticalGap *= 0.85f;   // drivers give way at a zebra, not at a green light
                 _crossingModel.Profile = profile;
