@@ -192,7 +192,9 @@ December 2026 (916 rendered and 1200 real frames):
 Rendered and real frames are told apart every time (AUC 1.000), and the right city is among the nearest three for 28%
 of the rendered frames (real frames: 92%). Rendered frames are darker (brightness 0.72 of real), flatter (contrast
 0.65) and smoother (detail 0.67), with twice the buildings in view (40% of the picture against 22%) and half the
-vegetation (11% against 22%); road and sky are close to real (9% and 9%, 31% and 36%). A reference set of a city is a
+vegetation (11% against 22%); road and sky are close to real (9% and 9%, 31% and 36%). In the street a detector counts
+half the cars of real frames (2.5 a frame against 5.0), no motorcycles (real: 0.3, Ho Chi Minh City 3.4), and more
+bicycles (0.9 against 0.1) and people (2.5 against 1.4). A reference set of a city is a
 narrow sample where CROWD has few videos of it (Luang Prabang 3, Boulder 6, Ghent 8), so compare a map with itself
 over time rather than with another map.
 
