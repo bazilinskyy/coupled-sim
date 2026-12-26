@@ -172,6 +172,8 @@ namespace CoupledSim.Tests
             Assert.IsNotNull(far, $"{map}: no far ground beyond the map");
             var farMesh = far.GetComponent<MeshFilter>().sharedMesh;
             Assert.GreaterOrEqual(Mathf.Min(farMesh.bounds.extents.x, farMesh.bounds.extents.z), 7900f, $"{map}: the far ground does not reach 8 km");
+            bool outskirts = (bool)gen.GetType().GetProperty("HasOutskirts").GetValue(gen);
+            float edgeAt = (float)gen.GetType().GetField("HalfSize").GetValue(gen) + 40f;   // (OsmMapGenerator: the ground's edge)
             int edge = 0, step = 0; var steps = new List<string>();
             foreach (var v in farMesh.vertices)
             {
@@ -183,7 +185,10 @@ namespace CoupledSim.Tests
                 float g = 0f, best = float.MaxValue; string gName = "";
                 foreach (var hit in Physics.RaycastAll(w + inward + Vector3.up * 3f, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
                 {
-                    if (!surfaces.Contains(hit.collider) || !hit.collider.name.StartsWith("Ground") || hit.collider.name == "Ground outskirts") continue;
+                    if (!surfaces.Contains(hit.collider) || !hit.collider.name.StartsWith("Ground") || hit.collider.name == "Ground outskirts"
+                        // (nor, further out than the edge, the shoulders of the roads that leave the map: they lie on the
+                        // outskirts' ground, which the far ground stays under)
+                        || outskirts && hit.collider.name == "Ground shoulders" && Mathf.Max(Mathf.Abs(w.x), Mathf.Abs(w.z)) > edgeAt + 5f) continue;
                     float dd = Mathf.Abs(hit.point.y - w.y);
                     if (dd < best) { best = dd; g = hit.point.y; gName = hit.collider.name; }
                 }
