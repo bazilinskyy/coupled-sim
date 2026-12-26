@@ -14,7 +14,10 @@ namespace CoupledSim.Tests
         {
             var l = new List<Vector3> { corners[0] };
             for (int i = 1; i < corners.Length; i++)
+            {
                 for (float d = 2f, len = Vector3.Distance(corners[i - 1], corners[i]); d <= len + 1e-3f; d += 2f) l.Add(Vector3.Lerp(corners[i - 1], corners[i], d / len));
+                if (Vector3.Distance(l[l.Count - 1], corners[i]) > 0.5f) l.Add(corners[i]);
+            }
             return l;
         }
         static Vector3 P(float x, float z) => new Vector3(x, 0f, z);
