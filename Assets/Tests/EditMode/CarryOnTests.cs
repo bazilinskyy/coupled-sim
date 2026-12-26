@@ -56,6 +56,17 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AStandingCarTakesASideStreetRightAhead()
+        {
+            // (Cairo: the route leaves the map 250 m on, a side street 19 m ahead leads back into the network)
+            var way = Line(P(0, 0), P(250, 0)); var side = Line(P(-10, 0), P(19, 0), P(19, 900));
+            var (l, _, at) = CarryOn(way, 3f, side);
+            Assert.IsNotNull(l); Assert.That(at, Is.InRange(3f, 19f));
+            Assert.AreEqual(0f, Vector3.Distance(l[l.Count - 1], P(19, 900)), 0.01f);
+            Assert.IsNull(CarryOn(way, 20f, side).way, "past it");
+        }
+
+        [Test]
         public void StopsAtTheEndWhereNoRouteGoesOn()
         {
             var way = Line(P(0, 0), P(200, 0));
