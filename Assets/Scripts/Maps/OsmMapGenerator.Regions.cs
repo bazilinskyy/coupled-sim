@@ -31,13 +31,13 @@ public partial class OsmMapGenerator
 
     static readonly StreetLook
         LowCountries = new StreetLook { Region = "Low Countries", Walls = new[] { 0, 1, 1, 1, 2, 3 } },
-        BritishIsles = new StreetLook { Region = "British Isles", Walls = new[] { 13, 6, 13, 13, 11, 0, 6, 1 }, Towers = new[] { Wr, Wg, Wp, Wg } },
+        BritishIsles = new StreetLook { Region = "British Isles", Walls = new[] { 13, 6, 13, 13, 11, 0, 6, 1 }, Towers = new[] { Wr, Wg, Wp, Wg }, Blocks = new[] { Wt, Wc, Wt, Wp, Wc } },
         UnitedStates = new StreetLook { Region = "United States", Walls = new[] { 3, 4, 0, 3, 4, 1 } },
-        Canadian = new StreetLook { Region = "Canada", Walls = new[] { 1, 11, 0, 11, 4, 1, 3 }, Towers = new[] { Wr, Wp, Wg, Wr, Wc }, Blocks = new[] { Wc, Wt, Wp, Wc } },
+        Canadian = new StreetLook { Region = "Canada", Walls = new[] { 1, 11, 0, 1, 4, 0, 3, 11 }, Towers = new[] { Wr, Wp, Wg, Wr, Wc }, Blocks = new[] { Wc, Wt, Wp, Wc } },
         Australasia = new StreetLook { Region = "Australia and New Zealand", Walls = new[] { 6, 3, 0, 4, 6, 10, 3, 1 }, Towers = new[] { Wr, Wp, Wg, Wr, Wb }, Blocks = new[] { Wr, Wp, Wt, Wc } },
         SouthernAfrica = new StreetLook { Region = "Southern Africa", Walls = new[] { 6, 6, 3, 6, 10, 6, 0, 9 }, Blocks = new[] { Wc, Wp, Wb, Wt } },
         MediterraneanLook = new StreetLook { Region = "Mediterranean", Walls = new[] { 5, 5, 7, 9, 6, 3, 7, 4 } },
-        NileValley = new StreetLook { Region = "Egypt", Walls = new[] { 10, 10, 11, 12, 10, 9, 4, 12 }, Towers = new[] { Wb, Wb, Wp, Wr }, Blocks = new[] { Wb, Wb, Wp }, Sash = false },
+        NileValley = new StreetLook { Region = "Egypt", Walls = new[] { 10, 10, 11, 10, 9, 10, 4, 12 }, Towers = new[] { Wb, Wb, Wp, Wr }, Blocks = new[] { Wb, Wb, Wp }, Sash = false },
         WhitewashedLook = new StreetLook { Region = "North Africa and the Middle East", Walls = new[] { 6, 6, 6, 9, 3, 5, 4 } },
         NordicLook = new StreetLook { Region = "Nordic countries", Walls = new[] { 9, 7, 8, 3, 0, 6, 4, 1 } },
         CentralEuropeLook = new StreetLook { Region = "Central Europe", Walls = new[] { 3, 9, 6, 8, 4, 3, 7, 5 } },
