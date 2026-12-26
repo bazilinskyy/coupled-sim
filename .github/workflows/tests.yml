@@ -4,10 +4,13 @@ name: Tests
 # Needs a Unity license as repository secrets (see README > Testing > Automatic tests on GitHub):
 # UNITY_EMAIL, UNITY_PASSWORD and UNITY_LICENSE (Personal) or UNITY_SERIAL (Plus/Pro/education).
 # Without them the job only reports that they are missing.
+# Not for changes that no test reads: documents, the Python tools, the README's pictures, notes for Claude.
 on:
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'Tools/**', 'ReadmeFiles/**', '.claude/**', 'LICENSE']
   push:
     branches: [master]
+    paths-ignore: ['**.md', 'docs/**', 'Tools/**', 'ReadmeFiles/**', '.claude/**', 'LICENSE']
   workflow_dispatch:
 
 concurrency:
