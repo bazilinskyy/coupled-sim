@@ -12,7 +12,7 @@ using UnityEngine;
 /// </summary>
 public static class MapPropBuilder
 {
-    const string Folder = "Assets/Prefabs/Props";
+    internal const string Folder = "Assets/Prefabs/Props";
 
     [MenuItem("Coupled Sim/Maps/Build street props")]
     public static void Build()
@@ -40,6 +40,7 @@ public static class MapPropBuilder
             if (prefab != null) cars.Add(ParkedCar(prefab, Color.white, $"{Folder}/ParkedCar_Generic{n}.prefab"));
         }
         assets.ParkedCars = cars.Where(c => c != null).ToArray();
+        assets.ParkedMopeds = ParkedMopedBuilder.Build(Folder);
         EditorUtility.SetDirty(assets);
         AssetDatabase.SaveAssets();
         Debug.Log($"MapPropBuilder: {assets.ParkedBicycles.Length} bicycles, {assets.ParkedCars.Length} parked cars, bench {assets.Bench != null}, bin {assets.WasteBin != null}");
