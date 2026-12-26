@@ -75,6 +75,18 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AFrontOnASlopeStandsOnItsPavement()
+        {
+            var shopV = TypeNamed("OsmMapGenerator").GetMethod("ShopV");
+            (float v, bool plain) At(float y, float rise) { var args = new object[] { y, rise, null }; return ((float)shopV.Invoke(null, args), (bool)args[2]); }
+            Assert.AreEqual(0.5f, At(1.6f, 0f).v, 0.01f, "level ground: the picture over the whole storey");
+            Assert.Less(At(1f, 1f).v, 0.01f, "the pavement 1 m above the building's foot: the front begins there");
+            Assert.Greater(At(3.2f, 1f).v, 0.99f, "and ends at its top, signboard and all");
+            Assert.IsFalse(At(1f, 1f).plain);
+            Assert.IsTrue(At(3f, 1.5f).plain, "1.7 m left: no shop");
+        }
+
+        [Test]
         public void ShopsAreFilledInOnlyWhereFewAreMapped()
         {
             var g = TypeNamed("OsmMapGenerator");
