@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Realism images: compares rendered dashcam-like frames of each city map with real dashcam frames of the same city,
+and gives every map numbers that should fall as the simulator gets more realistic (feature distance, class mix) or move
+towards the real ones (sense of place, told apart, low-level look).
+
+    ~/realism-bench/.venv/bin/python realism_images.py --real DIR --sim DIR --out DIR [--previous report.json]
+        [--device cuda|cpu] [--maps Eindhoven,NewYork] [--batch 8]
+    python3 realism_images.py --selftest      (the measures on made-up data, no models; needs numpy for most of them)
+
+DIR has one folder per map with jpg/png frames (Eindhoven, NewYork, HoChiMinhCity, ...); the maps in both are compared.
+Name real frames <videoid>_<seconds>.jpg and rendered ones <run>_<n>.jpg, so that frames of one video or run are kept
+together. Writes OUT/report.json and OUT/report.md; what was computed per frame is kept in OUT/../cache, so a nightly
+run only computes new frames. Packages: realism_images_requirements.txt. Models come from Hugging Face on first use
+(HF_HOME, else ~/realism-bench/hf). Run it from one process at a time per cache.
+"""
+import argparse, datetime, json, os, sys
+from pathlib import Path
+
+try:
+    import numpy as np
+except ImportError:             # --selftest still checks what needs no numpy
+    np = None
+
+FEATURE_MODEL = "facebook/dinov2-base"
+SEGMENT_MODEL = "nvidia/segformer-b2-finetuned-cityscapes-1024-1024"
+FEATURE_SIZE = (518, 294)       # width, height: 37 x 21 patches of 14 px, close to 16:9
+SEGMENT_SIZE = (1024, 576)
+STATS_WIDTH = 480
+CACHE_VERSION = "2"             # raise when a model, a size or a per-frame measure changes
+MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+MIN_FREE_GB = 3                 # less free video memory than this: use the processor
+PRESENT = 0.005                 # a frame "has" people or vehicles above this pixel share
+SEEDS = 10                      # splits of the real set averaged for the noise floor
+
+# the 19 Cityscapes classes (by train id) in the groups reported
+GROUPS = (("road", (0,)), ("pavement", (1,)), ("building", (2, 3, 4)), ("street furniture", (5, 6, 7)),
+          ("vegetation", (8, 9)), ("sky", (10,)), ("people", (11, 12)), ("vehicles", (13, 14, 15, 16, 17, 18)))
+GROUP_NAMES = [n for n, _ in GROUPS]
+STATS = ("luminance", "contrast", "colourfulness", "saturation", "edge_density")
+
+
+# ---- the measures (pure functions) ----
+
+def group_of(name):
+    """The video or run a frame came from: its file name without the last _<seconds> or _<n>."""
+    stem = Path(name).stem
+    head, sep, tail = stem.rpartition("_")
+    return head if sep and head and tail.replace(".", "", 1).isdigit() else stem
+
+
+def kid(a, b):
+    """Unbiased MMD^2 x1000 with the cubic kernel (x.y/d + 1)^3, for unit vectors scaled to length sqrt(d), so
+    x.y/d is their cosine (left at length 1 the kernel is all but linear and sees only the two means)."""
+    if len(a) < 2 or len(b) < 2:
+        return None
+    k = lambda x, y: (x @ y.T / x.shape[1] + 1.0) ** 3
+    kaa, kbb, m, n = k(a, a), k(b, b), len(a), len(b)
+    within = (kaa.sum() - np.trace(kaa)) / (m * (m - 1)) + (kbb.sum() - np.trace(kbb)) / (n * (n - 1))
+    return float(1000 * (within - 2 * k(a, b).mean()))
+
+
+def kid_floor(x, groups, seeds=SEEDS):
+    """KID between two random halves of one set. Whole videos go to one half: frames of one video on both sides would
+    make the halves look more alike than two sets of videos of a city are."""
+    groups = np.asarray(groups)
+    names = np.unique(groups)
+    values = []
+    for seed in range(seeds):
+        rng = np.random.default_rng(seed)
+        if len(names) >= 4:
+            first = np.isin(groups, rng.permutation(names)[: len(names) // 2])
+        else:
+            first = np.zeros(len(x), bool)
+            first[rng.permutation(len(x))[: len(x) // 2]] = True
+        v = kid(x[first], x[~first])
+        if v is not None:
+            values.append(v)
+    return float(np.mean(values)) if values else None
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def place_ranks(frames, centroids, own):
+    """For each frame the rank (0 = nearest) of its own city's centroid among all cities' by cosine similarity."""
+    sim = unit(frames) @ unit(centroids).T
+    return (sim > sim[:, [own]]).sum(axis=1)
+
+
+def ceiling_ranks(cities, groups, city):
+    """place_ranks for one city's real frames, each against a centroid of its city without its own video (without
+    only itself when the city has one video)."""
+    x, g = cities[city], np.asarray(groups[city])
+    names = sorted(cities)
+    cents = np.stack([cities[c].mean(0) for c in names])
+    own = names.index(city)
+    ranks = []
+    for i in range(len(x)):
+        others = g != g[i]
+        if not others.any():
+            others = np.arange(len(x)) != i
+        if not others.any():
+            continue
+        c = cents.copy()
+        c[own] = x[others].mean(0)
+        ranks.append(int(place_ranks(x[i:i + 1], c, own)[0]))
+    return np.array(ranks)
+
+
+def group_shares(class_shares):
+    """N x 19 class shares to N x 8 group shares."""
+    return np.stack([class_shares[:, list(ids)].sum(1) for _, ids in GROUPS], axis=1)
+
+
+def total_variation(p, q):
+    return float(0.5 * np.abs(np.asarray(p) - np.asarray(q)).sum())
+
+
+def image_stats(rgb):
+    """STATS of an H x W x 3 uint8 image: luminance and contrast on 0..1, colourfulness as Hasler and Suesstrunk
+    (on 0..255), mean HSV saturation, mean Sobel gradient magnitude of the grey image."""
+    x = rgb.astype(np.float64)
+    r, g, b = x[..., 0], x[..., 1], x[..., 2]
+    y = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+    rg, yb = r - g, 0.5 * (r + g) - b
+    colour = np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean())
+    top = x.max(-1)
+    sat = np.where(top > 0, (top - x.min(-1)) / np.maximum(top, 1), 0).mean()
+    p = np.pad(y, 1, mode="edge")
+    s = p[:-2] + 2 * p[1:-1] + p[2:]                    # smoothed down the columns
+    t = p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]           # smoothed along the rows
+    edges = np.hypot(s[:, 2:] - s[:, :-2], t[2:] - t[:-2]).mean()
+    return [float(v) for v in (y.mean(), y.std(), colour, sat, edges)]
+
+
+# ---- frames to numbers (models) ----
+
+def list_frames(root):
+    out = {}
+    for d in sorted(Path(root).expanduser().iterdir()):
+        if d.is_dir():
+            files = sorted(f for f in d.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png") and f.is_file())
+            if files:
+                out[d.name] = files
+    return out
+
+
+def key_of(path):
+    s = path.stat()
+    return "%s|%d|%d|%s" % (path.resolve(), s.st_size, s.st_mtime_ns, CACHE_VERSION)
+
+
+KEEP = 0.8                      # the share of a frame's width and height that is compared (view())
+
+
+def view(im):
+    """What is compared of a frame: of its middle 16:9, the upper 80% of the height and the middle 80% of the width.
+    Real recordings show their car's bonnet or dashboard in the lower fifth, and captions and logos in the corners;
+    the rendered views have neither, and both would count as a difference of the street."""
+    w, h = im.size
+    if w * 9 > h * 16:
+        nw = round(h * 16 / 9)
+        box = ((w - nw) // 2, 0, (w - nw) // 2 + nw, h)
+    else:
+        nh = round(w * 9 / 16)
+        box = (0, (h - nh) // 2, w, (h - nh) // 2 + nh)
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    side = round(bw * (1 - KEEP) / 2)
+    return im.crop((box[0] + side, box[1], box[2] - side, box[1] + round(bh * KEEP)))
+
+
+class Models:
+    def __init__(self, device):
+        os.environ.setdefault("HF_HOME", str(Path("~/realism-bench/hf").expanduser()))
+        import torch
+        from transformers import AutoModel, SegformerForSemanticSegmentation
+        if device != "cpu":
+            free = torch.cuda.mem_get_info()[0] / 2**30 if torch.cuda.is_available() else 0
+            if free < MIN_FREE_GB:
+                if device == "cuda":
+                    print("only %.1f GB of video memory free, --device cuda asked: trying anyway" % free)
+                else:
+                    print("%.1f GB of video memory free: using the processor" % free)
+                    device = "cpu"
+            else:
+                device = "cuda"
+        if device == "cpu":     # the machine is shared: with a thread per core they spend their time waiting
+            torch.set_num_threads(min(8, torch.get_num_threads()))
+        self.torch, self.device = torch, device
+        self.features = AutoModel.from_pretrained(FEATURE_MODEL).to(device).eval()
+        self.segment = SegformerForSemanticSegmentation.from_pretrained(SEGMENT_MODEL).to(device).eval()
+
+    def run(self, images):
+        """Embeddings (unit length), 19 class shares and STATS of a batch of PIL images."""
+        from PIL import Image
+        torch = self.torch
+        images = [view(im) for im in images]
+
+        def tensor(size):
+            a = np.stack([np.asarray(im.resize(size, Image.BICUBIC), np.float32) for im in images]) / 255
+            return torch.from_numpy(((a - MEAN) / STD).astype(np.float32)).permute(0, 3, 1, 2).to(self.device)
+
+        with torch.inference_mode():
+            emb = self.features(pixel_values=tensor(FEATURE_SIZE)).last_hidden_state[:, 0]
+            emb = torch.nn.functional.normalize(emb.float(), dim=1).cpu().numpy()
+            classes = self.segment(pixel_values=tensor(SEGMENT_SIZE)).logits.argmax(1)  # at a quarter of the size
+            shares = np.stack([torch.bincount(c.flatten(), minlength=19).cpu().numpy() / c.numel() for c in classes])
+        small = (STATS_WIDTH, STATS_WIDTH * 9 // 16)
+        stats = np.array([image_stats(np.asarray(im.resize(small, Image.LANCZOS))) for im in images])
+        return emb, shares, stats
+
+
+def per_frame(paths, cache_file, device, batch):
+    """{path: (embedding, class shares, stats)}, from the cache where the file has not changed. A frame that cannot be
+    read (broken, or removed since it was listed) is left out, so one bad file does not cost a night's run."""
+    cache = {}
+    if cache_file.exists():
+        z = np.load(cache_file, allow_pickle=False)
+        cache = {str(k): v for k, v in zip(z["keys"], zip(z["emb"], z["shares"], z["stats"]))}
+    keys = {}
+    for p in paths:
+        try:
+            keys[p] = key_of(p)
+        except OSError:
+            print("left out, gone: %s" % p)
+    paths = list(keys)
+    todo = [p for p in paths if keys[p] not in cache]
+    print("%d frames, %d from the cache, %d to compute" % (len(paths), len(paths) - len(todo), len(todo)))
+
+    def save():
+        # entries of files that are gone or have changed are dropped
+        current = set(keys.values())
+        named = {k.split("|")[0] for k in current}
+        live = [k for k in cache if k in current or (k.split("|")[0] not in named and os.path.exists(k.split("|")[0]))]
+        if not live:
+            return
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_file.with_name(cache_file.stem + ".tmp.npz")
+        np.savez(tmp, keys=np.array(live), emb=np.stack([cache[k][0] for k in live]),
+                 shares=np.stack([cache[k][1] for k in live]), stats=np.stack([cache[k][2] for k in live]))
+        os.replace(tmp, cache_file)
+
+    if todo:
+        from PIL import Image
+        models = Models(device)
+        print("models on %s" % models.device)
+        for i in range(0, len(todo), batch):
+            part, images = [], []
+            for p in todo[i:i + batch]:
+                try:
+                    images.append(Image.open(p).convert("RGB"))
+                    part.append(p)
+                except OSError as e:
+                    print("left out, cannot be read: %s (%s)" % (p, e))
+            if part:
+                for p, *values in zip(part, *models.run(images)):
+                    cache[keys[p]] = tuple(values)
+            if (i // batch) % 25 == 24:     # so a stopped run keeps what it did
+                save()
+        save()
+    return {p: cache[keys[p]] for p in paths if keys[p] in cache}
+
+
+# ---- the comparison ----
+
+def told_apart(real, sim, real_groups, sim_groups):
+    """Out-of-fold probability of "real" for every frame from a logistic regression on the embeddings, the frames of
+    one video or run in one fold. None when there are too few videos or runs to hold any out."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import StratifiedGroupKFold
+    x = np.concatenate([real, sim])
+    y = np.r_[np.ones(len(real)), np.zeros(len(sim))]
+    g = np.unique(np.r_[real_groups, sim_groups], return_inverse=True)[1]
+    folds = min(5, len(set(real_groups)), len(set(sim_groups)))
+    if folds < 2:
+        return None, None
+    p = np.full(len(x), np.nan)
+    for train, test in StratifiedGroupKFold(folds, shuffle=True, random_state=0).split(x, y, g):
+        if len(set(y[train])) == 2:
+            model = LogisticRegression(class_weight="balanced", max_iter=2000).fit(x[train], y[train])
+            p[test] = model.predict_proba(x[test])[:, 1]
+    return p[:len(real)], p[len(real):]
+
+
+def mean_or_none(v):
+    v = np.asarray(v, float)
+    v = v[~np.isnan(v)]
+    return float(v.mean()) if len(v) else None
+
+
+def look(shares, stats):
+    """Mean group shares, share of frames with people and with vehicles, and mean STATS of a set of frames."""
+    g = group_shares(shares)
+    return {"shares": dict(zip(GROUP_NAMES, g.mean(0).tolist())),
+            "present": {n: float((g[:, GROUP_NAMES.index(n)] > PRESENT).mean()) for n in ("people", "vehicles")},
+            "stats": dict(zip(STATS, stats.mean(0).tolist()))}
+
+
+def add_differences(entry):
+    """The differences of entry["real"] and entry["sim"], as look() gives them."""
+    r, s = entry["real"], entry["sim"]
+    entry["share_difference"] = {n: s["shares"][n] - r["shares"][n] for n in GROUP_NAMES}
+    entry["share_distance"] = total_variation([s["shares"][n] for n in GROUP_NAMES],
+                                              [r["shares"][n] for n in GROUP_NAMES])
+    entry["stats_ratio"] = {n: s["stats"][n] / r["stats"][n] if r["stats"][n] else None for n in STATS}
+
+
+def compare(real_files, sim_files, maps, data):
+    """The report's numbers from the frames of each map and what per_frame() gave for them."""
+    take = lambda files, i: np.stack([data[p][i] for p in files]).astype(np.float64)
+    real_emb = {m: take(f, 0) for m, f in real_files.items()}
+    real_groups = {m: [group_of(p.name) for p in f] for m, f in real_files.items()}
+    cities = sorted(real_emb)                                   # every real city competes, also one without renders
+    centroids = np.stack([real_emb[c].mean(0) for c in cities])
+    scale = np.sqrt(centroids.shape[1])
+
+    sim_emb = {m: take(sim_files[m], 0) for m in maps}
+    p_real = told_apart(np.concatenate([real_emb[m] for m in maps]), np.concatenate([sim_emb[m] for m in maps]),
+                        [g for m in maps for g in real_groups[m]],
+                        [m + "/" + group_of(p.name) for m in maps for p in sim_files[m]])
+    report = {"maps": {}}
+    at = 0
+    all_ranks, all_ceiling = [], []
+    for m in maps:
+        e = {"frames_sim": len(sim_files[m]), "frames_real": len(real_files[m]),
+             "videos_real": len(set(real_groups[m])), "runs_sim": len({group_of(p.name) for p in sim_files[m]})}
+        e["kid"] = kid(sim_emb[m] * scale, real_emb[m] * scale)
+        e["kid_floor"] = kid_floor(real_emb[m] * scale, real_groups[m])
+        ranks = place_ranks(sim_emb[m], centroids, cities.index(m))
+        ceil = ceiling_ranks(real_emb, real_groups, m)
+        all_ranks.extend(ranks)
+        all_ceiling.extend(ceil)
+        for name, r in (("top1", 1), ("top3", 3)):
+            e[name] = float((ranks < r).mean())
+            e[name + "_ceiling"] = float((ceil < r).mean()) if len(ceil) else None
+        e["p_real"] = None if p_real[1] is None else mean_or_none(p_real[1][at:at + len(sim_files[m])])
+        at += len(sim_files[m])
+        e["real"] = look(take(real_files[m], 1), take(real_files[m], 2))
+        e["sim"] = look(take(sim_files[m], 1), take(sim_files[m], 2))
+        add_differences(e)
+        report["maps"][m] = e
+
+    every_real = np.concatenate([real_emb[m] for m in maps])
+    pooled = {"maps": len(maps), "cities": len(cities),
+              "frames_sim": sum(len(sim_files[m]) for m in maps), "frames_real": len(every_real)}
+    pooled["kid"] = kid(np.concatenate([sim_emb[m] for m in maps]) * scale, every_real * scale)
+    pooled["kid_floor"] = kid_floor(every_real * scale, [g for m in maps for g in real_groups[m]])
+    for name, r in (("top1", 1), ("top3", 3)):
+        pooled[name] = float((np.array(all_ranks) < r).mean())
+        pooled[name + "_ceiling"] = float((np.array(all_ceiling) < r).mean()) if all_ceiling else None
+    pooled["p_real"] = pooled["auc"] = None
+    if p_real[1] is not None:
+        from sklearn.metrics import roc_auc_score
+        p = np.r_[p_real[0], p_real[1]]
+        y = np.r_[np.ones(len(p_real[0])), np.zeros(len(p_real[1]))]
+        ok = ~np.isnan(p)
+        pooled["p_real"] = mean_or_none(p_real[1])
+        if len(set(y[ok])) == 2:
+            pooled["auc"] = float(roc_auc_score(y[ok], p[ok]))
+    # every map counts the same here, however many frames it has
+    for side in ("real", "sim"):
+        parts = [report["maps"][m][side] for m in maps]
+        pooled[side] = {k: {n: float(np.mean([p[k][n] for p in parts])) for n in parts[0][k]} for k in parts[0]}
+    add_differences(pooled)
+    report["pooled"] = pooled
+    return report
+
+
+# ---- the report ----
+
+def fmt(value, before=None, digits=1, pct=False, unit_word=""):
+    """A number, with its change from the run before."""
+    if value is None:
+        return "-"
+    k = 100 if pct else 1
+    text = "%.*f%s%s" % (digits, value * k, "%" if pct else "", unit_word)
+    if before is not None:
+        d = round((value - before) * k, digits)
+        text += " (%+.*f)" % (digits, d) if d else " (=)"
+    return text
+
+
+def biggest_differences(e, before):
+    d = e["share_difference"]
+    out = []
+    for n in sorted(d, key=lambda n: -abs(d[n]))[:2]:
+        text = "%s %+.0f pts" % (n, 100 * d[n])
+        if before and "share_difference" in before:
+            change = round(100 * (d[n] - before["share_difference"][n]))
+            text += " (%+d)" % change if change else " (=)"
+        out.append(text)
+    return ", ".join(out)
+
+
+def markdown(report, previous):
+    old = (previous or {}).get("maps", {})
+    pooled, was = report["pooled"], (previous or {}).get("pooled", {})
+    lines = ["# Realism, images: rendered against real frames", "",
+             "%s. %d maps, %d rendered and %d real frames.%s" % (
+                 report["date"], pooled["maps"], pooled["frames_sim"], pooled["frames_real"],
+                 " Changes in brackets are against the report of %s." % previous.get("date", "?") if previous else ""),
+             "",
+             "| map | frames sim/real | KID (floor) | place top-1 (ceiling) | P(real) | mix distance |"
+             " largest differences (sim - real) | detail ratio |",
+             "|---|---|---|---|---|---|---|---|"]
+
+    def row(name, e, b):
+        return "| %s | %d/%d | %s (%s) | %s (%s) | %s | %s | %s | %s |" % (
+            name, e["frames_sim"], e["frames_real"], fmt(e["kid"], b.get("kid")), fmt(e["kid_floor"]),
+            fmt(e["top1"], b.get("top1"), 0, True), fmt(e["top1_ceiling"], pct=True, digits=0),
+            fmt(e["p_real"], b.get("p_real"), 2), fmt(e["share_distance"], b.get("share_distance"), 3),
+            biggest_differences(e, b),
+            fmt(e["stats_ratio"]["edge_density"], b.get("stats_ratio", {}).get("edge_density"), 2))
+
+    order = sorted(report["maps"], key=lambda m: -(report["maps"][m]["kid"] if report["maps"][m]["kid"] is not None
+                                                  else float("-inf")))
+    lines += [row(m, report["maps"][m], old.get(m, {})) for m in order]
+    ratios = ", ".join("%s %s" % (n.replace("_", " "),
+                                  fmt(pooled["stats_ratio"][n], was.get("stats_ratio", {}).get(n), 2)) for n in STATS)
+    lines += [row("**all maps**", pooled, was), "",
+              "All maps: real and rendered told apart with AUC %s; right city among the nearest three %s (ceiling %s),"
+              " of %d cities; sim/real ratios: %s." % (
+                  fmt(pooled["auc"], was.get("auc"), 3), fmt(pooled["top3"], was.get("top3"), 0, True),
+                  fmt(pooled["top3_ceiling"], pct=True, digits=0), pooled["cities"], ratios),
+              "",
+              "- KID: how far the rendered frames are from the real ones as an image network sees them; lower is better,"
+              " and the floor is what two halves of the real frames differ by (near 0, sometimes below).",
+              "- Place top-1: rendered frames that look most like their own city (higher is better, ceiling = real"
+              " frames). P(real): how real a classifier finds them (0 to 1, higher is better); AUC 0.5 = cannot tell,"
+              " 1 = always can.",
+              "- Mix distance: how different the share of road, sky, buildings and so on is (0 = the same, 1 = nothing"
+              " in common). Detail ratio: edges in rendered over real frames (1 is best, below 1 = too smooth).", ""]
+    return "\n".join(lines)
+
+
+def run(args):
+    previous = json.loads(Path(args.previous).read_text()) if args.previous else None
+    real_files, sim_files = list_frames(args.real), list_frames(args.sim)
+    maps = sorted(set(real_files) & set(sim_files))
+    if args.maps:
+        wanted = set(args.maps.split(","))
+        if wanted - set(maps):
+            print("not in both folders: %s" % ", ".join(sorted(wanted - set(maps))))
+        maps = [m for m in maps if m in wanted]
+    if not maps:
+        sys.exit("no map with frames in both %s and %s" % (args.real, args.sim))
+    for words, extra in (("rendered only", set(sim_files) - set(real_files)),
+                         ("real only", set(real_files) - set(sim_files))):
+        if extra:
+            print("%s, not compared: %s" % (words, ", ".join(sorted(extra))))
+    out = Path(args.out).expanduser().resolve()
+    paths = [p for f in real_files.values() for p in f] + [p for m in maps for p in sim_files[m]]
+    data = per_frame(paths, out.parent / "cache" / "frames.npz", args.device, args.batch)
+    readable = lambda files: {m: [p for p in f if p in data] for m, f in files.items() if any(p in data for p in f)}
+    real_files, sim_files = readable(real_files), readable(sim_files)
+    maps = [m for m in maps if m in real_files and m in sim_files]
+    if not maps:
+        sys.exit("no map left with readable frames on both sides")
+    report = compare(real_files, sim_files, maps, data)
+    report = dict({"date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "real": str(args.real),
+                   "sim": str(args.sim), "models": [FEATURE_MODEL, SEGMENT_MODEL]}, **report)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.json").write_text(json.dumps(report, indent=1))
+    text = markdown(report, previous)
+    (out / "report.md").write_text(text)
+    print(text)
+
+
+# ---- self-test ----
+
+def selftest():
+    failed = []
+
+    def check(name, ok):
+        print("%s  %s" % ("OK  " if ok else "FAIL", name))
+        if not ok:
+            failed.append(name)
+
+    check("video of a real frame", group_of("dQw4_w9Wg_XcQ_125.jpg") == "dQw4_w9Wg_XcQ")
+    check("video with decimal seconds", group_of("abc_12.5.jpg") == "abc")
+    check("run of a rendered frame", group_of("dusk_sydney_03.jpg") == "dusk_sydney")
+    check("name without a number", group_of("frame.png") == "frame" and group_of("a_b.png") == "a_b")
+    check("change in brackets", fmt(2.0, 2.5) == "2.0 (-0.5)" and fmt(0.5, 0.5, 0, True) == "50% (=)")
+    if np is None:
+        print("numpy not installed: the other checks are skipped")
+    else:
+        rng = np.random.default_rng(1)
+        d = 32
+        cloud = lambda shift, n=200: unit(rng.standard_normal((n, d)) + shift * np.eye(d)[0]) * np.sqrt(d)
+        a, b, far = cloud(0), cloud(0), cloud(4)
+        check("KID of one distribution is near 0", abs(kid(a, b)) < 0.05 * kid(a, far))
+        check("KID grows with the shift", 0 < kid(a, cloud(1)) < kid(a, far))
+        # the kernel of two unit vectors lies in 0..8, so MMD^2 x1000 cannot leave this range
+        check("KID in range", 0 < kid(a, far) < 16000)
+        check("KID noise floor", abs(kid_floor(a, ["v%d" % (i // 10) for i in range(len(a))])) < 0.1 * kid(a, far))
+        check("total variation", total_variation([0.5, 0.5], [0.5, 0.5]) == 0
+              and total_variation([1, 0], [0, 1]) == 1 and abs(total_variation([0.7, 0.3], [0.5, 0.5]) - 0.2) < 1e-9)
+        shares = np.eye(19)[[0, 3, 12, 18]]
+        g = group_shares(shares)
+        check("class groups", np.allclose(g.sum(1), 1) and [GROUP_NAMES[i] for i in g.argmax(1)]
+              == ["road", "building", "people", "vehicles"])
+        grey = np.full((27, 48, 3), 128, np.uint8)
+        colour = rng.integers(0, 256, (27, 48, 3), dtype=np.uint8)
+        sg, sc = image_stats(grey), image_stats(colour)
+        check("grey has no colour, contrast or edges", max(abs(v) for v in sg[1:]) < 1e-9)
+        check("coloured noise has all three", sc[2] > 20 and sc[3] > 0.2 and sc[4] > 0.1)
+        cities = {"A": unit(rng.standard_normal((40, d)) * 0.2 + np.eye(d)[0]),
+                  "B": unit(rng.standard_normal((40, d)) * 0.2 + np.eye(d)[1])}
+        groups = {c: ["v%d" % (i // 10) for i in range(40)] for c in cities}
+        cents = np.stack([cities[c].mean(0) for c in "AB"])
+        check("sense of place", (place_ranks(cities["A"], cents, 0) == 0).mean() > 0.9
+              and (place_ranks(cities["A"], cents, 1) == 1).mean() > 0.9
+              and (ceiling_ranks(cities, groups, "B") == 0).mean() > 0.9)
+    print("selftest %s" % ("FAILED" if failed else "passed"))
+    return 1 if failed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--real")
+    ap.add_argument("--sim")
+    ap.add_argument("--out")
+    ap.add_argument("--previous", help="an earlier report.json, to show the changes")
+    ap.add_argument("--device", choices=("cuda", "cpu"), help="default: cuda when enough video memory is free")
+    ap.add_argument("--maps", help="only these, comma-separated")
+    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args()
+    if args.selftest:
+        sys.exit(selftest())
+    if not (args.real and args.sim and args.out):
+        ap.error("--real, --sim and --out are needed")
+    if np is None:
+        sys.exit("numpy and the packages in realism_images_requirements.txt are needed")
+    run(args)
+
+
+if __name__ == "__main__":
+    main()

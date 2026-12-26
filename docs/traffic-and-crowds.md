@@ -125,6 +125,67 @@ exception. `Tools/realism_nightly.sh` runs it on GitHub's master in a checkout o
 (`~/realism/DATE/report.md`, with the change from the night before); on lin5080 cron runs it at 02:30. To measure
 existing logs: `python3 Tools/realism_check.py report LOG...`.
 
+## Comparing the picture with real footage
+
+The nightly check counts what goes wrong; this benchmark measures how far the picture is from real streets. It
+compares views from a camera at a dashcam's place on the participant's car with frames of real dashcam videos of the
+same 20 cities, from CROWD. Three tools:
+
+- `Tools/realism_reference.py` cuts the real frames, on a machine that holds CROWD's videos: 60 per map, at most 6 of a
+  video, by day, from cars only, without near-black or black-barred frames. They are other people's footage: they stay
+  on the workstations and are never committed or uploaded.
+- `Tools/realism_views.py render` drives each map on the autopilot (40 km/h, built-in traffic) from the map's own
+  start and from a seeded point on a street 150-700 m from the map's centre, the first drive at 11:00 under a clear
+  sky and the second at 15:00 under cloud, and keeps a frame every 2.5 s (not one that shows what the frame before it
+  showed, as at a red light). The camera is `rel:0,1.3,2.2,0,2,70`: over the front of the car, so no bonnet. The
+  starts and the frames are the same every run, so a change in the numbers is a change in the simulator.
+  `selftest` checks the start points of every map without Unity.
+- `Tools/realism_images.py --real DIR --sim DIR --out DIR [--previous report.json]` compares them (packages:
+  `Tools/realism_images_requirements.txt`; a graphics card helps: 10 s per 100 frames, and each frame is computed
+  once; `--selftest` checks the measures on made-up data). Of every frame only the upper-middle part counts (no bonnet, caption or logo of a real recording). Per map
+  and for all maps:
+  - **KID**: the distance between rendered and real frames as an image network (DINOv2) sees them; lower is better,
+    and the floor is what two halves of the real videos of a city differ by.
+  - **Place**: the share of rendered frames that look most like real frames of their own city, of the 20; the ceiling
+    is the same for real frames of videos left out.
+  - **P(real)** and the AUC of a classifier that tells rendered from real frames (0.5: it cannot).
+  - **Mix**: the shares of road, pavement, buildings, street furniture, vegetation, sky, people and vehicles
+    (SegFormer, Cityscapes), as a distance (0 the same, 1 nothing in common) and as the largest differences.
+  - Brightness, contrast, colour and **detail** (edges), rendered over real: 1 is the same.
+
+`Tools/realism_benchmark.sh` does a whole run on GitHub's master (render, compare on the machine with the real frames,
+`OUT/DATE/report.md` with the changes since the report before). The first run, 25 December 2026 (19 maps: Wellington's
+drives were not rendered yet; 832 rendered and 1140 real frames):
+
+| map | frames | KID | place (ceiling) | mix | largest differences (rendered - real, points) | detail |
+|---|---|---|---|---|---|---|
+| Auckland | 17 | 6938 | 0% (40%) | 0.335 | sky -24, building +16 | 0.92 |
+| Eindhoven | 53 | 6587 | 0% (73%) | 0.208 | road +15, sky -9 | 0.79 |
+| Cairo | 46 | 6325 | 0% (90%) | 0.177 | road +16, vegetation -8 | 0.77 |
+| Nairobi | 49 | 6275 | 0% (58%) | 0.207 | road +19, vegetation -10 | 0.59 |
+| HoChiMinhCity | 58 | 6086 | 2% (70%) | 0.376 | vegetation -20, sky +18 | 0.46 |
+| Tokyo | 53 | 5899 | 6% (93%) | 0.357 | road +18, vegetation -15 | 0.38 |
+| LuangPrabang | 47 | 5586 | 4% (50%) | 0.334 | vegetation -27, road +21 | 0.36 |
+| Cusco | 42 | 5571 | 0% (88%) | 0.219 | building +13, vegetation -11 | 0.65 |
+| SaoPaulo | 43 | 5447 | 0% (77%) | 0.358 | road +28, sky -18 | 0.77 |
+| Montevideo | 40 | 5346 | 0% (65%) | 0.382 | sky -23, road +21 | 0.74 |
+| Stellenbosch | 39 | 5226 | 0% (72%) | 0.291 | sky -18, road +14 | 0.83 |
+| NewYork | 52 | 5009 | 90% (75%) | 0.509 | building +28, sky -25 | 0.55 |
+| Boulder | 29 | 4804 | 62% (70%) | 0.252 | road +24, sky -20 | 0.91 |
+| Montreal | 39 | 4621 | 5% (68%) | 0.528 | sky -34, building +33 | 0.73 |
+| Delft | 27 | 4595 | 63% (57%) | 0.310 | sky -24, building +15 | 0.87 |
+| London | 58 | 4582 | 5% (87%) | 0.537 | building +36, vegetation -24 | 0.73 |
+| Sydney | 32 | 4431 | 0% (57%) | 0.357 | sky -22, road +21 | 0.78 |
+| Ghent | 55 | 4350 | 11% (75%) | 0.325 | building +19, sky -16 | 0.61 |
+| Barcelona | 53 | 4317 | 30% (75%) | 0.263 | road +25, sky -10 | 0.72 |
+| **all maps** | 832 | 3387 | 14% (71%) | 0.305 | road +17, sky -14 | 0.68 |
+
+Rendered and real frames are told apart every time (AUC 1.000), and the right city is among the nearest three for 25%
+of the rendered frames (real frames: 92%). Rendered frames are darker (brightness 0.69 of real), flatter (contrast
+0.62) and smoother (detail 0.68), with more road and less sky and vegetation in view. A reference set of a city is a
+narrow sample where CROWD has few videos of it (Luang Prabang 3, Boulder 6, Ghent 8), so compare a map with itself
+over time rather than with another map.
+
 ## Data
 
 CROWD: City Road Observations With Dashcams ([crowd-dataset/crowd](https://github.com/crowd-dataset/crowd)), CC BY 4.0.
