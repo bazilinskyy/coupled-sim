@@ -74,6 +74,26 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void WiresFollowAPoleThatWasMoved()
+        {
+            var gen = Build("Vietnam");
+            var restring = gen.GetType().GetMethod("RestringWires");
+            Bounds Tops() { var b = _root.GetComponentsInChildren<MeshRenderer>().Where(r => r.name.StartsWith("Utility pole tops")).Select(r => r.bounds).ToArray(); var all = b[0]; foreach (var x in b) all.Encapsulate(x); return all; }
+            var before = Tops();
+            // (every pole 2 m further from the road, as out of a lane)
+            foreach (var lamp in Lamps) lamp.position -= lamp.forward * 2f;
+            restring.Invoke(gen, null);
+            Assert.AreEqual(2f, Mathf.Abs(Tops().center.x - before.center.x), 0.05f, "the crossarms are on their poles");
+            Assert.AreEqual(1, _root.GetComponentsInChildren<Transform>().Count(t => t.name == "Overhead wires" && t.GetComponent<MeshFilter>() == null), "the old ones are gone");
+            int spans = (int)gen.GetType().GetField("WireSpans").GetValue(gen), poles = Lamps.Length;
+            Assert.AreEqual(poles - 1, spans);
+            // and one taken away
+            Lamps.OrderBy(l => l.position.z).First().gameObject.SetActive(false);
+            restring.Invoke(gen, null);
+            Assert.AreEqual(poles - 2, (int)gen.GetType().GetField("WireSpans").GetValue(gen));
+        }
+
+        [Test]
         public void NoWiresWhereTheCablesAreInTheGround()
         {
             var gen = Build("Netherlands");

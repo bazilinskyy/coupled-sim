@@ -433,7 +433,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
         var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
-        LampsOutOfLanes(driven);
+        if (LampsOutOfLanes(driven) > 0) gen.RestringWires();
         if (TrafficCar.DebugTraffic) { LogLaneSteps(driven); LogLaneBlocks(driven); }
         // (the signals' detectors where the lanes are: a turn arrow's band where the routes turning its way run)
         if (gen.Signals != null && gen.Signals.LightManagers != null)
@@ -2590,7 +2590,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// and the street behind it; 2.6 m where the lane
     /// bends tighter than 15 m round) moves 0.3 m beyond that, on its own side; if that is still too near a lane, it is taken away.
     /// </summary>
-    static void LampsOutOfLanes(List<List<Vector3>> lanes)
+    static int LampsOutOfLanes(List<List<Vector3>> lanes)
     {
         // (where the lane bends tighter than 15 m round, the corners of a turning car's body sweep wider than its path: a
         // car turning at 5 km/h stopped for a lamp 1.9 m beside it)
@@ -2642,6 +2642,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             }
         }
         if (moved + removed > 0) { Physics.SyncTransforms(); Debug.Log($"MapTraffic: {moved} street lamps moved out of lanes, {removed} taken away (no room beside the lane)"); }
+        return moved + removed;
     }
 
     static int KeepLaneClear(List<Vector3> lane, ref int left)

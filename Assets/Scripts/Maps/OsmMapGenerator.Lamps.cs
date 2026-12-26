@@ -91,6 +91,21 @@ public partial class OsmMapGenerator
     Material PoleMaterial() => Look.Poles == PoleKind.Wood ? Mat("Utility pole wood", new Color(0.31f, 0.25f, 0.2f), 0.05f)
         : Mat("Utility pole concrete", new Color(0.55f, 0.54f, 0.51f), 0.08f);
 
+    Transform _wireRoot;
+    GameObject _wireWorld;
+
+    /// <summary>Strings the wires again after poles were moved out of a lane or taken away (MapTraffic): their crossarms and
+    /// wires are meshes of their own, which had stayed where the poles were.</summary>
+    public void RestringWires()
+    {
+        if (_wireWorld == null) return;
+        foreach (var part in _wireWorld.GetComponentsInChildren<MeshFilter>()) DestroyNow(part.sharedMesh);
+        DestroyNow(_wireWorld); _wireWorld = null;
+        StringWires(_wireRoot);
+    }
+
+    static void DestroyNow(UnityEngine.Object o) => UnityEngine.Object.DestroyImmediate(o);
+
     /// <summary>
     /// The poles' upper parts and the wires between them, once every pole stands where it stays: along each line of poles
     /// from one to the next, and on from the end of a line to the start of the one that goes on in its direction (a street
@@ -98,10 +113,12 @@ public partial class OsmMapGenerator
     /// </summary>
     void StringWires(Transform root)
     {
-        _wirePoles.RemoveAll(p => p.pole == null);
+        _wirePoles.RemoveAll(p => p.pole == null || !p.pole.gameObject.activeSelf);
         if (_wirePoles.Count == 0) return;
+        WireSpans = Transformers = 0; _wireRoot = root;
         var look = Look;
         var world = new GameObject("Overhead wires").transform;
+        _wireWorld = world.gameObject;
         world.SetParent(root, false);
         var tops = new SortedDictionary<(int, int), MeshBuilder>(); var wires = new SortedDictionary<(int, int), MeshBuilder>();
         MeshBuilder Tile(SortedDictionary<(int, int), MeshBuilder> tiles, Vector3 p)
