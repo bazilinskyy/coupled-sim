@@ -190,8 +190,8 @@ public partial class OsmMapGenerator
     {
         var p = PavingOf(_map.Country);
         // (slabs: the photo of them; poured concrete and tiles: a plain concrete surface under their own joints)
-        if (p == PavingPattern.Slabs) GroundPhoto(m, "paving", uvMetres, new Color(0.95f, 1.06f, 1.25f));
-        else GroundPhoto(m, "asphalt_light", uvMetres, p == PavingPattern.Flags ? new Color(0.92f, 0.95f, 0.94f) : new Color(0.88f, 0.86f, 0.82f));
+        if (p == PavingPattern.Slabs) GroundPhoto(m, "paving", uvMetres, new Color(0.71f, 0.79f, 0.92f));
+        else GroundPhoto(m, "asphalt_light", uvMetres, p == PavingPattern.Flags ? new Color(0.69f, 0.71f, 0.7f) : new Color(0.66f, 0.645f, 0.615f));
         float tile = p == PavingPattern.Slabs ? 1.8f : 4f;
         Detail(m, DetailTexture("paving_wear_" + p, 512, 512, () => PavingWear(p, 512)), Vector2.one * (tile / PavingLength(p)));
     }
