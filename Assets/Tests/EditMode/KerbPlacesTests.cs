@@ -49,5 +49,16 @@ namespace CoupledSim.Tests
             Assert.IsTrue(ok);
             Assert.That(to.x, Is.InRange(7f, 7.9f));
         }
+
+        [Test]
+        public void OverTheRoadShortOfTheFarKerbsPoint()
+        {
+            var m = Type.GetType("AIPedestrian, Assembly-CSharp", true).GetMethod("OverTheRoad");
+            Assert.IsNotNull(m, "AIPedestrian.OverTheRoad");
+            bool Over(float x) => (bool)m.Invoke(null, new object[] { new Vector3(x, 0f, 0.5f), new Vector3(-0.6f, 0f, 0f), new Vector3(8.5f, 0f, 0f), OnRoad(new Vector3(x, 0f, 0f)) });
+            Assert.IsTrue(Over(7.3f), "on the far pavement, a post before the point");
+            Assert.IsFalse(Over(6f), "still on the road");
+            Assert.IsFalse(Over(-0.2f), "at the near kerb");
+        }
     }
 }

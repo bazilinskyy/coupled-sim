@@ -258,7 +258,15 @@ public class AIPedestrian : MonoBehaviour
                 desiredDir = _crossTo - transform.position;
                 desiredSpeed = Profile.CrossingSpeed * _speedFactor * _crossingModel.CrossingSpeedFactor(_vehicles);
                 var flat = desiredDir; flat.y = 0;
-                if (flat.magnitude < _crossing.ArrivalRadius)
+                // (or over the road and held there by something between them and the far kerb's point)
+                bool over = flat.magnitude < _crossing.ArrivalRadius;
+                if (!over && StandsSince >= 0f && Time.time - StandsSince > 2f
+                    && OverTheRoad(transform.position, _crossFrom, _crossTo, OsmMap.Current != null && MapTraffic.OnCarriageway(transform.position)))
+                {
+                    over = true; CrossingsCutShort++;
+                    if (TrafficCar.DebugTraffic) Debug.Log($"TrafficDebug: {name} is over the road at {_crossing.name}, held {flat.magnitude:F1} m short of its far kerb at ({transform.position.x:F1},{transform.position.z:F1}) by {NearestThing()}: walks on");
+                }
+                if (over)
                 {
                     _crossingModel.FinishCrossing();
                     PedestrianDecisionLog.Write(this, "crossed", _crossingModel, _vehicles);
@@ -704,6 +712,33 @@ public class AIPedestrian : MonoBehaviour
                 if (!onRoad(to + way * d)) { to += way * (d + 0.3f); break; }
         return true;
     }
+    /// <summary>
+    /// Whether someone standing at <paramref name="here"/> on their way over a crossing has the road behind them: past its
+    /// middle and off the carriageway. A crossing's far kerb is a point beside the road; with a wall, a post or a hedge before it
+    /// they never came within its 0.75 m, and stood there for good, within a metre and a half of the lane, whose cars waited
+    /// for them: in Boulder a queue with the participant's car stood 33 s, to the end of the drive.
+    /// </summary>
+    public static bool OverTheRoad(Vector3 here, Vector3 from, Vector3 to, bool onRoad)
+    {
+        var way = to - from; way.y = 0f; var gone = here - from; gone.y = 0f;
+        return !onRoad && Vector3.Dot(gone, way) > 0.5f * way.sqrMagnitude;
+    }
+    /// <summary>-debugTraffic: crossings finished short of the far kerb's point (OverTheRoad).</summary>
+    public static int CrossingsCutShort;
+
+    /// <summary>The nearest thing fixed within 1.2 m (the debug log).</summary>
+    public string NearestThing()
+    {
+        string what = "nothing fixed"; float best = float.MaxValue;
+        foreach (var c in Physics.OverlapSphere(transform.position + Vector3.up, 1.2f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (!IsWall(c)) continue;
+            float d = (c.bounds.ClosestPoint(transform.position + Vector3.up) - transform.position - Vector3.up).magnitude;
+            if (d < best) { best = d; what = $"{(c.transform.parent != null ? c.transform.parent.name + "/" : "")}{c.name}"; }
+        }
+        return what;
+    }
+
     /// <summary>-debugTraffic: pedestrians who came to a crossing in the middle of a road and walked on over it.</summary>
     public static int WalkedOn;
 
