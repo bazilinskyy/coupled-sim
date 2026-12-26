@@ -64,6 +64,37 @@ namespace CoupledSim.Tests
             return (x, z, layer) => (float)lift.Invoke(terrain, new object[] { x, z, layer });
         }
 
+        [Test]
+        public void AFootbridgeThatEndsUpThereStaysUp()
+        {
+            // as Shibuya's pedestrian decks in Tokyo: one over a street from building to building, a link from its middle to
+            // another building, and a third deck from that link's end over a second street, none joined to a way on the ground
+            // (their free ends came down to the ground: slabs across the street)
+            var lift = Build(Osm(
+                Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -20) + Node(4, 0, 14) + Node(5, 0, 24) + Node(6, 14, 14) +
+                Node(7, 60, -60) + Node(8, 60, 60) + Node(9, 74, 14) +
+                Way(10, new[] { 1, 2 }, "highway=primary") + Way(11, new[] { 7, 8 }, "highway=residential") +
+                Way(12, new[] { 6, 4 }, "highway=footway", "bridge=yes", "layer=1", "level=2") +
+                Way(13, new[] { 3, 4, 5 }, "highway=footway", "bridge=yes", "layer=1", "level=2") +
+                Way(14, new[] { 9, 6 }, "highway=footway", "bridge=yes", "layer=1", "level=2")));
+            foreach (var (x, z) in new[] { (0f, -19f), (0f, 0f), (0f, 23f), (13f, 14f), (35f, 14f), (60f, 14f), (73f, 14f) })
+                Assert.Greater(lift(x, z, 1), 3.9f, $"the deck's height over the ground at {x:F0}, {z:F0}");
+            Assert.That(lift(13f, 14f, 1), Is.EqualTo(lift(0f, 14f, 1)).Within(0.3f), "the link lies at its deck's height");
+        }
+
+        [Test]
+        public void AFootbridgeJoinedToAPathComesDownToIt()
+        {
+            // one end on a path on the ground, the other at an upper floor (a way on level 1)
+            var lift = Build(Osm(
+                Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -60) + Node(4, 0, 20) + Node(5, 0, -90) + Node(6, 20, 20) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1") +
+                Way(12, new[] { 5, 3 }, "highway=footway") + Way(13, new[] { 4, 6 }, "highway=footway", "level=1")));
+            Assert.Less(lift(0f, -59.5f, 1), 1f, "the end on the path");
+            Assert.Greater(lift(0f, 19.5f, 1), 3.9f, "the end at the upper floor");
+            Assert.Less(lift(15f, 20f, 0), 0.1f, "no ramp under the upper floor's way");
+        }
+
         [TestCase(6.2, TestName = "APostInAMedianCyclePathStandsInTheStripBesideIt")]
         [TestCase(6.0, TestName = "APostInACyclePathThatFillsTheMedianStandsAtItsEdge")]
         public void APostInAMedianCyclePath(double road)
