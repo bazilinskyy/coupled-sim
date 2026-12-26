@@ -762,7 +762,7 @@ public class AIPedestrian : MonoBehaviour
         goal.y = 0f; goal.Normalize();
         bool Clear(Vector3 d)
         {
-            for (float a = 0.3f; a <= 1.21f; a += 0.3f) if (blocked(here + d * a)) return false;
+            for (float a = 0.1f; a <= 1.21f; a += 0.1f) if (blocked(here + d * a)) return false;
             return true;
         }
         if (Clear(goal)) return goal;
