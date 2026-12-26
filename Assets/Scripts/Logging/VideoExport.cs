@@ -88,6 +88,7 @@ public class VideoExport : MonoBehaviour
             var cam = go.AddComponent<Camera>();
             cam.enabled = false;
             cam.targetTexture = new RenderTexture(Size.x, Size.y, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+            UrpCameraSetup.LikeTheScreen(cam);
             var dir = Path.Combine(root, $"{NetworkingManager.LogPrefix}{name}-{stamp}");
             Directory.CreateDirectory(dir);
             var shot = new Shot { Name = name, Spec = spec, Cam = cam, Dir = dir };
@@ -99,6 +100,7 @@ public class VideoExport : MonoBehaviour
                     var gc = new GameObject($"Video camera {name} {g + 1}").AddComponent<Camera>();
                     gc.enabled = false; gc.nearClipPlane = 0.05f; gc.fieldOfView = 70f;
                     gc.targetTexture = new RenderTexture(Size.x / 2, Size.y / 2, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+                    UrpCameraSetup.LikeTheScreen(gc);
                     shot.Grid[g] = gc;
                 }
             }

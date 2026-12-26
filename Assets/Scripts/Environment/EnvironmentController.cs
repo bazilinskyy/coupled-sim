@@ -803,7 +803,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
             Sun.useColorTemperature = true;
             Sun.colorTemperature = Mathf.Lerp(6200f, 2400f, low * low);
             Sun.color = Color.white;
-            Sun.intensity = Mathf.Lerp(0f, 1.3f, day) * Mathf.Lerp(1f, 0.15f, clouds);
+            Sun.intensity = Mathf.Lerp(0f, 1.3f, day) * Daylight.Sun(elevation, clouds);
             Sun.shadowStrength = Mathf.Lerp(0.9f, 0.25f, clouds);
             Sun.enabled = elevation > -6f;
         }
@@ -831,12 +831,13 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         _sky.SetColor("_SkyTint", Color.Lerp(new Color(0.18f, 0.24f, 0.42f), dayTint, Mathf.Clamp01((elevation + 8f) / 10f)));
         // below the horizon (seen past the edge of the map from high up): the haze, not brown earth
         _sky.SetColor("_GroundColor", Color.Lerp(new Color(0.05f, 0.06f, 0.08f), Color.Lerp(new Color(0.52f, 0.56f, 0.62f), new Color(0.5f, 0.51f, 0.53f), clouds), day));
-        _sky.SetFloat("_Exposure", Mathf.Lerp(0.15f, 1.25f, day) * Mathf.Lerp(1f, 0.8f, clouds));
+        _sky.SetFloat("_Exposure", Mathf.Lerp(0.15f, 1.25f, day) * Mathf.Lerp(1f, 0.8f, clouds) * Daylight.ClearSkyGain(elevation, clouds));
 
         // ambient light: brighter and bluer by day, grey under clouds, dim blue at night
         // night: some sky glow of the city
-        // (the shade of a street lit by the sky alone: a little brighter than before, as photos of streets in shade show)
         var skyCol = Color.Lerp(new Color(0.1f, 0.11f, 0.16f), Color.Lerp(new Color(0.66f, 0.76f, 0.96f), new Color(0.64f, 0.66f, 0.7f), clouds), day);
+        // (with the sun well up, the full daylight: see Daylight)
+        skyCol = Daylight.SkyLight(skyCol, elevation, clouds, Mathf.Max(rain, snowfall));
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = skyCol;
         RenderSettings.ambientEquatorColor = skyCol * 0.8f;
@@ -848,7 +849,9 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogDensity = Mathf.Max(fog, LeastHaze);
-        RenderSettings.fogColor = Color.Lerp(new Color(0.05f, 0.06f, 0.08f), Color.Lerp(new Color(0.7f, 0.76f, 0.85f), new Color(0.62f, 0.64f, 0.66f), clouds), day);
+        var clearHaze = Color.Lerp(new Color(0.7f, 0.76f, 0.85f), new Color(0.78f, 0.84f, 0.93f), Daylight.Factor(elevation));
+        var greyHaze = Daylight.OvercastGrey(new Color(0.62f, 0.64f, 0.66f), elevation, Mathf.Max(rain, snowfall));
+        RenderSettings.fogColor = Color.Lerp(new Color(0.05f, 0.06f, 0.08f), Color.Lerp(clearHaze, greyHaze, clouds), day);
         OvercastSky = clouds >= 0.7f || fog > 0.004f;
 
         // reflection probes were captured in daylight
