@@ -88,7 +88,7 @@ namespace CoupledSim.Maps
         }
 
         /// <summary>The lowest of a level or layer tag's values ("1", "-1;-2"; not a range, "0-2"), 0 without one.</summary>
-        static float Lowest(string v)
+        public static float Lowest(string v)
         {
             if (string.IsNullOrEmpty(v)) return 0f;
             float low = float.MaxValue;

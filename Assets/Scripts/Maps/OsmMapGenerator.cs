@@ -1258,9 +1258,9 @@ public partial class OsmMapGenerator
             var deckAt = new Dictionary<(long, int), float>();
             // (car bridges first: the pavements mapped beside them lie on their decks)
             var carDecks = new List<(V2 a, V2 b, float half, int layer, float from, Func<float, float> deck)>();
-            foreach (var x in bridges.OrderBy(b => !CarRoads.Contains(b.Tag("highway"))).ThenBy(EndsOnDeck))
+            void Form(OsmWay x)
             {
-                if (done.Contains(x)) continue;
+                if (done.Contains(x)) return;
                 // back to the chain's start, then forwards: each way with the node it is entered at
                 var cur = x; long entry = x.NodeIds[0];
                 var seen = new HashSet<OsmWay> { x };
@@ -1289,16 +1289,36 @@ public partial class OsmMapGenerator
                 long node0 = first.fwd ? first.w.NodeIds[0] : first.w.NodeIds[first.w.NodeIds.Count - 1];
                 long node1 = last.fwd ? last.w.NodeIds[last.w.NodeIds.Count - 1] : last.w.NodeIds[0];
                 var s0 = _pos[node0]; var s1 = _pos[node1];
+                // (the decks its ends lie on first, should they not be known yet: Shibuya's deck from the Fukuras building ends
+                // on one that itself ends on a third)
+                foreach (var (node, w0) in new[] { (node0, first.w), (node1, last.w) })
+                    if (along.Contains((node, Layer(w0))) && !deckAt.ContainsKey((node, Layer(w0))))
+                        foreach (var host in bridges.Where(b => Layer(b) == Layer(w0) && !done.Contains(b) && b.NodeIds.IndexOf(node) > 0 && b.NodeIds.IndexOf(node) < b.NodeIds.Count - 1).ToList()) Form(host);
                 if (Layer(first.w) >= 1 && !CarRoads.Contains(first.w.Tag("highway")) && DeckBeside(chain.Select(c => c.w).ToList(), carDecks) is Func<V2, float> beside)
                 {
                     foreach (var (cw, _, _, _) in chain) { _bridgeDecks[cw] = d => beside(PointAlong(cw, d)); _onRoadsDeck.Add(cw); }
                     foreach (var (node, at, w0) in new[] { (node0, s0, first.w), (node1, s1, last.w) })
                         if (beside(at) > Terrain.At(at.X, at.Y) + 0.1f) foreach (var (l, half) in RoadsOnto(node, w0)) Ramp(l, half, beside(at));
                     FootwaysOnDecks++;
-                    continue;
+                    return;
                 }
                 bool on0Deck = deckAt.TryGetValue((node0, Layer(first.w)), out float deck0), on1Deck = deckAt.TryGetValue((node1, Layer(last.w)), out float deck1);
                 float h0 = on0Deck ? deck0 : Terrain.At(s0.X, s0.Y), h1 = on1Deck ? deck1 : Terrain.At(s1.X, s1.Y);
+                // a footbridge's end that no way on the ground joins, at a building's upper floor or a lift, or where decks meet:
+                // up there, not at the ground's height. (The deck dived to the ground there: Shibuya's pedestrian decks came
+                // down across the carriageways as slabs.) As high as the deck its other end lies on, else as high as it has
+                // to be over what it crosses and over people under its end; no steeper than stairs from an end on the ground
+                bool aloft0 = !on0Deck && Aloft(node0, first.w), aloft1 = !on1Deck && Aloft(node1, last.w);
+                if (aloft0 || aloft1)
+                {
+                    float over = PassesOver(chain).Select(c => c.ground + c.clear).DefaultIfEmpty(float.MinValue).Max();
+                    float up0 = on1Deck ? deck1 : Math.Max(over, h0 + AloftClear), up1 = on0Deck ? deck0 : Math.Max(over, h1 + AloftClear);
+                    if (aloft0 && aloft1 && Math.Abs(h0 - h1) < 3f) up0 = up1 = Math.Max(up0, up1);
+                    if (!aloft1 && !on1Deck) up0 = Math.Min(up0, h1 + StairGrade * run);
+                    if (!aloft0 && !on0Deck) up1 = Math.Min(up1, h0 + StairGrade * run);
+                    if (aloft0) { h0 = Math.Max(h0, up0); BridgeEndsAloft++; }
+                    if (aloft1) { h1 = Math.Max(h1, up1); BridgeEndsAloft++; }
+                }
                 float bump = 0f;
                 // (a short footbridge over a street too, as those between two buildings in London, 9 m long, which hung 1 m
                 // over the street with the cars driving through them)
@@ -1368,6 +1388,9 @@ public partial class OsmMapGenerator
                     }
                     // (a short one goes from building to building: no ramp up to it along the pavement below)
                     if (shortOver) { on0.Clear(); on1.Clear(); }
+                    // (nor from an end up there along an upper floor's way, drawn on the ground)
+                    if (aloft0) on0.Clear();
+                    if (aloft1) on1.Clear();
                     if (on0Deck) h0 = deck0;
                     if (on1Deck) h1 = deck1;
                     if (h0 > g0 + 0.1f) foreach (var (l, half) in on0) Ramp(l, half, h0);
@@ -1390,15 +1413,62 @@ public partial class OsmMapGenerator
                             at += V2.Distance(pa, pb);
                         }
                         long id = cw.NodeIds[i];
-                        if (id != node0 && id != node1 && !deckAt.ContainsKey((id, Layer(cw)))) deckAt[(id, Layer(cw))] = deck(at);
+                        if ((id != node0 || aloft0) && (id != node1 || aloft1) && !deckAt.ContainsKey((id, Layer(cw)))) deckAt[(id, Layer(cw))] = deck(at);
                     }
                 }
             }
+            foreach (var x in bridges.OrderBy(b => !CarRoads.Contains(b.Tag("highway"))).ThenBy(EndsOnDeck)
+                // (of the footbridges that meet up there those from the ground last: a deck's height comes from what it crosses)
+                .ThenBy(b => { bool a0 = Aloft(b.NodeIds[0], b), a1 = Aloft(b.NodeIds[b.NodeIds.Count - 1], b); return a0 != a1; })) Form(x);
+            if (BridgeEndsAloft > 0) Debug.Log($"OsmMap: {BridgeEndsAloft} ends of footbridges kept up (no way on the ground joins them)");
             KeepDecksApart(bridges.Where(b => Layer(b) >= 1).OrderBy(b => !CarRoads.Contains(b.Tag("highway"))));
             Debug.Log($"OsmMap: {bridges.Count} bridge ways, decks from the ends of the bridges they form ({BridgesCrested} raised in the middle to the embankments beyond their ends, {BridgeEndsRaised} ends raised to the road beyond, {BridgesCleared} raised to clear what they cross, {BridgesTooHigh} of them higher than the roads onto them can climb, {FootwaysOnDecks} footways and cycleways on the decks of the roads they run beside, {DecksKeptApart} kept apart from decks of their layer over or under them)");
         }
         return _bridgeDecks.TryGetValue(w, out var e) ? e : null;
     }
+
+    /// <summary>Ends of raised footbridges that no way on the ground joins, kept up at the deck's height.</summary>
+    public int BridgeEndsAloft;
+    /// <summary>The least height of such an end over the ground under it (m), where nothing it crosses asks for more.</summary>
+    const float AloftClear = 4f;
+
+    /// <summary>The steepest a footbridge goes up from the ground to such an end (stairs).</summary>
+    const float StairGrade = 0.5f;
+
+    /// <summary>
+    /// Whether a raised footbridge or cycle bridge ends up there: no way joins it on the ground, only other decks, ways on an
+    /// upper floor (level 1 and up) or nothing (a building, a lift), and the bridge is known to be up there: it, a bridge
+    /// joined to it or a way at its ends is on level 1 or up, or one of these bridges crosses a road for cars or a railway.
+    /// (Not a plank over a canal to a garden or a doorstep, whose far end is not mapped: these lie at the ground's height.)
+    /// </summary>
+    bool Aloft(long node, OsmWay bridge)
+    {
+        if (Layer(bridge) < 1 || CarRoads.Contains(bridge.Tag("highway"))) return false;
+        // (past the data's edge what it goes on to is not in the data)
+        var p = _pos[node];
+        if (Area != null ? !Area.Contains(p) : Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) > HalfSize) return false;
+        GroundWays();
+        if (_groundWaysAt.TryGetValue(node, out var on) && !on.All(Upstairs)) return false;
+        if (_squareNodes == null)
+        {
+            // (squares mapped as areas are not among the ways on the ground)
+            _squareNodes = new HashSet<long>(_data.Ways.Where(w => w.Tag("highway") != null && w.Tag("area") == "yes" && Layer(w) == 0 && !Upstairs(w)).SelectMany(w => w.NodeIds));
+            // the raised footbridges known to be up there, and from these all that are joined to them
+            var decks = _data.Ways.Where(w => IsBridge(w) && Layer(w) >= 1 && !CarRoads.Contains(w.Tag("highway")) && w.NodeIds.Count >= 2 && w.NodeIds.All(_pos.ContainsKey)).ToList();
+            var at = new Dictionary<long, List<OsmWay>>();
+            foreach (var w in decks) foreach (var id in w.NodeIds.Distinct()) { if (!at.TryGetValue(id, out var l)) at[id] = l = new List<OsmWay>(); l.Add(w); }
+            bool Known(OsmWay w) => OsmData.Lowest(w.Tag("level")) >= 1f
+                || new[] { w.NodeIds[0], w.NodeIds[w.NodeIds.Count - 1] }.Any(id => _groundWaysAt.TryGetValue(id, out var g) && g.Any(x => OsmData.Lowest(x.Tag("level")) >= 1f))
+                || PassesOver(new List<(OsmWay w, bool fwd, float from, float to)> { (w, true, 0f, Geometry2D.Length(Line(w))) }).Any();
+            var next = new Queue<OsmWay>(decks.Where(Known));
+            foreach (var w in next) _upThere.Add(w);
+            while (next.Count > 0) foreach (var id in next.Dequeue().NodeIds) foreach (var w in at[id]) if (_upThere.Add(w)) next.Enqueue(w);
+        }
+        return !_squareNodes.Contains(node) && _upThere.Contains(bridge);
+    }
+    bool Upstairs(OsmWay w) => Layer(w) >= 1 || OsmData.Lowest(w.Tag("level")) >= 1f;
+    readonly HashSet<OsmWay> _upThere = new HashSet<OsmWay>();
+    HashSet<long> _squareNodes;
 
     /// <summary>How steep the roads onto a raised bridge end may be (their ground's slope aside), and where only that clears
     /// what the bridge crosses.</summary>
