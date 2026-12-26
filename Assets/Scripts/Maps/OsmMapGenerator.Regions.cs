@@ -31,7 +31,7 @@ public partial class OsmMapGenerator
 
     static readonly StreetLook
         LowCountries = new StreetLook { Region = "Low Countries", Walls = new[] { 0, 1, 1, 1, 2, 3 } },
-        BritishIsles = new StreetLook { Region = "British Isles", Walls = new[] { 13, 6, 13, 13, 11, 0, 6, 1 }, Towers = new[] { Wr, Wg, Wp, Wg }, Blocks = new[] { Wt, Wc, Wt, Wp, Wc } },
+        BritishIsles = new StreetLook { Region = "British Isles", Walls = new[] { 13, 6, 13, 13, 11, 0, 6, 1 }, Towers = new[] { Wr, Wg, Wp, Wg } },
         UnitedStates = new StreetLook { Region = "United States", Walls = new[] { 3, 4, 0, 3, 4, 1 } },
         Canadian = new StreetLook { Region = "Canada", Walls = new[] { 1, 11, 0, 1, 4, 0, 3, 11 }, Towers = new[] { Wr, Wp, Wg, Wr, Wc }, Blocks = new[] { Wc, Wt, Wp, Wc } },
         Australasia = new StreetLook { Region = "Australia and New Zealand", Walls = new[] { 6, 3, 0, 4, 6, 10, 3, 1 }, Towers = new[] { Wr, Wp, Wg, Wr, Wb }, Blocks = new[] { Wr, Wp, Wt, Wc } },
