@@ -153,6 +153,13 @@ same 20 cities, from CROWD. Three tools:
   - **Mix**: the shares of road, pavement, buildings, street furniture, vegetation, sky, people and vehicles
     (SegFormer, Cityscapes), as a distance (0 the same, 1 nothing in common) and as the largest differences.
   - Brightness, contrast, colour and **detail** (edges), rendered over real: 1 is the same.
+  - **Street life**, in a second table: persons, bicycles, motorcycles, cars, buses and trucks per frame as an object
+    detector (RT-DETRv2, COCO) counts them, rendered and real; the share of frames with at least one of each (below the
+    table and in `report.json`); how near they are, by the height of their boxes (under 8% of the compared picture far,
+    8 to 20% middle, over 20% near); and one **distance** between the rendered and the real mean counts (Bray-Curtis: 0
+    the same, 1 nothing in common). A rider counts as a person and the vehicle under them as a motorcycle or bicycle,
+    and the detector misses more in a blurred or dim frame, which real ones more often are: read a small difference
+    with care.
 
 `Tools/realism_benchmark.sh` does a whole run on GitHub's master (render, compare on the machine with the real frames,
 `OUT/DATE/report.md` with the changes since the report before). The first run of all 20 maps with this camera, 26
