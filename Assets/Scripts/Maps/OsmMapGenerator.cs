@@ -3150,9 +3150,9 @@ public partial class OsmMapGenerator
             // the trees known to a metre or two: OpenStreetMap's rows, the canopy map's crowns; then the rule's
             Physics.SyncTransforms();
             var parked = new HashSet<Transform>(_parkedCars.Where(c => c.car != null).Select(c => c.car.transform));
-            PlaceTreeRows(OffCarriageway, roadWays, parked, props);
+            PlaceTreeRows(roadWays, parked, props);
             if (realTrees != null)
-                PlaceCanopyTrees(realTrees.Where(t => t["kind"] == "canopy").OrderBy(t => t.X * t.X + t.Z * t.Z).ToList(), MaxRealTrees - registerTrees, OffCarriageway, roadWays, parked, props);
+                PlaceCanopyTrees(realTrees.Where(t => t["kind"] == "canopy").OrderBy(t => t.X * t.X + t.Z * t.Z).ToList(), MaxRealTrees - registerTrees, roadWays, parked, props);
             if (_map.StreetTreesByRule && !MapExtras.Disabled) PlantStreetsByRule(roadWays, parked, props);
             if (registerTrees + CanopyTrees > 0) RealDataCredits.Add($"{registerTrees + CanopyTrees} trees: {treeCredit}");
             if (RowTrees + CanopyTrees + RuleTrees > 0) Debug.Log($"OsmMap: {CanopyTrees} trees from the canopy height map, {RowTrees} in OpenStreetMap's tree rows, {RuleTrees} planted along streets by rule");

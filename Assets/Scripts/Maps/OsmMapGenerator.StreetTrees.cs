@@ -127,9 +127,9 @@ public partial class OsmMapGenerator
     /// raised bridge, in a building or with its trunk against anything solid but the ground (a wall, a shelter, a post;
     /// parked cars give way to trees: RemoveBlockedParkedCars).
     /// </summary>
-    bool TreeCanStand(V2 p, float apart, float corner, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked)
+    bool TreeCanStand(V2 p, float trunk, float apart, float corner, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked)
     {
-        if (!Inside(p) || TreeWithin(p, apart) || InCarriageway(p, 0.35f, 0.9f, out _)) return false;
+        if (!Inside(p) || TreeWithin(p, apart) || InCarriageway(p, trunk + KerbToTrunk - 0.05f, 0.9f, out _)) return false;
         TreeKeepOff();
         foreach (var (q, half, crossing) in Around(_treeKeepOff, Cell(p, 20f)))
             if (V2.Distance(p, q) < half + (crossing ? Math.Max(2.5f, corner) : corner)) return false;
@@ -142,7 +142,7 @@ public partial class OsmMapGenerator
         if (OnDrawnRoad(p)) return false;
         foreach (var h in Physics.RaycastAll(new Vector3(p.X, 300f, p.Y), Vector3.down, 300f, ~0, QueryTriggerInteraction.Ignore))
             if (h.point.y > 2f && IsBuildingPart(h.collider.name)) return false;
-        foreach (var c in Physics.OverlapSphere(new Vector3(p.X, 1.4f, p.Y), 0.7f, ~0, QueryTriggerInteraction.Ignore))
+        foreach (var c in Physics.OverlapSphere(new Vector3(p.X, trunk + 0.9f, p.Y), Math.Max(0.7f, trunk + 0.2f), ~0, QueryTriggerInteraction.Ignore))
             if (!OfParkedCar(c.transform, parked)) return false;
         return true;
     }
@@ -157,6 +157,37 @@ public partial class OsmMapGenerator
 
     /// <summary>A tree of a kind (<see cref="TreeKind"/>) on the map, <paramref name="height"/> m tall, its crown
     /// <paramref name="broad"/> times as wide as the model's shape makes it.</summary>
+    /// <summary>Between the kerb and a trunk (m): the mirrors of a car along the kerb pass it.</summary>
+    const float KerbToTrunk = 0.45f;
+
+    /// <summary>How far a planted tree's trunk reaches from its place (m): the trunk of the models grows with the tree.</summary>
+    float TrunkReach(string kind, float height, float broad)
+    {
+        if (kind == "palm" || kind == "conifer") return 0.35f;
+        var c = _assets.Trees[0].GetComponent<CapsuleCollider>();
+        float r = c != null ? c.radius + 0.1f : 0.6f;
+        return r * BroadleafScale(height) * broad;
+    }
+
+    float BroadleafScale(float height) => Mathf.Clamp(height / PrefabHeight(_assets.Trees[0], 12f), 0.25f, 1.6f);
+
+    /// <summary>
+    /// The place of a tree and how broad it is, given where its crown was seen: beside the road if that is over one, as far
+    /// from the kerb as its trunk is thick; a slimmer tree of the same height where the broad one has no room, else none.
+    /// </summary>
+    bool TreePlace(V2 at, string kind, float height, float apart, float corner, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, out V2 p, out float broad)
+    {
+        p = at; broad = 1f;
+        foreach (var b in new[] { BroadCrown(kind), 0.6f })
+        {
+            broad = b;
+            float trunk = TrunkReach(kind, height, b);
+            p = InCarriageway(at, trunk + KerbToTrunk, trunk + KerbToTrunk, out var edge) ? edge : at;
+            if (TreeCanStand(p, trunk, apart, corner, roadWays, parked)) return true;
+        }
+        return false;
+    }
+
     Transform PlantTree(string kind, V2 p, float height, float broad, Transform props)
     {
         float yaw = PlaceRoll(p, 1) * 360f; int pick = (int)(PlaceRoll(p, 2) * 997f);
@@ -167,8 +198,16 @@ public partial class OsmMapGenerator
         {
             var prefab = _assets.Trees[pick % _assets.Trees.Length];
             go = UnityEngine.Object.Instantiate(prefab, P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props);
-            float s = Mathf.Clamp(height / PrefabHeight(_assets.Trees[0], 12f), 0.25f, 1.6f);
+            float s = BroadleafScale(height);
             go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(s * broad, s, s * broad));
+            // (the model stands on a disc of earth 4 m wide that grows with it, over the kerb: one as wide as a tree pit)
+            var earth = go.transform.Find("Ground");
+            if (earth != null)
+            {
+                float across = 2f * (TrunkReach(kind, height, broad) + 0.25f);
+                var by = earth.lossyScale;
+                earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
+            }
         }
         TreeLods(go);
         TreeTransforms.Add(go.transform);
@@ -181,26 +220,25 @@ public partial class OsmMapGenerator
     float BroadCrown(string kind) => kind == "evergreen" && Math.Abs(_map.Latitude) < 23.6 ? 1.3f : 1f;
 
     /// <summary>The canopy height map's crowns as trees (data): their places and heights; the kind from the climate.</summary>
-    void PlaceCanopyTrees(List<MapExtras.Record> crowns, int room, Func<V2, V2> beside, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
+    void PlaceCanopyTrees(List<MapExtras.Record> crowns, int room, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
     {
         foreach (var r in crowns)
         {
             if (CanopyTrees >= room) break;
             var at = new V2(r.X, r.Z);
             if (!Inside(at)) continue;
-            // (a crown over the road belongs to a tree beside it)
-            var p = beside(at);
-            if (!TreeCanStand(p, 3.5f, 1f, roadWays, parked)) continue;
-            float height = r.Float("height", 10f);
+            float height = r.Float("height", 10f) * (0.92f + 0.16f * PlaceRoll(at, 4));
             var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(at, 3));
             if (kind == "palm" && height > 18f) kind = "evergreen";
-            PlantTree(kind, p, height * (0.92f + 0.16f * PlaceRoll(at, 4)), BroadCrown(kind), props);
+            // (a crown over the road belongs to a tree beside it)
+            if (!TreePlace(at, kind, height, 3.5f, 2.5f, roadWays, parked, out var p, out var broad)) continue;
+            PlantTree(kind, p, height, broad, props);
             CanopyTrees++;
         }
     }
 
     /// <summary>OpenStreetMap's tree rows (natural=tree_row, data): a tree every 8 m, or as many as its tags say.</summary>
-    void PlaceTreeRows(Func<V2, V2> beside, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
+    void PlaceTreeRows(List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
     {
         foreach (var w in _data.Ways)
         {
@@ -215,9 +253,10 @@ public partial class OsmMapGenerator
             float height = ParseMetres(w.Tag("height"), 10f);
             for (float d = 0f; d <= len + 0.01f; d += step)
             {
-                var p = beside(Geometry2D.PointAt(line, d).point);
-                if (!TreeCanStand(p, Mathf.Min(4.5f, step * 0.8f), 1f, roadWays, parked)) continue;
-                PlantTree(kind, p, height * (0.92f + 0.16f * PlaceRoll(p, 4)), BroadCrown(kind), props);
+                var at = Geometry2D.PointAt(line, d).point;
+                float tall = height * (0.92f + 0.16f * PlaceRoll(at, 4));
+                if (!TreePlace(at, kind, tall, Mathf.Min(4.5f, step * 0.8f), 2.5f, roadWays, parked, out var p, out var broad)) continue;
+                PlantTree(kind, p, tall, broad, props);
                 RowTrees++;
             }
         }
@@ -244,10 +283,11 @@ public partial class OsmMapGenerator
                 for (float d = 5f; d < len - 3f; d += 10f)
                 {
                     var (c, dir) = Geometry2D.PointAt(line, d);
-                    var p = c + new V2(dir.Y, -dir.X) * (side * (width / 2f + 0.6f));
-                    if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, 7f, 5f, roadWays, parked) || WallWithin(p, 1.6f)) continue;
                     var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(line[0], 3));   // (one kind along a street)
-                    var t = PlantTree(kind, p, 8f + 3f * PlaceRoll(p, 4), BroadCrown(kind), props);
+                    float tall = 8f + 3f * PlaceRoll(c, 4 + side), trunk = TrunkReach(kind, tall, BroadCrown(kind));
+                    var p = c + new V2(dir.Y, -dir.X) * (side * (width / 2f + KerbToTrunk + trunk));
+                    if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, trunk, 7f, 5f, roadWays, parked) || WallWithin(p, 1.6f)) continue;
+                    var t = PlantTree(kind, p, tall, BroadCrown(kind), props);
                     RuleTreeTransforms.Add(t); RuleTrees++;
                 }
             }

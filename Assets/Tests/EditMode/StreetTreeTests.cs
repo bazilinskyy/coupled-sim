@@ -118,6 +118,22 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TheTrunkAndTheEarthOfABigTreeStayBehindTheKerb()
+        {
+            // the thickest models: 32 m tall, over the street and right behind its kerb
+            var gen = Build(StreetXml(), false, Crown(-20, 2, 32) + Crown(20, -4.3, 32));
+            Assert.AreEqual(2, Count(gen, "CanopyTrees"));
+            Physics.SyncTransforms();
+            foreach (Transform t in ((IEnumerable)gen.GetType().GetField("TreeTransforms").GetValue(gen)).Cast<Transform>())
+            {
+                float Near(Bounds b) => t.position.z > 0 ? b.min.z : -b.max.z;
+                Assert.Greater(Near(t.GetComponent<CapsuleCollider>().bounds), 4.1f, $"{t.position}: the trunk, beside a carriageway 8 m wide");
+                var earth = t.Find("Ground");
+                if (earth != null) Assert.Greater(Near(earth.GetComponent<Renderer>().bounds), 3.95f, $"{t.position}: the earth round it");
+            }
+        }
+
+        [Test]
         public void TreesFitTheClimate()
         {
             var kind = TypeNamed("OsmMapGenerator").GetMethod("ClimateTree");
