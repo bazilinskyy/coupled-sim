@@ -160,12 +160,15 @@ public partial class OsmMapGenerator
     /// <summary>Between the kerb and a trunk (m): the mirrors of a car along the kerb pass it.</summary>
     const float KerbToTrunk = 0.45f;
 
+    /// <summary>Beyond the half width of the roads at a junction (m): cars that turn swing out over the corners.</summary>
+    const float JunctionClear = 5f;
+
     /// <summary>How far a planted tree's trunk reaches from its place (m): the trunk of the models grows with the tree.</summary>
     float TrunkReach(string kind, float height, float broad)
     {
         if (kind == "palm" || kind == "conifer") return 0.35f;
         var c = _assets.Trees[0].GetComponent<CapsuleCollider>();
-        float r = c != null ? c.radius + 0.1f : 0.6f;
+        float r = c != null ? c.radius + 0.3f : 0.8f;   // (the roots flare out beyond the collider)
         return r * BroadleafScale(height) * broad;
     }
 
@@ -204,7 +207,7 @@ public partial class OsmMapGenerator
             var earth = go.transform.Find("Ground");
             if (earth != null)
             {
-                float across = 2f * (TrunkReach(kind, height, broad) + 0.25f);
+                float across = 2f * (TrunkReach(kind, height, broad) + 0.1f);
                 var by = earth.lossyScale;
                 earth.localPosition = new Vector3(0f, earth.localPosition.y, 0f);
                 earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
@@ -232,7 +235,7 @@ public partial class OsmMapGenerator
             var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(at, 3));
             if (kind == "palm" && height > 18f) kind = "evergreen";
             // (a crown over the road belongs to a tree beside it)
-            if (!TreePlace(at, kind, height, 3.5f, 2.5f, roadWays, parked, out var p, out var broad)) continue;
+            if (!TreePlace(at, kind, height, 3.5f, JunctionClear, roadWays, parked, out var p, out var broad)) continue;
             PlantTree(kind, p, height, broad, props);
             CanopyTrees++;
         }
@@ -256,7 +259,7 @@ public partial class OsmMapGenerator
             {
                 var at = Geometry2D.PointAt(line, d).point;
                 float tall = height * (0.92f + 0.16f * PlaceRoll(at, 4));
-                if (!TreePlace(at, kind, tall, Mathf.Min(4.5f, step * 0.8f), 2.5f, roadWays, parked, out var p, out var broad)) continue;
+                if (!TreePlace(at, kind, tall, Mathf.Min(4.5f, step * 0.8f), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
                 PlantTree(kind, p, tall, broad, props);
                 RowTrees++;
             }
@@ -287,7 +290,7 @@ public partial class OsmMapGenerator
                     var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(line[0], 3));   // (one kind along a street)
                     float tall = 8f + 3f * PlaceRoll(c, 4 + side), trunk = TrunkReach(kind, tall, BroadCrown(kind));
                     var p = c + new V2(dir.Y, -dir.X) * (side * (width / 2f + KerbToTrunk + trunk));
-                    if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, trunk, 7f, 5f, roadWays, parked) || WallWithin(p, 1.6f)) continue;
+                    if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, trunk, 7f, JunctionClear, roadWays, parked) || WallWithin(p, 1.6f)) continue;
                     var t = PlantTree(kind, p, tall, BroadCrown(kind), props);
                     RuleTreeTransforms.Add(t); RuleTrees++;
                 }
