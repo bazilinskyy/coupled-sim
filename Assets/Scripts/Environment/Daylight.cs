@@ -14,11 +14,11 @@ public static class Daylight
     public const float LowSun = 0f, HighSun = 25f;
 
     /// <summary>The factors (in linear light) on the sun under a clear and under an overcast sky.</summary>
-    public const float ClearSun = 2.4f, CloudSun = 0.5f;
+    public const float ClearSun = 1.7f, CloudSun = 0.5f;
 
     /// <summary>The sky's light (linear) by day: the blue sky's, with the light back from sunlit walls and roads, and the
     /// overcast sky's, which is all there is under cloud.</summary>
-    static readonly Color ClearSkyLight = new Color(1.3f, 1.5f, 1.85f), CloudSkyLight = new Color(1.65f, 1.75f, 2f);
+    static readonly Color ClearSkyLight = new Color(0.75f, 0.87f, 1.15f), CloudSkyLight = new Color(1.65f, 1.75f, 2f);
 
     /// <summary>0 with the sun on the horizon or below, 1 from <see cref="HighSun"/> degrees up, rising smoothly.</summary>
     public static float Factor(float elevation) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(LowSun, HighSun, elevation));
@@ -50,5 +50,5 @@ public static class Daylight
 
     /// <summary>The factor on the exposure of the procedural clear sky, which the sun's and sky's light do not
     /// brighten: a clear sky is brighter than most of what it lights.</summary>
-    public static float ClearSkyGain(float elevation, float clouds) => Mathf.Lerp(1f, 1.5f, Factor(elevation) * (1f - clouds));
+    public static float ClearSkyGain(float elevation, float clouds) => Mathf.Lerp(1f, 1.9f, Factor(elevation) * (1f - clouds));
 }
