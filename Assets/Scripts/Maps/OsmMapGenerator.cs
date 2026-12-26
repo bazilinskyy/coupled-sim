@@ -2968,7 +2968,8 @@ public partial class OsmMapGenerator
                 var outward = len > 0.01f ? new V2(b.Y - a.Y, a.X - b.X) / len : V2.UnitX;
                 bool filled = gs == GroundStyle.Door && fillShops && len >= 4f && OnStreet(a, b, outward);
                 if (split > minHeight && (gs == GroundStyle.Shop || filled))
-                    ShopWall(new List<Vector3[]> { new[] { P(a, minHeight), P(a, split), P(b, split), P(b, minHeight) } }, new Vector3(outward.X, 0f, outward.Y), filled);
+                    _shopWalls.Add((new List<Vector3[]> { new[] { P(a, minHeight), P(a, split), P(b, split), P(b, minHeight) } }, new Vector3(outward.X, 0f, outward.Y), filled,
+                        groundMbs[kindO * GroundStyleCount + (int)(gsBase == GroundStyle.Shop ? GroundStyle.Door : gsBase)]));
                 else if (split > minHeight)
                     groundMbs[kindO * GroundStyleCount + (int)gs].Quad(P(a, minHeight), P(a, split), P(b, split), P(b, minHeight),
                         new Vector2(u / 3f, 0f), new Vector2(u / 3f, 1f), new Vector2((u + len) / 3f, 1f), new Vector2((u + len) / 3f, 0f));
@@ -2988,9 +2989,10 @@ public partial class OsmMapGenerator
         buildings.SetParent(world, false);
         for (int i = 0; i < facades.Length; i++)
             if (buildingMbs[i].V.Count > 0) { var m = _facadeMat(i); Emit(buildings, "Buildings " + m.name, buildingMbs[i], m, true); }
+        foreach (var (pieces, n, filledIn, wall) in _shopWalls) ShopWall(pieces, n, filledIn, wall);
+        _shopWalls.Clear();
         for (int i = 0; i < grounds.Length; i++)
             if (groundMbs[i].V.Count > 0) { var m = _groundMat(i); Emit(buildings, "Buildings " + m.name, groundMbs[i], m, true); }
-        FrontsOnSlopes();
         if (_shopMb.V.Count > 0) Emit(buildings, "Buildings shop fronts", _shopMb, ShopMaterial(), true);
         EmitCanopies(buildings);
         Debug.Log($"OsmMap: {ShopFronts} shop fronts ({ShopsFilledIn} where no business is mapped), {Canopies} awnings and canopies over them, {ShopsUnderGround} left out on slopes");
@@ -5475,7 +5477,7 @@ public partial class OsmMapGenerator
                         Vector3 e0 = ends[0], e1 = ends[ends.Count - 1];
                         if (Vector3.Dot(e1 - e0, right) < 4f || !OnStreet(new V2(e0.x, e0.z), new V2(e1.x, e1.z), new V2(n.x, n.z))) continue;
                     }
-                    ShopWall(pieces, n, !mapped);
+                    _shopWalls.Add((pieces, n, !mapped, groundMbs[kind * GroundStyleCount + (int)(gsBase == GroundStyle.Shop ? GroundStyle.Door : gsBase)]));
                     foreach (var q in pieces) asShops.Add(q);
                 }
                 foreach (var poly in below)

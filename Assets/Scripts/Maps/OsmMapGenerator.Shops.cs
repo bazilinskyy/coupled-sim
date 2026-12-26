@@ -263,8 +263,11 @@ public partial class OsmMapGenerator
     /// <summary>
     /// The ground floor of a wall as shop fronts: its pieces (polygons in one upright plane whose outside is
     /// <paramref name="n"/>, from the ground to GroundFloorHeight) cut into fronts of about 6 m, and what hangs over them.
+    /// Done once every building's height on the terrain is known: in a street that climbs, each front stands on its own
+    /// pavement, as shops step up a hill (they were sunk into it on London's and Wellington's slopes, some with only the
+    /// signboard showing); where no room is left for one, the wall is the building's own ground floor (<paramref name="wall"/>).
     /// </summary>
-    void ShopWall(List<Vector3[]> pieces, Vector3 n, bool filledIn)
+    void ShopWall(List<Vector3[]> pieces, Vector3 n, bool filledIn, MeshBuilder wall)
     {
         var along = Vector3.Cross(n, Vector3.up).normalized;   // to the right, seen from the street
         float lo = float.MaxValue, hi = float.MinValue;
@@ -282,23 +285,26 @@ public partial class OsmMapGenerator
             int shop = (int)(Rand(mid, 21) * ShopCount) % ShopCount;
             if (shop == before) shop = (shop + 7) % ShopCount;
             before = shop;
-            int row = shop / ShopsPerRow, half = shop % ShopsPerRow; float area = 0f; int first = _shopMb.V.Count;
+            int row = shop / ShopsPerRow, half = shop % ShopsPerRow; float area = 0f;
+            float rise = GroundAboveFoot(origin + along * t0, origin + along * t1); bool fits = ShopFits(rise);
+            var into = fits ? _shopMb : wall;
             foreach (var whole in pieces)
             {
                 var poly = ClipAlong(ClipAlong(whole, along, t0, true), along, t1, false);
                 if (poly.Count < 3) continue;
                 bool turned = Vector3.Dot(Newell(poly), n) < 0f;
                 area += Newell(poly).magnitude / 2f;
-                int k = _shopMb.V.Count;
+                int k = into.V.Count;
                 foreach (var p in poly)
                 {
-                    _shopMb.V.Add(p);
-                    float u = Mathf.Clamp((Vector3.Dot(p, along) - t0) * scale, 0.004f, 0.996f), v = Mathf.Clamp(p.y / GroundFloorHeight, 0.004f, 0.996f);
+                    into.V.Add(p);
+                    if (!fits) { into.UV.Add(new Vector2(Vector3.Dot(p, along) / 3f, p.y / GroundFloorHeight)); continue; }
+                    float u = Mathf.Clamp((Vector3.Dot(p, along) - t0) * scale, 0.004f, 0.996f), v = ShopV(p.y, rise);
                     _shopMb.UV.Add(new Vector2((half + u) / ShopsPerRow, (row + v) / ShopRows));
                 }
-                for (int j = 1; j + 1 < poly.Count; j++) { _shopMb.T.Add(k); _shopMb.T.Add(turned ? k + j + 1 : k + j); _shopMb.T.Add(turned ? k + j : k + j + 1); }
+                for (int j = 1; j + 1 < poly.Count; j++) { into.T.Add(k); into.T.Add(turned ? k + j + 1 : k + j); into.T.Add(turned ? k + j : k + j + 1); }
             }
-            if (_shopMb.V.Count > first) _fronts.Add((first, _shopMb.V.Count, row, origin + along * t0, origin + along * t1));
+            if (!fits) { ShopsUnderGround++; before = -1; continue; }
             if (area < 0.7f * each * GroundFloorHeight) { if (area > 0f) ShopFronts++; continue; }   // (a gap, or a low wall: nothing hangs there)
             ShopFronts++; if (filledIn) ShopsFilledIn++;
             if (each >= 2.5f) Canopy(origin + along * t0, origin + along * t1, n, shop);
@@ -324,8 +330,6 @@ public partial class OsmMapGenerator
         _canopies.Add((a, b, n, veranda ? depth : -depth, shop % 8));
     }
 
-    readonly List<(int from, int to, int row, Vector3 a, Vector3 b)> _fronts = new List<(int, int, int, Vector3, Vector3)>();
-
     /// <summary>How far the ground at a wall's piece stands above the foot of its building, which stands on the lowest ground
     /// under its walls (BuildingLifts).</summary>
     float GroundAboveFoot(Vector3 a, Vector3 b)
@@ -335,39 +339,17 @@ public partial class OsmMapGenerator
         return Mathf.Max(Terrain.At(a.x, a.z), Terrain.At(mid.x, mid.z), Terrain.At(b.x, b.z)) - (BuildingLifts.At(mid.x, mid.z) ?? Terrain.At(mid.x, mid.z));
     }
 
-    /// <summary>Where on its picture (0 the foot, 1 the top) a point y above a building's foot of a shop front lies, with the
-    /// ground there <paramref name="rise"/> above the foot; <paramref name="plain"/>: no room for a front above the ground.</summary>
-    public static float ShopV(float y, float rise, out bool plain)
-    {
-        rise = Mathf.Max(0f, rise); plain = GroundFloorHeight - rise < 2f;
-        return Mathf.Clamp(plain ? 0.3f + 0.3f * y / GroundFloorHeight : (y - rise) / (GroundFloorHeight - rise), 0.004f, 0.996f);
-    }
+    /// <summary>Where on its picture (0 the foot, 1 the top) a point y above its building's foot of a shop front lies, with
+    /// the ground there <paramref name="rise"/> above the foot: the front goes from its own pavement up to its signboard.</summary>
+    public static float ShopV(float y, float rise) => Mathf.Clamp((y - Mathf.Max(0f, rise)) / (GroundFloorHeight - Mathf.Max(0f, rise)), 0.004f, 0.996f);
 
-    /// <summary>
-    /// The shop fronts in a street that climbs, once the buildings' heights are known: each from its own pavement up to its
-    /// signboard, as shops step up a hill (they were sunk into the pavement on London's and Wellington's slopes, some with
-    /// only the board showing). Where less than 2 m of the storey is left above the ground it is plain wall.
-    /// </summary>
-    void FrontsOnSlopes()
-    {
-        foreach (var (from, to, row, a, b) in _fronts)
-        {
-            float rise = GroundAboveFoot(a, b);
-            if (rise < 0.1f) continue;
-            bool plain = false;
-            for (int i = from; i < to; i++)
-            {
-                float v = ShopV(_shopMb.V[i].y, rise, out plain), u = _shopMb.UV[i].x;
-                // (plain: the painted wall at the front's edge)
-                if (plain) { float half = Mathf.Floor(Mathf.Min(u, 0.999f) * ShopsPerRow); u = (half + 0.004f + 0.02f * (u * ShopsPerRow - half)) / ShopsPerRow; }
-                _shopMb.UV[i] = new Vector2(u, (row + v) / ShopRows);
-            }
-            if (plain) ShopsUnderGround++;
-        }
-    }
+    /// <summary>Whether a shop front has room between the ground and its storey's top: 2 m.</summary>
+    public static bool ShopFits(float rise) => GroundFloorHeight - rise >= 2f;
 
     /// <summary>Shop fronts left out as the street has climbed past them.</summary>
     public int ShopsUnderGround;
+
+    readonly List<(List<Vector3[]> pieces, Vector3 n, bool filledIn, MeshBuilder wall)> _shopWalls = new List<(List<Vector3[]>, Vector3, bool, MeshBuilder)>();
 
     /// <summary>The awnings and canopies, once every building's height on the terrain is known: they hang at their wall's
     /// height, which the ground under their outer edge does not have.</summary>
