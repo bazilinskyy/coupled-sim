@@ -53,6 +53,9 @@ every feature and option; `docs/` has the guides.
 - GitHub runs the EditMode tests for changes to the project (not for documents, `Tools/` or pictures). A red run
   without a failed test is usually the runner (exit code 137, lost communication, a licence clash): read the log,
   run it again.
+- `Tools/realism_critic.py`: a model looks at a few rendered frames of each map of a benchmark run, lists what is
+  wrong in them and marks buildings, clutter, traffic and light from 1 to 5 (`critic.md`); read a change of a whole
+  point or a fault found twice, not half a point.
 
 ## Looking at a picture or clip before it ships
 
