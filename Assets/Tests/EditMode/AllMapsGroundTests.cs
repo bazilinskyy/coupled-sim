@@ -183,7 +183,7 @@ namespace CoupledSim.Tests
                 float g = 0f, best = float.MaxValue; string gName = "";
                 foreach (var hit in Physics.RaycastAll(w + inward + Vector3.up * 3f, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
                 {
-                    if (!surfaces.Contains(hit.collider) || !hit.collider.name.StartsWith("Ground")) continue;
+                    if (!surfaces.Contains(hit.collider) || !hit.collider.name.StartsWith("Ground") || hit.collider.name == "Ground outskirts") continue;
                     float dd = Mathf.Abs(hit.point.y - w.y);
                     if (dd < best) { best = dd; g = hit.point.y; gName = hit.collider.name; }
                 }

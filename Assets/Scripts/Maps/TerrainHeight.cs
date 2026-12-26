@@ -508,6 +508,30 @@ public sealed class TerrainHeight
         }
     }
 
+    /// <summary>The level of the far ground (OsmMapGenerator.EmitFarGround) at a scene point: the terrain at the map's edge,
+    /// going over into the lowest ground further out.</summary>
+    float FarLevel(OsmMapGenerator gen, float x, float z) => Mathf.Lerp(Min - 0.5f, Lift(x, z, 0) - GroundDrop, gen.FarGroundFollow(x, z));
+
+    /// <summary>The far ground's height at one of its corners: its level there, but past the map's edge no higher than its
+    /// level anywhere on the faces around the corner (they are up to hundreds of metres long: between two corners a face
+    /// cut through a dip, and rose over the outskirts' ground and roads there).</summary>
+    float FarLevelUnder(OsmMapGenerator gen, float x, float z)
+    {
+        float y = FarLevel(gen, x, z);
+        if (!gen.HasOutskirts) return y;
+        var (edge, before, after) = gen.FarGroundRing(x, z);
+        if (after <= 0f) return y;
+        var from = new Vector2(edge.x, edge.y); var o = new Vector2(x, z) - from; float at = o.magnitude;
+        o /= at;
+        var along = new Vector2(-o.y, o.x);
+        for (int k = 0; k <= 12; k++)
+        {
+            float d = Mathf.Lerp(before, after, k / 12f);
+            for (int s = -2; s <= 2; s++) { var q = from + o * d + along * (6f * s); y = Mathf.Min(y, FarLevel(gen, q.x, q.y)); }
+        }
+        return y;
+    }
+
     /// <summary>Lifts a map built flat onto the terrain.</summary>
     public void Apply(Transform root, OsmMapGenerator gen)
     {
@@ -599,6 +623,7 @@ public sealed class TerrainHeight
                     // (on a map with corridors also the parks and grass, just above the ground: under the roads through them)
                     bool ground = t.name == "Ground" || t.name.StartsWith("Ground ") || (clearance != null && t.name == "Green areas");
                     float extra = ground ? -GroundDrop : 0f;
+                    bool outskirts = t.name == "Ground outskirts";
                     // lawns, bare earth: never under the ground they lie on (it showed through them in patches on curved slopes)
                     bool overlay = gen.GroundSquare > 0f && (t.name == "Ground lawn" || t.name == "Ground soil" || t.name.StartsWith("Ground open") || t.name == "Green areas");
                     // a building as one piece, by its own lift (BuildingLifts): by the terrain under each vertex its walls bent
@@ -614,8 +639,10 @@ public sealed class TerrainHeight
                         if ((farGround || beyondMap) && gen.HorizonSink(w.x, w.z) > 1f) sunk++;
                         if (farGround || beyondMap) flat++;
                         w.y += surroundings ? Min - 0.5f
-                            : farGround ? (follow > 0f ? Mathf.Lerp(Min - 0.5f, Lift(w.x, w.z, 0) - GroundDrop, follow) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
+                            : farGround ? (follow > 0f ? FarLevelUnder(gen, w.x, w.z) : Min - 0.5f) - gen.HorizonSink(w.x, w.z)
                             : (building ? gen.BuildingLifts.At(w.x, w.z) : null) ?? Lift(w.x, w.z, layer) + extra - (beyondMap ? gen.HorizonSink(w.x, w.z) : 0f);
+                        // (the outskirts' ground: its rim down into the far ground, or the photo of the surroundings)
+                        if (outskirts) w.y = Mathf.Lerp(w.y, Mathf.Min(w.y, FarLevel(gen, w.x, w.z)) - 4f, gen.OutskirtsEdge(w.x, w.z));
                         if (overlay) w.y = Mathf.Max(w.y, l2w.MultiplyPoint3x4(v[i]).y + GroundFace(w.x, w.z, gen.GroundOrigin, gen.GroundSquare) - GroundDrop);
                         if (ground && clearance != null && clearance.TryGetValue(CellKey(Mathf.FloorToInt(w.x / ClearCell), Mathf.FloorToInt(w.z / ClearCell)), out var under))
                             w.y = Mathf.Min(w.y, under.low + (t.name == "Green areas" ? 0.006f : 0f));
