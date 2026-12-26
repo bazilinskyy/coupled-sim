@@ -517,6 +517,7 @@ public class TrafficCar : MonoBehaviour
             _nextGroundLook = Time.time + 0.5f + (_rank % 5) * 0.05f;
             OnCyclePath = MapTraffic.SeenGroundAt(transform.position) == MapTraffic.Ground.Cycle;
         }
+        if (IsRider && RideLanes) RideRound();
         var leader = FindLeader(out LeaderDescription);
         MarkArrowsComing();
         LeaderGap = leader.Present ? leader.Gap : float.PositiveInfinity;
@@ -1161,6 +1162,83 @@ public class TrafficCar : MonoBehaviour
         { _dodgeOf = null; _dodge = 0f; return 0f; }
         return _dodge;
     }
+
+    Transform _rounding; float _nextRound;
+    /// <summary>-debugTraffic: riders that rode round a vehicle standing in their way that waited for them.</summary>
+    public static int RidersRound;
+
+    /// <summary>
+    /// A rider that has stood 5 s for a vehicle standing within 8 m that waits for it in turn (directly or through others)
+    /// rides round it, as a cyclist does: across its path to the nearer side with room for it, up to 2.2 m, on the road or
+    /// a path, clear of the others standing there and of what is fixed. In Auckland the participant's car and a cyclist met
+    /// on one line, the car backed up 4 m, the cyclist rode up to its bonnet again, and so on for the rest of the drive; in
+    /// Delft two cyclists stood in each other's way at a cycle crossing for 70 s. Of two riders the one placed first goes,
+    /// the other when that one has not in 3 s more.
+    /// </summary>
+    void RideRound()
+    {
+        if (_rounding != null)
+        {
+            // (past it, it has driven off, or 15 s gone: back to its own place)
+            if (_dodgeOf != null && _rounding.gameObject.activeInHierarchy && !(_rounding.TryGetComponent<TrafficCar>(out var it) && it.Speed > 1f)) return;
+            _rounding = null; _dodgeOf = null; _dodge = 0f;
+            return;
+        }
+        if (_dodgeOf != null || _circuit == null || _tracker == null || Time.time < _nextRound || _stoppedSince <= 0f || Time.time - _stoppedSince < 5f) return;
+        _nextRound = Time.time + 0.5f;
+        var h = Holder;
+        if (h == null || !h.TryGetComponent<TrafficCar>(out var o) || o.Speed > 0.1f || o._rounding == transform || Flat2(h.position - transform.position) > 8f * 8f) return;
+        if (o._waitFor != transform && o.Holder != transform && !WaitsFor(o, transform, out _)) return;
+        if (o.IsRider && _rank > o._rank && Time.time - _stoppedSince < 8f) return;
+        float s0 = _tracker.ProgressDistance;
+        var rp0 = _circuit.GetRoutePoint(s0); var d0 = Flat(rp0.direction);
+        if (d0.sqrMagnitude < 1e-6f) return;
+        // (from the path's point beside the rider; its body over to the new place within some 1.5 m)
+        s0 = Mathf.Max(0f, s0 + Vector3.Dot(Flat(transform.position - rp0.position), d0.normalized));
+        _roundPath.Clear(); _roundBodies.Clear();
+        for (float a = 0f; a <= 12f; a += 0.5f) { var rp = _circuit.GetRoutePoint(s0 + a); _roundPath.Add((RidePoint(s0 + a, LateralRight), Flat(rp.direction).normalized)); }
+        foreach (var c in _cars)
+            if (c.t != transform && !BesideMate(c.tc) && Flat2(c.pos - transform.position) < 14f * 14f && Mathf.Abs(c.pos.y - transform.position.y) < 3f && (c.tc != null ? c.tc.Speed : SpeedOf(c.t)) < 1f)
+                _roundBodies.Add((c.pos, Flat(c.fwd).normalized, (c.tc != null ? c.tc.IsRider ? 1.8f : c.tc.VehicleLength : 4.5f) / 2f, HalfWidth(c.t)));
+        float past = Vector3.Dot(Flat(h.position - transform.position), d0.normalized) + (o.IsRider ? 0.9f : o.VehicleLength / 2f) + 1f;
+        float shift = WayRound(_roundPath, _roundBodies, 1.5f, past, 0.35f + 0.15f + 0.05f, 2.2f, (at, i) =>
+        {
+            var g = MapTraffic.SeenGroundAt(at);
+            return (g == MapTraffic.Ground.Road || g == MapTraffic.Ground.Cycle || g == MapTraffic.Ground.Paving || g == MapTraffic.Ground.Pavement) && !MapTraffic.FixedNear(at, 0.5f, 0.5f);
+        });
+        if (shift == 0f) return;
+        _dodge = shift; _dodgeOf = _roundPath[Mathf.Min(_roundPath.Count - 1, Mathf.CeilToInt(past / 0.5f))].at; _dodgeUntil = Time.time + 15f; _rounding = h; RidersRound++;
+        if (DebugTraffic) Debug.Log($"TrafficDebug: {name} rides round {h.name}, which waits for it, {shift:F1} m across its path, at ({transform.position.x:F1},{transform.position.z:F1})");
+    }
+    static readonly List<(Vector3 at, Vector3 way)> _roundPath = new List<(Vector3, Vector3)>();
+    static readonly List<(Vector3 at, Vector3 fwd, float hl, float hw)> _roundBodies = new List<(Vector3, Vector3, float, float)>();
+
+    /// <summary>
+    /// The least move across a path (m, to the right positive, in steps of 0.2 m up to <paramref name="most"/>) with which
+    /// every point of it from <paramref name="from"/> to <paramref name="to"/> m along (its points 0.5 m apart) is
+    /// <paramref name="need"/> m clear of the bodies there and <paramref name="open"/> (null: anywhere). 0: none, or it is
+    /// clear as it is.
+    /// </summary>
+    public static float WayRound(List<(Vector3 at, Vector3 way)> path, List<(Vector3 at, Vector3 fwd, float hl, float hw)> bodies, float from, float to, float need, float most, System.Func<Vector3, int, bool> open)
+    {
+        bool Clear(float shift)
+        {
+            for (int i = Mathf.CeilToInt(from / 0.5f); i < path.Count && i * 0.5f <= to; i++)
+            {
+                var p = path[i].at + Vector3.Cross(Vector3.up, path[i].way) * shift;
+                foreach (var b in bodies) if (BodyDist(p, b.at, b.fwd, b.hl, b.hw) < need) return false;
+                if (shift != 0f && open != null && !open(p, i)) return false;
+            }
+            return true;
+        }
+        if (Clear(0f)) return 0f;
+        for (float d = 0.2f; d <= most + 1e-3f; d += 0.2f)
+        {
+            if (Clear(d)) return d;
+            if (Clear(-d)) return -d;
+        }
+        return 0f;
+    }
     /// <summary>Physics steps in which the last check slowed a vehicle (-debugTraffic reports them).</summary>
     public static int GuardFrames;
     static readonly HashSet<string> _guardLogged = new HashSet<string>();
@@ -1222,7 +1300,8 @@ public class TrafficCar : MonoBehaviour
         for (float sd = step; sd <= reach + 1e-3f; sd += step)
         {
             var rp = _circuit.GetRoutePoint(start + sd);
-            float k = Mathf.Clamp01(1f - sd / 6f);
+            // (a rider riding round a vehicle is over on its new line within 2.5 m, as it steers)
+            float k = Mathf.Clamp01(1f - sd / (_rounding != null ? 2.5f : 6f));
             var pos = rp.position + RideOffset(start + sd) + offset * k;
             var dir = Flat(pos - prev); prev = pos;
             var f = dir.sqrMagnitude > 1e-6f ? dir.normalized : fwd0;
@@ -2867,6 +2946,7 @@ public class TrafficCar : MonoBehaviour
             Debug.Log($"SignalTimes: t={Time.time:F0} s, {TrafficLightsManager.TimesReport()}");
             if (RiderPassNo.Count > 0) Debug.Log($"TrafficDebug: cars behind a rider not passing it (car-seconds): " + string.Join(", ", RiderPassNo.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}")) + $"; cars that followed one rider over 20 s: {LongBehindRider}, riders passed: {RiderPasses}");
             if (DischargeN[0] > 0) Debug.Log("TrafficDebug: queues leaving at a green light, mean time from the green to crossing the stop line by place in the queue: " + DischargeReport());
+            if (RidersRound > 0) Debug.Log($"TrafficDebug: riders that rode round a vehicle waiting for them: {RidersRound}");
             if (LaneOffBy.Count > 0) Debug.Log("TrafficDebug: samples over 0.5 m off their lane by route: " + string.Join("; ", LaneOffBy.OrderByDescending(kv => kv.Value.n).Take(8).Select(kv => $"{kv.Key} {kv.Value.n} (up to {kv.Value.max:F1} m, at ({kv.Value.at.x:F0},{kv.Value.at.z:F0}))")));
             if (BunchLog.Count > 0) Debug.Log("TrafficDebug: riders coming up to one standing at a red light: " + string.Join("; ", BunchLog));
             // how high the vehicles stand on the ground under them (a two-wheeler's wheels sunk into the road: below 0)
@@ -3117,6 +3197,10 @@ public class TrafficCar : MonoBehaviour
             if (c == null || c == transform || Flat2(cc.pos - me) > 40f * 40f || Mathf.Abs(cc.pos.y - me.y) > 3.5f) continue;
             // (the same route, heading this way: followed, FindLeader; coming back towards this car: oncoming traffic)
             if (cc.tc != null && cc.tc._circuit == _circuit && Vector3.Dot(cc.fwd, transform.forward) >= -0.3f) continue;
+            // (one that backed up for this one and stands to let it by does not come, nor does the one a rider is riding round,
+            // which waits for it: only their bodies are in the way, FindLeader's. At a cycle crossing in Delft a cyclist let
+            // another by that gave way to it, 10 s at a time, for the whole drive, the participant's car in the queue)
+            if (cc.tc != null && cc.tc.Speed < 0.1f && (cc.tc._waitFor == transform && Time.time < cc.tc._waitUntil || cc.t == _rounding)) continue;
             float facing = Vector3.Dot(cc.fwd, transform.forward);
             bool rider = yieldsToRiders && RiderOf(cc.tc, c);
             if (rider && facing > 0.3f)
