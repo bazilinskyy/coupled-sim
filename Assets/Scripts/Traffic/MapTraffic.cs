@@ -1924,7 +1924,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             {
                 // no other route goes on from its lane (all of them leave the map there, as in Cairo and Luang Prabang): the
                 // quickest ways from its last places to points 500 m round them, a search a frame, and the furthest of them
-                var turns = new List<List<Vector3>>();
+                var turns = new List<(List<Vector3> lane, float to)>(); var seen = new System.Text.StringBuilder();
                 float ends = now.OpenLength;
                 for (float at = ends - 40f; at > tracker.ProgressDistance + 40f && at > ends - 400f && turns.Count < 6; at -= 60f)
                     for (int k = 0; k < 8; k++)
@@ -1937,17 +1937,22 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                         var l = path.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
                         int back = TurnsBackAt(l);
                         if (back >= 0) l.RemoveRange(back + 1, l.Count - back - 1);
-                        if (l.Count >= 100) turns.Add(l);
+                        float length = 0f;
+                        for (int i = 1; i < l.Count; i++) length += Vector3.Distance(l[i - 1], l[i]);
+                        seen.Append($"; at {at:F0} m towards {k * 45}: {(l.Count < 2 ? CoupledSim.Maps.MapRoutes.Why : $"{length:F0} m{(back >= 0 ? " (then it turns back)" : "")}")}");
+                        if (at + length > ends + 100f) turns.Add((l, at + length));
                     }
-                foreach (var l in turns.OrderByDescending(l => l.Count).Take(3).ToList())
+                foreach (var (l, to) in turns.OrderByDescending(t => t.to).Take(3).ToList())
                 {
                     var lane = CorrectLane(l);
                     EaseBends(lane);
                     on = CarryOn(way, tracker.ProgressDistance + 20f, new[] { lane }, out _, out joinAt);
+                    seen.Append($"; the one to {to:F0} m {(on != null ? "joins" : "does not run along the lane")}");
                     along = "a way of its own";
                     if (on != null) break;
                     yield return null;
                 }
+                if (TrafficCar.DebugTraffic) Debug.Log($"TrafficDebug: ways off {now.name}, {ends:F0} m long, from {tracker.ProgressDistance:F0} m{seen}");
             }
             if (on == null)
             {
