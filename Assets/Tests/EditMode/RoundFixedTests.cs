@@ -63,6 +63,15 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ABusKeepsToItsOwnTurns()
+        {
+            var m = Type.GetType("TrafficCar, Assembly-CSharp", true).GetMethod("MovesOver");
+            bool Moves(float length, bool articulated) => (bool)m.Invoke(null, new object[] { length, articulated });
+            Assert.IsTrue(Moves(4.7f, false)); Assert.IsTrue(Moves(6f, false));
+            Assert.IsFalse(Moves(12f, false)); Assert.IsFalse(Moves(18f, true));
+        }
+
+        [Test]
         public void TheGrassBesideARoadIsNotAWall()
         {
             Box("Green areas", new Vector3(1.6f, 0.3f, 1f), new Vector3(1.2f, 0.6f, 10f));

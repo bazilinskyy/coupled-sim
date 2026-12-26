@@ -1053,7 +1053,7 @@ public class TrafficCar : MonoBehaviour
     /// </summary>
     float RoundFixed(float across)
     {
-        if (_circuit == null || _tracker == null) return 0f;
+        if (_circuit == null || _tracker == null || !MovesOver(VehicleLength, Articulated)) return 0f;
         if (_laneDelta != 0 || _pass != 0f) { _narrows.Clear(); _narrowsSeen = -1f; return 0f; }
         float s = _tracker.ProgressDistance, hl = VehicleLength / 2f, hw = VehicleWidth / 2f;
         // (put elsewhere on its route: from here again)
@@ -1085,6 +1085,11 @@ public class TrafficCar : MonoBehaviour
         }
         return most;
     }
+
+    /// <summary>Whether a vehicle moves over in its lane for something fixed (RoundFixed): a car or a van. A bus or a lorry
+    /// swings out wide of its lane in a bend, and along its lane a straight box as long as it touches something in every one:
+    /// moved over for that, an articulated bus in Stellenbosch ended 4 m beside its lane and backed into a cyclist.</summary>
+    public static bool MovesOver(float length, bool articulated) => !articulated && length <= 7f;
 
     /// <summary>
     /// How far (m, to the right positive) the side of a car of this half length comes inside its lane's line in a bend that
