@@ -82,7 +82,16 @@ namespace CoupledSim.Tests
             var before = Tops();
             // (every pole 2 m further from the road, as out of a lane)
             foreach (var lamp in Lamps) lamp.position -= lamp.forward * 2f;
+            // (and a mesh of the wires joined with the rest of the map, as Unity does with static ones when it starts)
+            var joined = new Mesh { name = "joined" };
+            foreach (var f in _root.GetComponentsInChildren<MeshFilter>().Where(f => f.name.StartsWith("Overhead wires")))
+            {
+                Assert.IsFalse(f.gameObject.isStatic);
+                f.sharedMesh = joined;
+            }
             restring.Invoke(gen, null);
+            Assert.IsTrue(joined != null, "what is joined with the roads and walls stays");
+            UnityEngine.Object.DestroyImmediate(joined);
             Assert.AreEqual(2f, Mathf.Abs(Tops().center.x - before.center.x), 0.05f, "the crossarms are on their poles");
             Assert.AreEqual(1, _root.GetComponentsInChildren<Transform>().Count(t => t.name == "Overhead wires" && t.GetComponent<MeshFilter>() == null), "the old ones are gone");
             int spans = (int)gen.GetType().GetField("WireSpans").GetValue(gen), poles = Lamps.Length;

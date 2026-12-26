@@ -93,18 +93,20 @@ public partial class OsmMapGenerator
 
     Transform _wireRoot;
     GameObject _wireWorld;
+    readonly List<Mesh> _wireMeshes = new List<Mesh>();
 
     /// <summary>Strings the wires again after poles were moved out of a lane or taken away (MapTraffic): their crossarms and
     /// wires are meshes of their own, which had stayed where the poles were.</summary>
     public void RestringWires()
     {
         if (_wireWorld == null) return;
-        foreach (var part in _wireWorld.GetComponentsInChildren<MeshFilter>()) DestroyNow(part.sharedMesh);
-        DestroyNow(_wireWorld); _wireWorld = null;
+        // (the meshes made here, not what the objects show: Unity joins the map's static meshes when it starts, and
+        // destroying that joined mesh took the roads and walls in it along)
+        foreach (var mesh in _wireMeshes) if (mesh != null) UnityEngine.Object.DestroyImmediate(mesh);
+        _wireMeshes.Clear();
+        UnityEngine.Object.DestroyImmediate(_wireWorld); _wireWorld = null;
         StringWires(_wireRoot);
     }
-
-    static void DestroyNow(UnityEngine.Object o) => UnityEngine.Object.DestroyImmediate(o);
 
     /// <summary>
     /// The poles' upper parts and the wires between them, once every pole stands where it stays: along each line of poles
@@ -197,11 +199,13 @@ public partial class OsmMapGenerator
             WireSpans++;
         }
         foreach (var (tiles, mat, name) in new[] { (tops, PoleMaterial(), "Utility pole tops"), (wires, Mat("Overhead wire", new Color(0.06f, 0.06f, 0.065f), 0.2f), "Overhead wires") })
-            foreach (var mb in tiles.Values)
-            {
-                var go = Emit(world, name, mb, mat, false);
-                if (go != null) go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
+            foreach (var mb in tiles.Values) Emit(world, name, mb, mat, false);
+        foreach (var part in world.GetComponentsInChildren<MeshFilter>())
+        {
+            _wireMeshes.Add(part.sharedMesh);
+            part.gameObject.isStatic = false;   // (strung again when a pole is moved)
+            part.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
         Debug.Log($"OsmMap: {_wirePoles.Count} utility poles ({Transformers} with a transformer), {WireSpans} spans of overhead wire, {(wires.Values.Sum(m => m.T.Count) + tops.Values.Sum(m => m.T.Count)) / 3} triangles");
     }
 
