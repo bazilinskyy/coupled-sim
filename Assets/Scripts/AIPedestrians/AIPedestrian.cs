@@ -95,6 +95,8 @@ public class AIPedestrian : MonoBehaviour
     public static int CrossingsDone;
     /// <summary>The enabled AI pedestrians (the map's traffic reads those at crossings from it).</summary>
     public static IReadOnlyList<AIPedestrian> Active => _active;
+    /// <summary>Since when it has stood (game time), or -1 while it walks (-debugTraffic).</summary>
+    public float StandsSince { get; private set; } = -1f;
     float _redWait;
     Vector3 _crossFrom, _crossTo, _waitAt;
     /// <summary>-debugTraffic: pedestrians who waited a step back from where they reached the kerb, clear of a car lane.</summary>
@@ -256,7 +258,15 @@ public class AIPedestrian : MonoBehaviour
                 desiredDir = _crossTo - transform.position;
                 desiredSpeed = Profile.CrossingSpeed * _speedFactor * _crossingModel.CrossingSpeedFactor(_vehicles);
                 var flat = desiredDir; flat.y = 0;
-                if (flat.magnitude < _crossing.ArrivalRadius)
+                // (or over the road and held there by something between them and the far kerb's point)
+                bool over = flat.magnitude < _crossing.ArrivalRadius;
+                if (!over && StandsSince >= 0f && Time.time - StandsSince > 2f
+                    && OverTheRoad(transform.position, _crossFrom, _crossTo, OsmMap.Current != null && MapTraffic.OnCarriageway(transform.position)))
+                {
+                    over = true; CrossingsCutShort++;
+                    if (TrafficCar.DebugTraffic) Debug.Log($"TrafficDebug: {name} is over the road at {_crossing.name}, held {flat.magnitude:F1} m short of its far kerb at ({transform.position.x:F1},{transform.position.z:F1}) by {NearestThing()}: walks on");
+                }
+                if (over)
                 {
                     _crossingModel.FinishCrossing();
                     PedestrianDecisionLog.Write(this, "crossed", _crossingModel, _vehicles);
@@ -295,6 +305,7 @@ public class AIPedestrian : MonoBehaviour
             Phase = CrossingPhase.Approaching;
         }
         desiredDir.y = 0;
+        GoRound(ref desiredDir, desiredSpeed);
 
         // social force: other AI pedestrians and player-controlled pedestrians
         _agents.Clear();
@@ -363,6 +374,7 @@ public class AIPedestrian : MonoBehaviour
         }
 
         float speed = _velocity.Length();
+        if (speed > 0.2f) StandsSince = -1f; else if (StandsSince < 0f) StandsSince = Time.time;
         float reference = MatchAnimationToSpeed ? WalkClipSpeed : Mathf.Max(0.1f, moveSpeed);
         if (!_walkChecked) CheckWalkController();
         if (_fastWalk > 0f)
@@ -678,6 +690,111 @@ public class AIPedestrian : MonoBehaviour
         return false;
     }
 
+    /// <summary>
+    /// Where someone who came to a crossing at <paramref name="from"/> waits, and where they walk to over it: off the
+    /// carriageway at both ends. A crossing's kerbs are half its own road's width from that road's line; where another
+    /// carriageway or a turn lane runs beside it without an island, they lie on that one. In Auckland a pedestrian waited
+    /// there in the middle of a junction, for the traffic that had stopped for him, through the whole green of the
+    /// participant's car. The place to wait: up to 2 m back until 2 m from a car lane's line, up to 3 m until off the
+    /// carriageway; false where there is none (the middle of the road: they walk on). The far side: on over the road beside,
+    /// up to 15 m.
+    /// </summary>
+    public static bool KerbPlaces(ref Vector3 from, ref Vector3 to, System.Func<Vector3, bool> onRoad, System.Func<Vector3, float> laneDistance)
+    {
+        var way = to - from; way.y = 0f;
+        if (way.sqrMagnitude < 1e-4f) return true;
+        way.Normalize();
+        var wait = from;
+        for (int k = 0; k < 12 && (onRoad(wait) || k < 8 && laneDistance(wait) < 2f); k++) wait -= way * 0.25f;
+        if (onRoad(wait)) return false;
+        from = wait;
+        if (onRoad(to))
+            for (float d = 0.5f; d <= 15f; d += 0.5f)
+                if (!onRoad(to + way * d)) { to += way * (d + 0.3f); break; }
+        return true;
+    }
+    /// <summary>
+    /// Whether someone standing at <paramref name="here"/> on their way over a crossing has the road behind them: past its
+    /// middle and off the carriageway. A crossing's far kerb is a point beside the road; with a wall, a post or a hedge before it
+    /// they never came within its 0.75 m, and stood there for good, within a metre and a half of the lane, whose cars waited
+    /// for them: in Boulder a queue with the participant's car stood 33 s, to the end of the drive.
+    /// </summary>
+    public static bool OverTheRoad(Vector3 here, Vector3 from, Vector3 to, bool onRoad)
+    {
+        var way = to - from; way.y = 0f; var gone = here - from; gone.y = 0f;
+        return !onRoad && Vector3.Dot(gone, way) > 0.5f * way.sqrMagnitude;
+    }
+    float _roundUntil = -1f, _roundLook; int _roundSide; Vector3 _roundDir;
+    /// <summary>-debugTraffic: pedestrians who stood before something fixed and went round it.</summary>
+    public static int WentRound;
+    /// <summary>
+    /// Someone who wants to walk and has stood 1.5 s, held by something fixed before them (a parked car, a hedge, a bench: the
+    /// social force only pushes them off it), walks round it: at the least angle to where they want to go that is clear for 1.2 m,
+    /// keeping to the side they began on, for up to 8 s, then on the other side. In Boulder a pedestrian over a crossing stood at a
+    /// parked car behind it for the rest of the drive, a metre from the lane.
+    /// </summary>
+    void GoRound(ref Vector3 desiredDir, float desiredSpeed)
+    {
+        if (desiredSpeed < 0.3f || desiredDir.sqrMagnitude < 0.01f) { _roundUntil = -1f; return; }
+        if (_roundUntil < Time.time)
+        {
+            if (_roundUntil > 0f && StandsSince >= 0f) _roundSide = -_roundSide;
+            _roundUntil = -1f;
+            if (_walls.Count == 0 || StandsSince < 0f || Time.time - StandsSince < 1.5f) return;
+            if (Detour(transform.position, desiredDir, _roundSide, InWall) is var d0 && d0 == Vector3.zero) { _roundSide = 0; return; }
+            _roundSide = Vector3.SignedAngle(desiredDir, d0, Vector3.up) >= 0f ? 1 : -1;
+            _roundUntil = Time.time + 8f; _roundLook = 0f; WentRound++;
+        }
+        if (Time.time >= _roundLook)
+        {
+            _roundLook = Time.time + 0.25f;
+            _roundDir = Detour(transform.position, desiredDir, _roundSide, InWall);
+            // (clear straight on: past it)
+            if (_roundDir == Vector3.zero || Vector3.Angle(_roundDir, desiredDir) < 1f) { _roundUntil = -1f; _roundSide = 0; return; }
+        }
+        desiredDir = _roundDir;
+    }
+
+    /// <summary>The direction nearest to <paramref name="goal"/> (in steps of 20 degrees up to 160) that is not blocked for 1.2 m
+    /// from <paramref name="here"/>, to that side of it (1 right, -1 left, 0 either); zero when none is.</summary>
+    public static Vector3 Detour(Vector3 here, Vector3 goal, int side, System.Func<Vector3, bool> blocked)
+    {
+        goal.y = 0f; goal.Normalize();
+        bool Clear(Vector3 d)
+        {
+            for (float a = 0.1f; a <= 1.21f; a += 0.1f) if (blocked(here + d * a)) return false;
+            return true;
+        }
+        if (Clear(goal)) return goal;
+        for (float turn = 20f; turn <= 160f; turn += 20f)
+            foreach (int s in new[] { 1, -1 })
+            {
+                if (side != 0 && s != side) continue;
+                var d = Quaternion.Euler(0f, s * turn, 0f) * goal;
+                if (Clear(d)) return d;
+            }
+        return Vector3.zero;
+    }
+
+    /// <summary>-debugTraffic: crossings finished short of the far kerb's point (OverTheRoad).</summary>
+    public static int CrossingsCutShort;
+
+    /// <summary>The nearest thing fixed within 1.2 m (the debug log).</summary>
+    public string NearestThing()
+    {
+        string what = "nothing fixed"; float best = float.MaxValue;
+        foreach (var c in Physics.OverlapSphere(transform.position + Vector3.up, 1.2f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (!IsWall(c)) continue;
+            float d = (c.bounds.ClosestPoint(transform.position + Vector3.up) - transform.position - Vector3.up).magnitude;
+            if (d < best) { best = d; what = $"{(c.transform.parent != null ? c.transform.parent.name + "/" : "")}{c.name}"; }
+        }
+        return what;
+    }
+
+    /// <summary>-debugTraffic: pedestrians who came to a crossing in the middle of a road and walked on over it.</summary>
+    public static int WalkedOn;
+
     void OnTriggerEnter(Collider other)
     {
         if (Behaviour == BehaviourMode.BehaviourModels)
@@ -685,28 +802,22 @@ public class AIPedestrian : MonoBehaviour
             var crossing = other.GetComponent<PedestrianCrossing>();
             if (crossing != null && _crossing == null && _crossingModel != null && WayCrosses(crossing))
             {
-                _crossing = crossing;
-                AtCrossingSince = Time.time;
                 // cross from wherever we reached the kerb, perpendicular-ish to the far kerb point
-                _crossFrom = transform.position;
-                _crossTo = crossing.FarPoint;
                 // (and waits a step back from the road, 2 m or more from a car lane's line, as people wait on the
                 // pavement: a lorry 3 m wide with its mirrors keeps 0.3 m from a pedestrian, so passes one 1.85 m from its
                 // line; in Eindhoven one waited at the kerb 1.73 m from a lane's line, off the carriageway, the lorry stood
                 // for her and she for the traffic, and the queue behind, with the participant's car, stood 115 s)
-                _waitAt = _crossFrom;
+                var from = transform.position; var to = crossing.FarPoint;
                 var mt = MapTraffic.Current;
                 if (mt != null)
                 {
-                    var back = _crossFrom - _crossTo; back.y = 0f;
-                    if (back.sqrMagnitude > 1e-4f)
-                    {
-                        back.Normalize();
-                        for (int k = 0; k < 8 && mt.CarLaneDistance(_waitAt, 3f) < 2f; k++) _waitAt += back * 0.25f;
-                        if (_waitAt != _crossFrom) KerbStepsBack++;
-                        _crossFrom = _waitAt;
-                    }
+                    // (no place to wait: walks on, the crossing of the road before this one)
+                    if (!KerbPlaces(ref from, ref to, MapTraffic.OnCarriageway, q => mt.CarLaneDistance(q, 3f))) { WalkedOn++; return; }
+                    if (from != transform.position) KerbStepsBack++;
                 }
+                _crossing = crossing;
+                AtCrossingSince = Time.time;
+                _crossFrom = _waitAt = from; _crossTo = to;
                 var profile = Profile;
                 if (crossing.Zebra && crossing.Signal == null) profile.CriticalGap *= 0.85f;   // drivers give way at a zebra, not at a green light
                 _crossingModel.Profile = profile;
