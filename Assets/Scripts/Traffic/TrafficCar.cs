@@ -2790,6 +2790,12 @@ public class TrafficCar : MonoBehaviour
                 foreach (var cc in _cars)
                     if (cc.tc != null && cc.t != me.t && cc.tc._stoppedSince > 0f && Time.time - cc.tc._stoppedSince > 5f && Flat2(cc.pos - me.pos) < 60f * 60f)
                         Debug.Log($"TrafficDebug: near the participant, stopped {Time.time - cc.tc._stoppedSince:F0} s: {cc.name} at ({cc.pos.x:F1},{cc.pos.z:F1}): {cc.tc.LeaderDescription}");
+            // (and the pedestrians standing in the carriageway for 5 s and more, with the crossing they wait at: a kerb put on
+            // the road, or one nobody lets go on)
+            foreach (var w in AIPedestrian.Active)
+                if (w.StandsSince >= 0f && Time.time - w.StandsSince > 5f && MapTraffic.OnCarriageway(w.transform.position) && w.transform.position is var wp)
+                    Debug.Log($"TrafficDebug: standing in the carriageway for {Time.time - w.StandsSince:F0} s: {w.name} at ({wp.x:F1},{wp.z:F1}): "
+                        + (w.Crossing != null ? $"{w.Phase} at {w.Crossing.name} (kerb ({w.Crossing.NearPoint.x:F1},{w.Crossing.NearPoint.z:F1}) to ({w.Crossing.FarPoint.x:F1},{w.Crossing.FarPoint.z:F1})), light {(w.Crossing.Signal != null ? w.Crossing.Signal.State.ToString() : "none")}, {w.DecisionReason}" : "at no crossing"));
             // (-debugStopsAt x,z: the same within 30 m of that point, to follow a jam away from the participant)
             if (_stopsFocus == null)
             {

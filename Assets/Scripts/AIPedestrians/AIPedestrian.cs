@@ -95,6 +95,8 @@ public class AIPedestrian : MonoBehaviour
     public static int CrossingsDone;
     /// <summary>The enabled AI pedestrians (the map's traffic reads those at crossings from it).</summary>
     public static IReadOnlyList<AIPedestrian> Active => _active;
+    /// <summary>Since when it has stood (game time), or -1 while it walks (-debugTraffic).</summary>
+    public float StandsSince { get; private set; } = -1f;
     float _redWait;
     Vector3 _crossFrom, _crossTo, _waitAt;
     /// <summary>-debugTraffic: pedestrians who waited a step back from where they reached the kerb, clear of a car lane.</summary>
@@ -363,6 +365,7 @@ public class AIPedestrian : MonoBehaviour
         }
 
         float speed = _velocity.Length();
+        if (speed > 0.2f) StandsSince = -1f; else if (StandsSince < 0f) StandsSince = Time.time;
         float reference = MatchAnimationToSpeed ? WalkClipSpeed : Mathf.Max(0.1f, moveSpeed);
         if (!_walkChecked) CheckWalkController();
         if (_fastWalk > 0f)
