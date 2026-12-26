@@ -58,7 +58,7 @@ public partial class OsmMapGenerator
                 float g = 1f + 0.05f * TileNoise(u, v, 6, 20, 1) + 0.04f * TileNoise(u, v, 24, 90, 2);
                 float use = 0.75f + 0.35f * TileNoise((l + 0.5f) / WearLanes, v, WearLanes, 12, 3);
                 float track = (Mathf.Abs(d + 0.05f * TileNoise(u, v, WearLanes, 16, 4)) - 0.78f) / 0.3f, oil = d / 0.33f;
-                g += use * (0.075f * Mathf.Exp(-track * track) - 0.12f * Mathf.Exp(-oil * oil));
+                g += use * (0.1f * Mathf.Exp(-track * track) - 0.17f * Mathf.Exp(-oil * oil));
                 f[y * w + x] = g;
             }
         void Mark(int x, int y, float by) { x = ((x % w) + w) % w; y = ((y % h) + h) % h; f[y * w + x] *= by; }
