@@ -135,7 +135,8 @@ same 20 cities, from CROWD. Three tools:
   video, by day, from cars only, without near-black or black-barred frames. They are other people's footage: they stay
   on the workstations and are never committed or uploaded.
 - `Tools/realism_views.py render` drives each map on the autopilot (40 km/h, built-in traffic) from the map's own
-  start and from a seeded point on a street 150-700 m from the map's centre, the first drive at 11:00 under a clear
+  start and from a seeded point on a street 150-700 m from the map's centre (60 m or more inside the map's data, on
+  streets a car can drive round on without leaving the data), the first drive at 11:00 under a clear
   sky and the second at 15:00 under cloud, and keeps a frame every 2.5 s (not one that shows what the frame before it
   showed, as at a red light). The camera is `rel:0,1.3,2.2,0,-10,70`: over the front of the car, so no bonnet, and
   tilted 10° up, as real dashcams are (the road begins about two thirds down their pictures). The starts and the
