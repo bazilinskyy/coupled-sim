@@ -83,6 +83,17 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void APlankWhoseFarEndIsNotMappedLiesOnTheGround()
+        {
+            // a footbridge over a canal to a garden, and a doorstep: no level, no road under them
+            var lift = Build(Osm(
+                Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, 20) + Node(4, 0, 35) + Node(5, 40, 5) + Node(6, 40, 6.5) + Node(7, 40, 2) +
+                Way(10, new[] { 1, 2 }, "highway=residential") + Way(11, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1") +
+                Way(12, new[] { 5, 6 }, "highway=footway", "bridge=yes", "layer=1") + Way(13, new[] { 7, 5 }, "highway=footway")));
+            Assert.Less(lift(0f, 34f, 1), 0.5f, "the plank"); Assert.Less(lift(40f, 6.4f, 1), 0.5f, "the doorstep");
+        }
+
+        [Test]
         public void AFootbridgeJoinedToAPathComesDownToIt()
         {
             // one end on a path on the ground, the other at an upper floor (a way on level 1)
