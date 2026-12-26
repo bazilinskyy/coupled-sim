@@ -1901,8 +1901,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// that runs along the same lane there and goes on (<see cref="CarryOn"/>). Most routes near the participants go some
     /// 500 m (LocalRoutes) and the car starts part of the way along one: of the benchmark's 40 drives, 24 started with under
     /// 500 m left (45 s at 40 km/h), and in three the car stood at its route's end, in the middle of a street, for the
-    /// rest of the drive. Where none of them goes on it turns off before the end on a way of its own; where no road does either
-    /// (in Luang Prabang the street leaves the map with no turn before it), it stops. A destination (RouteToDestination) is an end.
+    /// rest of the drive. Where none of them goes on (in Luang Prabang the street leaves the map with no turn before it) it
+    /// stops. A destination (RouteToDestination) is an end.
     /// </summary>
     IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker)
     {
@@ -1917,45 +1917,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         while (tracker != null && car != null && tracker.Circuit != null)
         {
             var now = tracker.Circuit; var way = Line(now);
-            // (standing, as at the start, it can take a turn right ahead)
+            // (standing, as at the start, it can take a turn right ahead: in Cairo the only one before its route left the map was
+            // 19 m on)
             float From() => tracker.ProgressDistance + (car.Speed < 1f ? 3f : 20f);
             var on = CarryOn(way, From(), lines, out int which, out float joinAt);
-            string along = on != null ? routes[which].name : null;
-            if (on == null)
-            {
-                // the map's routes that pass here all end soon: turn off before, by the quickest ways from here to places
-                // 500 m round it, one search a frame. (In Cairo all of them left the map 250 m on, past a side street 19 m
-                // ahead that leads back into the whole network)
-                var here = now.GetRoutePoint(tracker.ProgressDistance + 5f); var turns = new List<(List<Vector3> lane, float length)>();
-                var seen = new System.Text.StringBuilder();
-                for (int k = 0; k < 8; k++)
-                {
-                    var to = here.position + Quaternion.Euler(0f, k * 45f, 0f) * Vector3.forward * 500f;
-                    var l = CoupledSim.Maps.MapRoutes.ShortestPath(_lines, new System.Numerics.Vector3(here.position.x, here.position.y - lift, here.position.z),
-                        new System.Numerics.Vector3(here.direction.x, 0f, here.direction.z), new System.Numerics.Vector3(to.x, 0f, to.z), OsmMap.Current.Info.LeftHandTraffic)
-                        .Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
-                    int back = TurnsBackAt(l);
-                    if (back >= 0) l.RemoveRange(back + 1, l.Count - back - 1);
-                    float length = 0f;
-                    for (int i = 1; i < l.Count; i++) length += Vector3.Distance(l[i - 1], l[i]);
-                    seen.Append($", {k * 45}: {(l.Count < 2 ? CoupledSim.Maps.MapRoutes.Why : $"{length:F0} m")}");
-                    if (tracker.ProgressDistance + length > now.OpenLength + 100f) turns.Add((l, length));
-                    yield return null;
-                    if (tracker == null || car == null || tracker.Circuit != now) yield break;
-                }
-                foreach (var (l, length) in turns.OrderByDescending(t => t.length))
-                {
-                    var lane = CorrectLane(l);
-                    EaseBends(lane);
-                    on = CarryOn(way, From(), new[] { lane }, out _, out joinAt);
-                    along = "a way of its own";
-                    seen.Append($"; the one of {length:F0} m {(on != null ? $"leaves the route {joinAt - tracker.ProgressDistance:F0} m ahead" : "does not run along its lane")}");
-                    if (on != null) break;
-                    yield return null;
-                    if (tracker == null || car == null || tracker.Circuit != now) yield break;
-                }
-                if (TrafficCar.DebugTraffic) Debug.Log($"TrafficDebug: ways off {now.name}, {now.OpenLength - tracker.ProgressDistance:F0} m before its end, by direction{seen}");
-            }
             if (on == null)
             {
                 Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on and no way goes on from it");
@@ -1969,7 +1934,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             route.name = $"{now.name.Split(" and on")[0]} and on {++changes}";
             route.GetRoutePoint(0f);
             car.ChangeRoute(route);
-            Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on: it goes on along {along} from {joinAt - tracker.ProgressDistance:F0} m ahead, {route.OpenLength - tracker.ProgressDistance:F0} m to drive");
+            Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on: it goes on along {routes[which].name} from {joinAt - tracker.ProgressDistance:F0} m ahead, {route.OpenLength - tracker.ProgressDistance:F0} m to drive");
             yield return null;
         }
     }
