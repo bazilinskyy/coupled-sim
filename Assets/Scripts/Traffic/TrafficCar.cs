@@ -1047,8 +1047,8 @@ public class TrafficCar : MonoBehaviour
     /// <summary>
     /// How far (m, to the right positive) a car moves over from its place across its lane, <paramref name="across"/>, for
     /// something fixed too near its way ahead. The lanes are laid clear of posts and walls for a car 1.8 m wide (MapTraffic.
-    /// KeepLaneClear, then smoothed), and a wider one's last check stopped it for good: in Cusco a car 2.1 m wide stood 70 s
-    /// at a sign's post 1.08 m beside its lane's line, in a street 5 m wide, with the participant's car behind it. Its way is
+    /// KeepLaneClear, then smoothed), and a wider one's last check, or one's that cuts inside its line in a bend, stopped it for
+    /// good: in Cusco the participant's car stood 68 s of 75 behind a car held by a sign's post at a corner. Its way is
     /// looked at every metre, once, from 2 s and 8 m ahead; a driver sees the post and steers past it.
     /// </summary>
     float RoundFixed(float across)
@@ -1056,8 +1056,7 @@ public class TrafficCar : MonoBehaviour
         if (_circuit == null || _tracker == null) return 0f;
         if (_laneDelta != 0 || _pass != 0f) { _narrows.Clear(); _narrowsSeen = -1f; return 0f; }
         float s = _tracker.ProgressDistance, hl = VehicleLength / 2f, hw = VehicleWidth / 2f;
-        // (put elsewhere on its route, or at a different place across its lane: from here again)
-        bool placed = _narrowsLast < 0f || Mathf.Abs(s - _narrowsLast) > 20f;
+        // (put elsewhere on its route: from here again)
         if (_narrowsSeen < s || _narrowsSeen > s + 80f || s < _narrowsLast - 5f) { _narrows.Clear(); _narrowsSeen = s; }
         _narrowsLast = s;
         for (float to = s + hl + 8f + 2f * Speed; _narrowsSeen < to; _narrowsSeen += 1f)
@@ -1066,7 +1065,12 @@ public class TrafficCar : MonoBehaviour
             if (_endsRoute > 0 && at > _circuit.OpenLength - 1f) break;
             var p = RidePoint(at, across); var f = Flat(p - RidePoint(Mathf.Max(0f, at - 0.5f), across));
             if (f.sqrMagnitude < 1e-6f) continue;
-            float shift = ShiftClear(p, f.normalized, hl + 0.15f, hw + FixedSide + 0.03f, 0.5f, transform);
+            f.Normalize();
+            float turn = Vector3.SignedAngle(Flat(_circuit.GetRoutePoint(Mathf.Max(0f, at - hl)).direction), Flat(_circuit.GetRoutePoint(at + hl).direction), Vector3.up);
+            float cut = BendCut(hl, turn);
+            float shift = ShiftClear(p + Vector3.Cross(Vector3.up, f) * (cut / 2f), f, hl + 0.15f, hw + FixedSide + 0.03f + Mathf.Abs(cut) / 2f, 0.5f, transform);
+            // (no room for that too: at least clear by its line)
+            if (shift == 0f && cut != 0f) shift = ShiftClear(p, f, hl + 0.15f, hw + FixedSide + 0.03f, 0.5f, transform);
             if (shift == 0f) continue;
             // (moving over at 0.6 m/s, and its body a little behind that)
             _narrows.Add((at - 4f - (1f + Mathf.Abs(shift) / 0.6f) * Mathf.Max(2f, Speed), at + 1f, shift));
@@ -1079,21 +1083,16 @@ public class TrafficCar : MonoBehaviour
             if (s > n.to) { _narrows.RemoveAt(i); continue; }
             if (s >= n.from && Mathf.Abs(n.shift) > Mathf.Abs(most)) most = n.shift;
         }
-        // (just placed there, at the start or by the recycler: over already, as it has no way to steer over before it. The
-        // car in Cusco was placed with its front 0.1 m short of the post)
-        if (placed && most != 0f)
-        {
-            var d = Flat(_circuit.GetRoutePoint(s).direction);
-            if (d.sqrMagnitude > 1e-6f)
-            {
-                LateralRight = across + most;
-                var by = Vector3.Cross(Vector3.up, d.normalized) * most;
-                transform.position += by;
-                if (_rb != null) _rb.position = transform.position;
-            }
-        }
         return most;
     }
+
+    /// <summary>
+    /// How far (m, to the right positive) the side of a car of this half length comes inside its lane's line in a bend that
+    /// turns by <paramref name="turn"/> degrees (to the right positive) over the car's length: half length squared over twice
+    /// the radius, at most 0.4 m. (In Cusco a car turning right stood 70 s with its side against a sign's post 1.28 m inside
+    /// its line, clear of it by the line alone.)
+    /// </summary>
+    public static float BendCut(float hl, float turn) => Mathf.Clamp(hl * turn * Mathf.Deg2Rad / 4f, -0.4f, 0.4f);
 
     /// <summary>
     /// The least move to one side (m, to the right positive, up to <paramref name="most"/> in steps of 0.1 m) with which a

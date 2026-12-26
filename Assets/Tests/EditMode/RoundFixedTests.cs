@@ -51,6 +51,18 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void ACarCutsInsideItsLineInABend()
+        {
+            var cut = Type.GetType("TrafficCar, Assembly-CSharp", true).GetMethod("BendCut");
+            float Cut(float turn) => (float)cut.Invoke(null, new object[] { 2.2f, turn });
+            Assert.AreEqual(0f, Cut(0f));
+            // (a corner of 8 m radius: 31.5 degrees over the car's 4.4 m)
+            Assert.That(Cut(31.5f), Is.InRange(0.28f, 0.32f));
+            Assert.That(Cut(-31.5f), Is.InRange(-0.32f, -0.28f));
+            Assert.AreEqual(0.4f, Cut(90f), 1e-4f);
+        }
+
+        [Test]
         public void TheGrassBesideARoadIsNotAWall()
         {
             Box("Green areas", new Vector3(1.6f, 0.3f, 1f), new Vector3(1.2f, 0.6f, 10f));
