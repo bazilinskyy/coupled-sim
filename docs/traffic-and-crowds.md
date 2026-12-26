@@ -105,7 +105,8 @@ themselves.
 
 Every vehicle and rider checks its path before it moves and stops before touching anyone or anything. Drivers indicate
 before turns at junctions and lane changes, take turns in streets too narrow for two, and back up out of deadlocks (also when one of the two stands by its rules for the other in its path, not only when both are held by their last check).
-Pedestrians step round vehicles standing across their way. Streets, cycle paths and footways that run through a
+Pedestrians step round vehicles standing across their way. A rider that has stood 5 s for a vehicle that waits for it in turn rides
+round it, on the side with room (up to 2.2 m across its path). Streets, cycle paths and footways that run through a
 building (OpenStreetMap's `tunnel=building_passage`, as De Zaale under the TU/e's Atlas) are open, lined with walls and a
 ceiling. `-debugCollisions` logs every contact between moving agents, and with fixed objects, as `CollisionAudit:`
 lines; a vehicle's box for fixed objects is pitched with it, so on a steep road the ground beside it does not count.
