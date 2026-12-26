@@ -206,6 +206,7 @@ public partial class OsmMapGenerator
             {
                 float across = 2f * (TrunkReach(kind, height, broad) + 0.25f);
                 var by = earth.lossyScale;
+                earth.localPosition = new Vector3(0f, earth.localPosition.y, 0f);
                 earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
             }
         }

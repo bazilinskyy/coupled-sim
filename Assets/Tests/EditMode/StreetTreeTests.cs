@@ -129,7 +129,7 @@ namespace CoupledSim.Tests
                 float Near(Bounds b) => t.position.z > 0 ? b.min.z : -b.max.z;
                 Assert.Greater(Near(t.GetComponent<CapsuleCollider>().bounds), 4.1f, $"{t.position}: the trunk, beside a carriageway 8 m wide");
                 var earth = t.Find("Ground");
-                if (earth != null) Assert.Greater(Near(earth.GetComponent<Renderer>().bounds), 3.95f, $"{t.position}: the earth round it");
+                if (earth != null) Assert.Greater(Mathf.Abs(earth.position.z) - earth.lossyScale.x / 2f, 3.95f, $"{t.position}: the earth round it");
             }
         }
 
