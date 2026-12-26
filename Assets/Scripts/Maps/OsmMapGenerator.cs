@@ -161,7 +161,7 @@ public partial class OsmMapGenerator
 
     /// <summary>A detail texture for flat roofs (multiplied by two over the photo: 0.5 is no change): gravel grains
     /// of a few millimetres to a few centimetres, and faint blotches of bitumen.</summary>
-    static Texture2D RoofGrain() => Tex("roof_grain_detail", 256, (x, y, r) =>
+    static Texture2D RoofGrain() => DetailTex("roof_grain_detail", 256, (x, y, r) =>
     {
         float g = 0.5f + ((float)r.NextDouble() - 0.5f) * 0.22f;
         // (blotches: a smooth pattern over the tile, seamless)
@@ -204,11 +204,17 @@ public partial class OsmMapGenerator
         return m;
     }
 
-    static Texture2D Tex(string name, int size, Func<int, int, System.Random, Color> pixel)
+    static Texture2D Tex(string name, int size, Func<int, int, System.Random, Color> pixel) => Tex(name, size, false, pixel);
+
+    /// <summary>A detail map (multiplied by two over a surface: 0.5 is no change). It holds factors, not colours, so it is
+    /// read as stored: as an sRGB texture its 0.5 is 0.21 in linear light, and the surface lies at 43% of its colour.</summary>
+    static Texture2D DetailTex(string name, int size, Func<int, int, System.Random, Color> pixel) => Tex(name, size, true, pixel);
+
+    static Texture2D Tex(string name, int size, bool linear, Func<int, int, System.Random, Color> pixel)
     {
         if (_textures.TryGetValue(name, out var t) && t != null) return t;
         var rng = new System.Random(name.GetHashCode());
-        t = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = name, wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
+        t = new Texture2D(size, size, TextureFormat.RGBA32, true, linear) { name = name, wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
         var px = new Color[size * size];
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) px[y * size + x] = pixel(x, y, rng);
         t.SetPixels(px);
@@ -2187,7 +2193,7 @@ public partial class OsmMapGenerator
                     // up close: real paving (the photo of concrete tiles in grey, Resources/paving_detail), 1.8 m a tile; the
                     // aerial photo gives the colour
                     var pavingDetail = _noPhotoWalls ? null : Resources.Load<Texture2D>("paving_detail");
-                    groundMat.SetTexture("_DetailAlbedoMap", pavingDetail != null ? pavingDetail : Tex("ground_detail", 256, (x, y, r) =>
+                    groundMat.SetTexture("_DetailAlbedoMap", pavingDetail != null ? pavingDetail : DetailTex("ground_detail", 256, (x, y, r) =>
                     {
                         float v = 0.5f + ((float)r.NextDouble() - 0.5f) * 0.16f;
                         if (r.NextDouble() < 0.004) v -= 0.12f;   // grit
@@ -4148,7 +4154,7 @@ public partial class OsmMapGenerator
 
     /// <summary>A seamless 256 x 256 field of large-scale wear: tone that drifts by a few percent, darker stains and
     /// lighter worn patches (multiplied by two over a surface: 0.5 is no change).</summary>
-    static Texture2D MacroTex() => Tex("surface_macro_variation", 256, (x, y, r) =>
+    static Texture2D MacroTex() => DetailTex("surface_macro_variation", 256, (x, y, r) =>
     {
         float u = 2f * Mathf.PI * x / 256f, v = 2f * Mathf.PI * y / 256f, g = 0.5f;
         // (integer frequencies on the torus: it repeats without a seam)

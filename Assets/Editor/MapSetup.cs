@@ -106,6 +106,9 @@ public static class MapSetup
         {
             var ni = (TextureImporter)AssetImporter.GetAtPath(dir + n + "_normal.jpg");
             if (ni.textureType != TextureImporterType.NormalMap) { ni.textureType = TextureImporterType.NormalMap; ni.SaveAndReimport(); }
+            // (detail maps hold factors around 0.5, not colours: read as sRGB they darken the walls to 43%)
+            var di = (TextureImporter)AssetImporter.GetAtPath(dir + n + "_detail.jpg");
+            if (di.sRGBTexture) { di.sRGBTexture = false; di.SaveAndReimport(); }
         }
         var assets = AssetDatabase.LoadAssetAtPath<MapAssets>("Assets/Resources/MapAssets.asset");
         assets.WallDetail = names.Select(n => AssetDatabase.LoadAssetAtPath<Texture2D>(dir + n + "_detail.jpg")).ToArray();
