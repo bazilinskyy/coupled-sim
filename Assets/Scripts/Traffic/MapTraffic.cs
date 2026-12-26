@@ -1892,7 +1892,119 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         automation.SpeedLimitFactor = AutopilotFixed ? 0f : 1f;
         ps.ActivatePlayerAICar();
         me.gameObject.AddComponent<MapRouteRecycler>().Recycle = false;   // (it stops at its route's end)
+        if (!best.name.StartsWith("Route to ")) StartCoroutine(CarryOnAtRouteEnd(tracker));
         Debug.Log($"MapTraffic: autopilot at {AutopilotKmh} km/h{(AutopilotFixed ? "" : " in town, the speed limit on faster roads")} on {best.name} from {bestD:F0} m, at {start.position} (the participant was at {at})");
+    }
+
+    /// <summary>
+    /// The participant's car drives on where its route ends: before the end it changes over to another of the map's routes
+    /// that runs along the same lane there and goes on (<see cref="CarryOn"/>). Most routes near the participants go some
+    /// 500 m (LocalRoutes) and the car starts part of the way along one: of the benchmark's 40 drives, 24 started with under
+    /// 500 m left (45 s at 40 km/h), and in three the car stood at its route's end, in the middle of a street, for the
+    /// rest of the drive. Where none of them goes on (in Luang Prabang the street leaves the map with no turn before it) it
+    /// stops. A destination (RouteToDestination) is an end.
+    /// </summary>
+    IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker)
+    {
+        // (AutomatedDriving adds the traffic model when it starts)
+        TrafficCar car = null;
+        while (tracker != null && !(tracker.TryGetComponent(out car) && car.Model != null)) yield return null;
+        const float lift = 0.2f;   // (MakeCircuit's: the lanes' points are that much lower)
+        List<Vector3> Line(WaypointCircuit r) => r.waypointList.items.Select(w => w.position - Vector3.up * lift).ToList();
+        var routes = Routes.Where(r => r != null && r.waypointList?.items != null).ToList();
+        var lines = routes.Select(Line).ToList();
+        int changes = 0;
+        while (tracker != null && car != null && tracker.Circuit != null)
+        {
+            var now = tracker.Circuit; var way = Line(now);
+            // (standing, as at the start, it can take a turn right ahead: in Cairo the only one before its route left the map was
+            // 19 m on)
+            float From() => tracker.ProgressDistance + (car.Speed < 1f ? 3f : 20f);
+            var on = CarryOn(way, From(), lines, out int which, out float joinAt);
+            if (on == null)
+            {
+                Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on and no way goes on from it");
+                yield break;
+            }
+            // (as late as it can: on its own route up to 50 m before the place)
+            while (tracker != null && tracker.Circuit == now && tracker.ProgressDistance < joinAt - 50f) yield return new WaitForSeconds(0.5f);
+            if (tracker == null || car == null || tracker.Circuit != now) yield break;
+            EaseBends(on);
+            var route = MakeCircuit(on, 950 + changes);
+            route.name = $"{now.name.Split(" and on")[0]} and on {++changes}";
+            route.GetRoutePoint(0f);
+            car.ChangeRoute(route);
+            Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on: it goes on along {routes[which].name} from {joinAt - tracker.ProgressDistance:F0} m ahead, {route.OpenLength - tracker.ProgressDistance:F0} m to drive");
+            yield return null;
+        }
+    }
+
+    /// <summary>
+    /// A way that goes on past its end along one of <paramref name="routes"/>: up to a point where that route runs in the same
+    /// lane (within 0.6 m, the same way) and then along it, moved over onto it in 10 m. The one that goes furthest is
+    /// taken, its further way counted up to 600 m, so that as much as possible of the way itself is kept
+    /// (<paramref name="joinAt"/>: how far along it the change is; not before <paramref name="from"/> m). Null when none goes
+    /// on 100 m further than the way itself.
+    /// </summary>
+    public static List<Vector3> CarryOn(List<Vector3> way, float from, IReadOnlyList<List<Vector3>> routes, out int which, out float joinAt)
+    {
+        which = -1; joinAt = 0f;
+        if (way == null || way.Count < 2) return null;
+        static float[] Along(List<Vector3> l)
+        {
+            var a = new float[l.Count];
+            for (int i = 1; i < l.Count; i++) a[i] = a[i - 1] + Vector3.Distance(l[i - 1], l[i]);
+            return a;
+        }
+        static Vector3 Way(List<Vector3> l, int i) => Flat(l[Mathf.Min(i + 1, l.Count - 1)] - l[Mathf.Max(i - 1, 0)]).normalized;
+        const float cell = 3f;
+        static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
+        var along = Along(way);
+        var cells = new Dictionary<long, List<int>>();
+        for (int i = 0; i < way.Count; i++)
+        {
+            if (along[i] < from) continue;
+            var k = Key(Mathf.FloorToInt(way[i].x / cell), Mathf.FloorToInt(way[i].z / cell));
+            if (!cells.TryGetValue(k, out var l)) cells[k] = l = new List<int>();
+            l.Add(i);
+        }
+        float best = along[way.Count - 1] + 100f; int bi = -1, bj = -1; var beside = Vector3.zero;
+        for (int r = 0; r < routes.Count; r++)
+        {
+            var o = routes[r];
+            if (o == null || o.Count < 2) continue;
+            var ao = Along(o);
+            for (int j = 0; j < o.Count; j++)
+            {
+                float further = Mathf.Min(600f, ao[o.Count - 1] - ao[j]);
+                if (further < 100f) break;
+                int cx = Mathf.FloorToInt(o[j].x / cell), cz = Mathf.FloorToInt(o[j].z / cell);
+                for (int x = cx - 1; x <= cx + 1; x++)
+                    for (int z = cz - 1; z <= cz + 1; z++)
+                    {
+                        if (!cells.TryGetValue(Key(x, z), out var l)) continue;
+                        foreach (int i in l)
+                        {
+                            if (along[i] + further <= best || Mathf.Abs(way[i].y - o[j].y) > 1f) continue;
+                            var d = Way(way, i); var gap = Flat(way[i] - o[j]);
+                            float ahead = Vector3.Dot(gap, d); var side = gap - d * ahead;
+                            if (Mathf.Abs(ahead) > 1.2f || side.magnitude > 0.6f || Vector3.Dot(d, Way(o, j)) < 0.97f) continue;
+                            best = along[i] + further; which = r; bi = i; bj = j; beside = side;
+                        }
+                    }
+            }
+        }
+        if (bi < 0) return null;
+        joinAt = along[bi];
+        var on = way.GetRange(0, bi + 1);
+        var ab = Along(routes[which]);
+        for (int j = bj + 1; j < routes[which].Count; j++)
+        {
+            // (not a point level with the last one, or behind it)
+            if (on.Count == bi + 1 && Vector3.Dot(Flat(routes[which][j] - way[bi]), Way(way, bi)) < 0.5f) continue;
+            on.Add(routes[which][j] + beside * Mathf.Clamp01(1f - (ab[j] - ab[bj]) / 10f));
+        }
+        return on;
     }
 
     /// <summary>The route from <paramref name="at"/> to destination=lat,lon (-destination) by the quickest way through the
