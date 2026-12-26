@@ -161,7 +161,7 @@ public partial class OsmMapGenerator
 
     /// <summary>A detail texture for flat roofs (multiplied by two over the photo: 0.5 is no change): gravel grains
     /// of a few millimetres to a few centimetres, and faint blotches of bitumen.</summary>
-    static Texture2D RoofGrain() => Tex("roof_grain_detail", 256, (x, y, r) =>
+    static Texture2D RoofGrain() => DetailTex("roof_grain_detail", 256, (x, y, r) =>
     {
         float g = 0.5f + ((float)r.NextDouble() - 0.5f) * 0.22f;
         // (blotches: a smooth pattern over the tile, seamless)

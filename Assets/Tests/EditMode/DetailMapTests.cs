@@ -7,7 +7,7 @@ using UnityEngine;
 namespace CoupledSim.Tests
 {
     /// <summary>Detail maps are multiplied by two over a surface, so 0.5 must stay 0.5: read as sRGB it is 0.21 in linear
-    /// light, and pavements, lawns and walls lay at 43% of their colour.</summary>
+    /// light, and pavements, lawns, walls and flat roofs lay at 43% of their colour.</summary>
     public class DetailMapTests
     {
         static Type Find(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).First(t => t != null);
@@ -18,9 +18,10 @@ namespace CoupledSim.Tests
             Assert.IsFalse(t.isDataSRGB, $"{t.name}: a detail map holds factors, not colours");
         }
 
-        [Test]
-        public void TheWearOfTheGroundIsNotReadAsColour() =>
-            IsFactors((Texture2D)Find("OsmMapGenerator").GetMethod("MacroTex", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null));
+        [TestCase("MacroTex")]    // the wear of the ground
+        [TestCase("RoofGrain")]   // the gravel of flat roofs under the aerial photo
+        public void GeneratedDetailIsNotReadAsColour(string method) =>
+            IsFactors((Texture2D)Find("OsmMapGenerator").GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null));
 
         [Test]
         public void TheGrainOfThePhotoGroundIsNotReadAsColour() => IsFactors(Resources.Load<Texture2D>("paving_detail"));
