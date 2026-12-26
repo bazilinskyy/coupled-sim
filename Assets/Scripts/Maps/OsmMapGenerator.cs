@@ -2070,6 +2070,8 @@ public partial class OsmMapGenerator
             waterPolys.Add(poly);
         }
         var waterIndex = new WaterIndex(waterPolys);
+        // (what stands along the roads that run on beyond the map's data: into the data, before anything is built from them)
+        PlanOutskirts(waterIndex);
 
         float h = HalfSize + 40;
         var ground = new MeshBuilder();
@@ -2230,6 +2232,7 @@ public partial class OsmMapGenerator
             Emit(world, "Ground", ground, paved, true);
         }
 
+        EmitOutskirtsGround(world, h, waterIndex, grass, gravel, Mat("Pavement outskirts", new Color(0.68f, 0.66f, 0.64f), 0.12f, pavingTex), asphalt);
         EmitFarGround(world, h, gy, !_data.Ways.Any(w => w.Tag("building") != null));
         EmitHorizon(world);
 
@@ -2623,7 +2626,7 @@ public partial class OsmMapGenerator
                             var (pt, dir) = Geometry2D.PointAt(piece, d);
                             var n = new V2(dir.Y, -dir.X) * (both && k % 2 == 1 ? -1f : 1f);
                             var lp = pt + n * (width / 2 + PostFromEdge(w, 0.4f));
-                            if (Inside(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
+                            if (InsideOrOutskirts(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
@@ -2891,10 +2894,10 @@ public partial class OsmMapGenerator
             foreach (var b in bag) foreach (var v in b.V) realCells.Add(((long)Mathf.FloorToInt(v.x / 30f) << 32) ^ (uint)Mathf.FloorToInt(v.z / 30f));
         }
         bool RealHere(V2 q) => realCells.Contains(((long)Mathf.FloorToInt(q.X / 30f) << 32) ^ (uint)Mathf.FloorToInt(q.Y / 30f));
-        foreach (var w in bag != null && Area == null ? Enumerable.Empty<OsmWay>() : _data.Ways.Where(w => w.IsClosed && w.Tag("building") != null))
+        foreach (var w in _data.Ways.Where(w => w.IsClosed && w.Tag("building") != null && (bag == null || Area != null || IsOutskirts(w))))
         {
             var poly = Line(w);
-            if (poly.Count < 4 || !poly.Any(Inside)) continue;
+            if (poly.Count < 4 || !IsOutskirts(w) && !poly.Any(Inside)) continue;
             if (realCells != null && poly.Any(RealHere)) continue;
             poly.RemoveAt(poly.Count - 1);
             if (Terrain != null)
@@ -3129,7 +3132,7 @@ public partial class OsmMapGenerator
             }
             foreach (var n in _data.Nodes.Values.Where(n => n.Tag("natural") == "tree"))
             {
-                if (!_pos.TryGetValue(n.Id, out var p) || !Inside(p)) continue;
+                if (!_pos.TryGetValue(n.Id, out var p) || !Inside(p) && n.Id > OutskirtsId) continue;
                 if (registered.Count > 0 && NearRegistered(p)) continue;
                 p = OffCarriageway(p);
                 int pick = rng.Next(_assets.Trees.Length); float yaw = (float)rng.NextDouble() * 360f;
@@ -3218,7 +3221,7 @@ public partial class OsmMapGenerator
                     if (side[i] == V2.Zero || side[i + 1] == V2.Zero) continue;
                     V2 ai = pts[i] + side[i] * (sgn * inner), ao = pts[i] + side[i] * (sgn * outer);
                     V2 bi = pts[i + 1] + side[i + 1] * (sgn * inner), bo = pts[i + 1] + side[i + 1] * (sgn * outer);
-                    if (!Inside(ao) && !Inside(bo)) continue;
+                    if (!InsideOrOutskirts(ao) && !InsideOrOutskirts(bo)) continue;
                     if (water != null && water.Any && (water.Inside(ao) || water.Inside(bo))) continue;
                     Quad(ai, inY, ao, outY, bo, outY, bi, inY);
                     quads++;
@@ -4382,6 +4385,7 @@ public partial class OsmMapGenerator
         float last = reach - Mathf.Min(-x0, Mathf.Min(x1, Mathf.Min(-z0, z1)));   // (the ring that reaches `reach` on every side)
         while (rings[rings.Count - 1] * 1.6f < last) rings.Add(rings[rings.Count - 1] * 1.6f);
         rings.Add(last);
+        _fgRings = rings;
         // points along each side: 10 m apart where the inner edge follows the terrain, else a few
         int nx = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((x1 - x0) / 10f), 4, 400) : 4;
         int nz = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((z1 - z0) / 10f), 4, 400) : 4;
@@ -4433,6 +4437,18 @@ public partial class OsmMapGenerator
     {
         if (!_fgFollows) return 0f;
         return 1f - Mathf.SmoothStep(0f, 1f, FarGroundOut(x, z) / 1500f);
+    }
+
+    List<float> _fgRings;
+    /// <summary>For a corner of the far ground: the nearest point of the map's edge, and how far out the rings of corners
+    /// before and after its own lie (0, 0: on the edge itself).</summary>
+    public (Vector2 edge, float before, float after) FarGroundRing(float x, float z)
+    {
+        float d = Mathf.Max(Mathf.Max(_fgX0 - x, x - _fgX1), Mathf.Max(_fgZ0 - z, z - _fgZ1));   // (the rings are squares)
+        var edge = new Vector2(Mathf.Clamp(x, _fgX0, _fgX1), Mathf.Clamp(z, _fgZ0, _fgZ1));
+        if (_fgRings == null || d < 1f) return (edge, 0f, 0f);
+        int k = 0; while (k + 1 < _fgRings.Count && _fgRings[k] < d - 0.5f) k++;
+        return (edge, Mathf.Max(0f, _fgRings[Math.Max(0, k - 1)]), _fgRings[Math.Min(_fgRings.Count - 1, k + 1)]);
     }
 
     /// <summary>How far a scene point lies outside the far ground's hole (m; 0 inside).</summary>
