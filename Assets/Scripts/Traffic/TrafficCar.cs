@@ -1079,10 +1079,10 @@ public class TrafficCar : MonoBehaviour
         float shift = WayRound(_roundPath, _roundBodies, 1.5f, past, 0.35f + 0.15f + 0.05f, 2.2f, (at, i) =>
         {
             var g = MapTraffic.SeenGroundAt(at);
-            return (g == MapTraffic.Ground.Road || g == MapTraffic.Ground.Cycle || g == MapTraffic.Ground.Pavement) && !MapTraffic.FixedNear(at, 0.5f, 0.5f);
+            return (g == MapTraffic.Ground.Road || g == MapTraffic.Ground.Cycle || g == MapTraffic.Ground.Paving || g == MapTraffic.Ground.Pavement) && !MapTraffic.FixedNear(at, 0.5f, 0.5f);
         });
         if (shift == 0f) return;
-        _dodge = shift; _dodgeOf = h.position; _dodgeUntil = Time.time + 15f; _rounding = h; RidersRound++;
+        _dodge = shift; _dodgeOf = _roundPath[Mathf.Min(_roundPath.Count - 1, Mathf.CeilToInt(past / 0.5f))].at; _dodgeUntil = Time.time + 15f; _rounding = h; RidersRound++;
         if (DebugTraffic) Debug.Log($"TrafficDebug: {name} rides round {h.name}, which waits for it, {shift:F1} m across its path, at ({transform.position.x:F1},{transform.position.z:F1})");
     }
     static readonly List<(Vector3 at, Vector3 way)> _roundPath = new List<(Vector3, Vector3)>();
