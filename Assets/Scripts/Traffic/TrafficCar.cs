@@ -2663,6 +2663,7 @@ public class TrafficCar : MonoBehaviour
             sb.Append($"; oncoming {c.name} at {Vector3.Dot(d, fwd):F0} m, {Vector3.Dot(d, Vector3.Cross(Vector3.up, fwd)):F1} m right, heading {Vector3.SignedAngle(-fwd, Flat(c.fwd), Vector3.up):F0}°, slip {slip:F0}°{(c.tc != null ? " [" + c.tc.LeaderDescription + "]" : "")}");
         }
         Debug.Log($"TrafficDebug: participant t={Time.time:F1} at ({me.x:F1},{me.z:F1}) heading {Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg:F0} v={Speed:F1} off={LaneOffset():F2} {LeaderDescription}{sb}");
+        if (Speed < 0.5f && Holder != null) Debug.Log($"TrafficDebug: participant's queue t={Time.time:F1}: {QueueAhead(this)}");
     }
     internal static readonly bool DebugTraffic = System.Array.IndexOf(CommandLine.Args, "-debugTraffic") >= 0;
     static readonly string DebugCar = System.Array.IndexOf(CommandLine.Args, "-debugCar") is var dci && dci >= 0 && dci + 1 < CommandLine.Args.Length ? CommandLine.Args[dci + 1] : null;
@@ -2673,6 +2674,22 @@ public class TrafficCar : MonoBehaviour
     /// into a cyclist standing beside it, with nothing logged of what pushed it.</summary>
     static readonly Dictionary<Transform, Vector3> _lastPos = new Dictionary<Transform, Vector3>();
     static int _slides;
+    /// <summary>What a standing vehicle waits for, down the queue to its head: each vehicle with what holds it, up to 25
+    /// ("ring": the last one waits for one of them), so a stand of the participant's car has its cause in the log.</summary>
+    static string QueueAhead(TrafficCar t)
+    {
+        var sb = new System.Text.StringBuilder();
+        var seen = new HashSet<TrafficCar>();
+        for (int i = 0; i < 25 && t != null; i++)
+        {
+            if (!seen.Add(t)) { sb.Append($" <- ring {t.name}"); break; }
+            sb.Append(i == 0 ? "" : " <- ").Append($"{t.name} ({t.transform.position.x:F0},{t.transform.position.z:F0}) {t.Speed:F1} m/s: {t.LeaderDescription}");
+            var h = t.Speed < 0.5f ? t.Holder : null;
+            if (h == null || !h.TryGetComponent(out t)) break;
+        }
+        return sb.ToString();
+    }
+
     static void DebugSlides()
     {
         float dt = Time.deltaTime; if (dt <= 1e-4f) return;
