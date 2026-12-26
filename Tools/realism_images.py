@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Realism images: compares rendered dashcam-like frames of each city map with real dashcam frames of the same city,
 and gives every map numbers that should fall as the simulator gets more realistic (feature distance, class mix) or move
-towards the real ones (sense of place, told apart, low-level look).
+towards the real ones (sense of place, told apart, low-level look), and what is in the street: people and vehicles as
+an object detector counts them.
 
     ~/realism-bench/.venv/bin/python realism_images.py --real DIR --sim DIR --out DIR [--previous report.json]
         [--device cuda|cpu] [--maps Eindhoven,NewYork] [--batch 8]
@@ -25,8 +26,12 @@ FEATURE_MODEL = "facebook/dinov2-base"
 SEGMENT_MODEL = "nvidia/segformer-b2-finetuned-cityscapes-1024-1024"
 FEATURE_SIZE = (518, 294)       # width, height: 37 x 21 patches of 14 px, close to 16:9
 SEGMENT_SIZE = (1024, 576)
+DETECT_MODEL = "PekingU/rtdetr_v2_r50vd"    # RT-DETRv2, trained on COCO
+DETECT_SIZE = (640, 640)        # width, height, as it was trained (the picture is stretched, the same on both sides)
+DETECT_SCORE = 0.5              # a box counts from this confidence
+MAX_BOXES = 100                 # kept per frame, the surest first
 STATS_WIDTH = 480
-CACHE_VERSION = "2"             # raise when a model, a size or a per-frame measure changes
+CACHE_VERSION = "3"             # raise when a model, a size or a per-frame measure changes
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 MIN_FREE_GB = 3                 # less free video memory than this: use the processor
 PRESENT = 0.005                 # a frame "has" people or vehicles above this pixel share
@@ -37,6 +42,14 @@ GROUPS = (("road", (0,)), ("pavement", (1,)), ("building", (2, 3, 4)), ("street 
           ("vegetation", (8, 9)), ("sky", (10,)), ("people", (11, 12)), ("vehicles", (13, 14, 15, 16, 17, 18)))
 GROUP_NAMES = [n for n, _ in GROUPS]
 STATS = ("luminance", "contrast", "colourfulness", "saturation", "edge_density")
+# the road users counted, with the names a COCO detector may give them
+KINDS = (("persons", ("person",)), ("bicycles", ("bicycle",)), ("motorcycles", ("motorcycle", "motorbike")),
+         ("cars", ("car",)), ("buses", ("bus",)), ("trucks", ("truck",)))
+KIND_NAMES = [n for n, _ in KINDS]
+# how near a road user is, by the height of its box as a share of the compared picture's: a standing person some
+# 40 m or more away is "far" (under 8%), within some 15 m "near" (20% and more)
+SIZES = (("far", 0.0), ("middle", 0.08), ("near", 0.20))
+SIZE_NAMES = [n for n, _ in SIZES]
 
 
 # ---- the measures (pure functions) ----
@@ -117,6 +130,36 @@ def total_variation(p, q):
     return float(0.5 * np.abs(np.asarray(p) - np.asarray(q)).sum())
 
 
+def box_array(found, height):
+    """The detections of a frame, (label, score, top, bottom) each, as a MAX_BOXES x 3 array of (kind, score, box
+    height as a share of the picture's), surest first; rows without a box have kind -1. Other labels are left out."""
+    kind_of = {label: k for k, (_, labels) in enumerate(KINDS) for label in labels}
+    rows = [(kind_of[label], score, min(max((bottom - top) / height, 0.0), 1.0))
+            for label, score, top, bottom in found if label in kind_of and score >= DETECT_SCORE]
+    rows.sort(key=lambda r: -r[1])
+    out = np.zeros((MAX_BOXES, 3), np.float32)
+    out[:, 0] = -1
+    if rows:
+        out[:len(rows[:MAX_BOXES])] = rows[:MAX_BOXES]
+    return out
+
+
+def street_counts(boxes):
+    """N x MAX_BOXES x 3 boxes to N x kinds counts and N x sizes counts."""
+    kind, height = boxes[..., 0], boxes[..., 2]
+    kinds = np.stack([(kind == k).sum(1) for k in range(len(KINDS))], axis=1)
+    edges = [low for _, low in SIZES] + [np.inf]
+    sizes = np.stack([((kind >= 0) & (height >= lo) & (height < hi)).sum(1) for lo, hi in zip(edges, edges[1:])], axis=1)
+    return kinds, sizes
+
+
+def mix_distance(sim, real):
+    """How different two sets of mean counts per kind are (Bray-Curtis): 0 the same, 1 nothing in common. Both too
+    few or too many of a kind and the wrong kinds count; the common kinds count most."""
+    total = sum(sim) + sum(real)
+    return float(sum(abs(a - b) for a, b in zip(sim, real)) / total) if total else 0.0
+
+
 def image_stats(rgb):
     """STATS of an H x W x 3 uint8 image: luminance and contrast on 0..1, colourfulness as Hasler and Suesstrunk
     (on 0..255), mean HSV saturation, mean Sobel gradient magnitude of the grey image."""
@@ -174,7 +217,8 @@ class Models:
     def __init__(self, device):
         os.environ.setdefault("HF_HOME", str(Path("~/realism-bench/hf").expanduser()))
         import torch
-        from transformers import AutoModel, SegformerForSemanticSegmentation
+        from transformers import (AutoImageProcessor, AutoModel, AutoModelForObjectDetection,
+                                  SegformerForSemanticSegmentation)
         if device != "cpu":
             free = torch.cuda.mem_get_info()[0] / 2**30 if torch.cuda.is_available() else 0
             if free < MIN_FREE_GB:
@@ -190,9 +234,11 @@ class Models:
         self.torch, self.device = torch, device
         self.features = AutoModel.from_pretrained(FEATURE_MODEL).to(device).eval()
         self.segment = SegformerForSemanticSegmentation.from_pretrained(SEGMENT_MODEL).to(device).eval()
+        self.boxes_of = AutoImageProcessor.from_pretrained(DETECT_MODEL)
+        self.detect = AutoModelForObjectDetection.from_pretrained(DETECT_MODEL).to(device).eval()
 
     def run(self, images):
-        """Embeddings (unit length), 19 class shares and STATS of a batch of PIL images."""
+        """Embeddings (unit length), 19 class shares, STATS and boxes (box_array) of a batch of PIL images."""
         from PIL import Image
         torch = self.torch
         images = [view(im) for im in images]
@@ -208,16 +254,26 @@ class Models:
             shares = np.stack([torch.bincount(c.flatten(), minlength=19).cpu().numpy() / c.numel() for c in classes])
         small = (STATS_WIDTH, STATS_WIDTH * 9 // 16)
         stats = np.array([image_stats(np.asarray(im.resize(small, Image.LANCZOS))) for im in images])
-        return emb, shares, stats
+        a = np.stack([np.asarray(im.resize(DETECT_SIZE, Image.BICUBIC), np.float32) for im in images]) / 255
+        with torch.inference_mode():
+            found = self.detect(pixel_values=torch.from_numpy(a).permute(0, 3, 1, 2).to(self.device))
+        found = self.boxes_of.post_process_object_detection(found, threshold=DETECT_SCORE,
+                                                             target_sizes=[(im.height, im.width) for im in images])
+        label = self.detect.config.id2label
+        boxes = [box_array([(label[int(c)], float(p), float(b[1]), float(b[3]))
+                            for c, p, b in zip(f["labels"], f["scores"], f["boxes"])], im.height)
+                 for f, im in zip(found, images)]
+        return emb, shares, stats, boxes
 
 
 def per_frame(paths, cache_file, device, batch):
-    """{path: (embedding, class shares, stats)}, from the cache where the file has not changed. A frame that cannot be
+    """{path: (embedding, class shares, stats, boxes)}, from the cache where the file has not changed. A frame that cannot be
     read (broken, or removed since it was listed) is left out, so one bad file does not cost a night's run."""
     cache = {}
     if cache_file.exists():
         z = np.load(cache_file, allow_pickle=False)
-        cache = {str(k): v for k, v in zip(z["keys"], zip(z["emb"], z["shares"], z["stats"]))}
+        if "boxes" in z:    # (a cache from before the boxes: everything in it is computed again)
+            cache = {str(k): v for k, v in zip(z["keys"], zip(z["emb"], z["shares"], z["stats"], z["boxes"]))}
     keys = {}
     for p in paths:
         try:
@@ -238,7 +294,8 @@ def per_frame(paths, cache_file, device, batch):
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache_file.with_name(cache_file.stem + ".tmp.npz")
         np.savez(tmp, keys=np.array(live), emb=np.stack([cache[k][0] for k in live]),
-                 shares=np.stack([cache[k][1] for k in live]), stats=np.stack([cache[k][2] for k in live]))
+                 shares=np.stack([cache[k][1] for k in live]), stats=np.stack([cache[k][2] for k in live]),
+                 boxes=np.stack([cache[k][3] for k in live]))
         os.replace(tmp, cache_file)
 
     if todo:
@@ -289,10 +346,15 @@ def mean_or_none(v):
     return float(v.mean()) if len(v) else None
 
 
-def look(shares, stats):
-    """Mean group shares, share of frames with people and with vehicles, and mean STATS of a set of frames."""
+def look(shares, stats, boxes):
+    """Mean group shares, share of frames with people and with vehicles, mean STATS, and of the road users of a set of
+    frames the mean count per frame of each kind, the share of frames with one, and the mean count of each size."""
     g = group_shares(shares)
-    return {"shares": dict(zip(GROUP_NAMES, g.mean(0).tolist())),
+    kinds, sizes = street_counts(boxes)
+    return {"count": dict(zip(KIND_NAMES, kinds.mean(0).tolist())),
+            "seen": dict(zip(KIND_NAMES, (kinds > 0).mean(0).tolist())),
+            "size": dict(zip(SIZE_NAMES, sizes.mean(0).tolist())),
+            "shares": dict(zip(GROUP_NAMES, g.mean(0).tolist())),
             "present": {n: float((g[:, GROUP_NAMES.index(n)] > PRESENT).mean()) for n in ("people", "vehicles")},
             "stats": dict(zip(STATS, stats.mean(0).tolist()))}
 
@@ -300,6 +362,7 @@ def look(shares, stats):
 def add_differences(entry):
     """The differences of entry["real"] and entry["sim"], as look() gives them."""
     r, s = entry["real"], entry["sim"]
+    entry["street_distance"] = mix_distance([s["count"][n] for n in KIND_NAMES], [r["count"][n] for n in KIND_NAMES])
     entry["share_difference"] = {n: s["shares"][n] - r["shares"][n] for n in GROUP_NAMES}
     entry["share_distance"] = total_variation([s["shares"][n] for n in GROUP_NAMES],
                                               [r["shares"][n] for n in GROUP_NAMES])
@@ -336,8 +399,8 @@ def compare(real_files, sim_files, maps, data):
             e[name + "_ceiling"] = float((ceil < r).mean()) if len(ceil) else None
         e["p_real"] = None if p_real[1] is None else mean_or_none(p_real[1][at:at + len(sim_files[m])])
         at += len(sim_files[m])
-        e["real"] = look(take(real_files[m], 1), take(real_files[m], 2))
-        e["sim"] = look(take(sim_files[m], 1), take(sim_files[m], 2))
+        e["real"] = look(take(real_files[m], 1), take(real_files[m], 2), take(real_files[m], 3))
+        e["sim"] = look(take(sim_files[m], 1), take(sim_files[m], 2), take(sim_files[m], 3))
         add_differences(e)
         report["maps"][m] = e
 
@@ -393,6 +456,40 @@ def biggest_differences(e, before):
     return ", ".join(out)
 
 
+def size_shares(side):
+    """"far/middle/near" of a look()'s boxes in per cent."""
+    total = sum(side["size"].values())
+    return "/".join("%.0f" % (100 * side["size"][n] / total) for n in SIZE_NAMES) if total else "-"
+
+
+def street_table(report, previous, order):
+    """The lines of report.md on what is in the street."""
+    old = (previous or {}).get("maps", {})
+    pooled, was = report["pooled"], (previous or {}).get("pooled", {})
+
+    def row(name, e, b):
+        counts = ["%s / %.1f" % (fmt(e["sim"]["count"][n], b.get("sim", {}).get("count", {}).get(n)),
+                                 e["real"]["count"][n]) for n in KIND_NAMES]
+        return "| %s | %s | %s / %s | %s |" % (name, " | ".join(counts), size_shares(e["sim"]), size_shares(e["real"]),
+                                              fmt(e["street_distance"], b.get("street_distance"), 2))
+
+    lines = ["## What is in the street", "",
+             "Road users per frame, rendered / real, as an object detector counts them.", "",
+             "| map | %s | far/middle/near %% | distance |" % " | ".join(KIND_NAMES),
+             "|---" * (len(KINDS) + 3) + "|"]
+    lines += [row(m, report["maps"][m], old.get(m, {})) for m in order]
+    lines += [row("**all maps**", pooled, was), "",
+              "All maps, share of frames with at least one, rendered / real: %s." % ", ".join(
+                  "%s %s / %.0f%%" % (n, fmt(pooled["sim"]["seen"][n], was.get("sim", {}).get("seen", {}).get(n), 0, True),
+                                      100 * pooled["real"]["seen"][n]) for n in KIND_NAMES),
+              "",
+              "- Distance: between the rendered and the real mean counts per kind (Bray-Curtis; 0 the same, 1 nothing"
+              " in common). Far/middle/near: boxes under 8%, 8 to 20% and over 20% of the compared picture's height.",
+              "- A rider counts as a person, and the vehicle under them as a motorcycle or bicycle. The detector misses"
+              " more in blurred and dim frames, which real ones more often are.", ""]
+    return lines
+
+
 def markdown(report, previous):
     old = (previous or {}).get("maps", {})
     pooled, was = report["pooled"], (previous or {}).get("pooled", {})
@@ -431,6 +528,7 @@ def markdown(report, previous):
               " 1 = always can.",
               "- Mix distance: how different the share of road, sky, buildings and so on is (0 = the same, 1 = nothing"
               " in common). Detail ratio: edges in rendered over real frames (1 is best, below 1 = too smooth).", ""]
+    lines += street_table(report, previous, order)
     return "\n".join(lines)
 
 
@@ -459,7 +557,7 @@ def run(args):
         sys.exit("no map left with readable frames on both sides")
     report = compare(real_files, sim_files, maps, data)
     report = dict({"date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "real": str(args.real),
-                   "sim": str(args.sim), "models": [FEATURE_MODEL, SEGMENT_MODEL]}, **report)
+                   "sim": str(args.sim), "models": [FEATURE_MODEL, SEGMENT_MODEL, DETECT_MODEL]}, **report)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(report, indent=1))
     text = markdown(report, previous)
@@ -502,6 +600,16 @@ def selftest():
               == ["road", "building", "people", "vehicles"])
         grey = np.full((27, 48, 3), 128, np.uint8)
         colour = rng.integers(0, 256, (27, 48, 3), dtype=np.uint8)
+        one = box_array([("car", 0.9, 0, 50), ("motorbike", 0.6, 0, 10), ("person", 0.7, 10, 13), ("dog", 0.9, 0, 50),
+                         ("car", 0.3, 0, 50)], 100)
+        check("boxes: known labels above the score, surest first", one.shape == (MAX_BOXES, 3)
+              and [int(k) for k in one[:4, 0]] == [3, 0, 2, -1] and abs(one[0, 2] - 0.5) < 1e-6)
+        kinds, sizes = street_counts(np.stack([one, box_array([], 100)]))
+        check("road users counted by kind and size", kinds.tolist() == [[1, 0, 1, 1, 0, 0], [0] * 6]
+              and sizes.tolist() == [[1, 1, 1], [0, 0, 0]])
+        check("no more boxes than are kept", len(box_array([("car", 0.9, 0, 10)] * (MAX_BOXES + 5), 100)) == MAX_BOXES)
+        check("mix distance", mix_distance([1, 2], [1, 2]) == 0 and mix_distance([3, 0], [0, 3]) == 1
+              and mix_distance([0, 0], [0, 0]) == 0 and abs(mix_distance([1, 0], [3, 0]) - 0.5) < 1e-9)
         sg, sc = image_stats(grey), image_stats(colour)
         check("grey has no colour, contrast or edges", max(abs(v) for v in sg[1:]) < 1e-9)
         check("coloured noise has all three", sc[2] > 20 and sc[3] > 0.2 and sc[4] > 0.1)
