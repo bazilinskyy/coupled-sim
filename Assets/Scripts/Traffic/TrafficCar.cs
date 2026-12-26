@@ -1057,6 +1057,7 @@ public class TrafficCar : MonoBehaviour
         if (_laneDelta != 0 || _pass != 0f) { _narrows.Clear(); _narrowsSeen = -1f; return 0f; }
         float s = _tracker.ProgressDistance, hl = VehicleLength / 2f, hw = VehicleWidth / 2f;
         // (put elsewhere on its route, or at a different place across its lane: from here again)
+        bool placed = _narrowsLast < 0f || Mathf.Abs(s - _narrowsLast) > 20f;
         if (_narrowsSeen < s || _narrowsSeen > s + 80f || s < _narrowsLast - 5f) { _narrows.Clear(); _narrowsSeen = s; }
         _narrowsLast = s;
         for (float to = s + hl + 8f + 2f * Speed; _narrowsSeen < to; _narrowsSeen += 1f)
@@ -1077,6 +1078,19 @@ public class TrafficCar : MonoBehaviour
             var n = _narrows[i];
             if (s > n.to) { _narrows.RemoveAt(i); continue; }
             if (s >= n.from && Mathf.Abs(n.shift) > Mathf.Abs(most)) most = n.shift;
+        }
+        // (just placed there, at the start or by the recycler: over already, as it has no way to steer over before it. The
+        // car in Cusco was placed with its front 0.1 m short of the post)
+        if (placed && most != 0f)
+        {
+            var d = Flat(_circuit.GetRoutePoint(s).direction);
+            if (d.sqrMagnitude > 1e-6f)
+            {
+                LateralRight = across + most;
+                var by = Vector3.Cross(Vector3.up, d.normalized) * most;
+                transform.position += by;
+                if (_rb != null) _rb.position = transform.position;
+            }
         }
         return most;
     }
