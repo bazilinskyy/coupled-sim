@@ -2995,7 +2995,7 @@ public partial class OsmMapGenerator
             if (groundMbs[i].V.Count > 0) { var m = _groundMat(i); Emit(buildings, "Buildings " + m.name, groundMbs[i], m, true); }
         if (_shopMb.V.Count > 0) Emit(buildings, "Buildings shop fronts", _shopMb, ShopMaterial(), true);
         EmitCanopies(buildings);
-        Debug.Log($"OsmMap: {ShopFronts} shop fronts ({ShopsFilledIn} where no business is mapped), {Canopies} awnings and canopies over them, {ShopsUnderGround} left out on slopes");
+        if (ShopFronts > 0) Debug.Log($"OsmMap: {ShopFronts} shop fronts ({ShopsFilledIn} where no business is mapped), {Canopies} awnings and canopies over them, {ShopsUnderGround} left out on slopes");
         Emit(buildings, "Cornices", cornices, Mat("Cornice", new Color(0.72f, 0.7f, 0.66f), 0.15f), false);
         if (_realColumns.V.Count > 0)
         {
