@@ -5266,6 +5266,7 @@ public partial class OsmMapGenerator
                 _parkedCars.Add((car, c.yaw)); ParkedCarCount++;
                 NumberPlates.Fit(car, prefab.name, NumberPlates.For(_map), new System.Random(ParkedCarCount * 7919 + 17), Quaternion.Euler(0f, c.yaw, 0f));
             }
+        OutOfTurns(ruleCars, new V2(0.9f, 2.2f)); OutOfTurns(mopeds, new V2(0.35f, 0.9f));
         // the vehicles parked by rule, each by its place (whatever else is on the map), those nearest the centre
         if (assets != null && assets.ParkedCars != null && assets.ParkedCars.Length > 0)
             foreach (var c in ruleCars.OrderBy(c => c.p.LengthSquared()).Take(MaxRuleCars))
@@ -5283,7 +5284,7 @@ public partial class OsmMapGenerator
                 var go = Place(assets.ParkedMopeds[(int)(ParkRoll(m.p, 6) * assets.ParkedMopeds.Length)], m.p, m.yaw, "Parked moped");
                 if (go != null) { _parkedMopeds.Add(go); ParkedMopedCount++; }
             }
-        if (RuleParkedCars + ParkedMopedCount > 0) Debug.Log($"OsmMap: {RuleParkedCars} cars and {ParkedMopedCount} mopeds parked by rule along {_ruleParking.Count(k => k.Value.left || k.Value.right)} streets whose parking OpenStreetMap does not give");
+        if (RuleParkedCars + ParkedMopedCount > 0) Debug.Log($"OsmMap: {RuleParkedCars} cars and {ParkedMopedCount} mopeds parked by rule along {_ruleParking.Count(k => k.Value.left || k.Value.right)} streets whose parking OpenStreetMap does not give ({ParkedLeftOutOfTurns} places left free for vehicles turning)");
         if (assets != null && assets.ParkedBicycles != null && assets.ParkedBicycles.Length > 0)
             foreach (var b in bikes.OrderBy(b => b.p.Length()).Take(MaxParkedBicycles))
             { Place(assets.ParkedBicycles[rng.Next(assets.ParkedBicycles.Length)], b.p, b.yaw, "Parked bicycle"); ParkedBicycleCount++; }

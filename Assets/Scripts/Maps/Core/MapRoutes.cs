@@ -188,6 +188,77 @@ public static class MapRoutes
         return routes;
     }
 
+    /// <summary>
+    /// The lanes of every way through the junctions (straight on and each turn of up to 120°), <paramref name="reach"/> m
+    /// before and after, as <see cref="Build"/>'s routes run there: what a vehicle standing at the kerb near a corner must
+    /// leave free (the routes themselves are a choice of these, made when the traffic starts).
+    /// </summary>
+    /// <param name="at">Which junctions (null: all).</param>
+    public static IEnumerable<List<Vector3>> JunctionLanes(IList<RoadLine> roads, bool leftHandTraffic, Func<Vector3, bool> at = null, float reach = 40f)
+    {
+        var ids = new Dictionary<long, int>(); var pos = new List<Vector3>();
+        var outs = new List<List<Edge>>(); var ins = new List<List<Edge>>();   // (ins: the point each edge comes from)
+        int Node(Vector3 p)
+        {
+            var k = Key(p);
+            if (!ids.TryGetValue(k, out var i)) { i = pos.Count; ids[k] = i; pos.Add(p); outs.Add(new List<Edge>()); ins.Add(new List<Edge>()); }
+            return i;
+        }
+        void Add(int a, int b, int r) { outs[a].Add(new Edge { To = b, Road = r }); ins[b].Add(new Edge { To = a, Road = r }); }
+        for (int r = 0; r < roads.Count; r++)
+        {
+            var l = roads[r].Line;
+            if (l == null || l.Count < 2) continue;
+            int prev = Node(l[0]);
+            for (int i = 1; i < l.Count; i++)
+            {
+                int cur = Node(l[i]);
+                if (cur == prev) continue;
+                Add(prev, cur, r);
+                if (!roads[r].OneWay) Add(cur, prev, r);
+                prev = cur;
+            }
+        }
+        // on along the road from an edge, by the straightest way, until it is long enough
+        void Along(List<List<Edge>> graph, int from, Edge e, List<int> nodes, List<int> rs)
+        {
+            float len = 0f; var seen = new HashSet<int> { from };
+            while (true)
+            {
+                nodes.Add(e.To); rs.Add(e.Road); seen.Add(e.To);
+                len += Vector3.Distance(pos[from], pos[e.To]);
+                if (len >= reach) return;
+                var d = Flat(pos[e.To] - pos[from]); float best = 60f; Edge next = default; bool any = false;
+                foreach (var o in graph[e.To])
+                {
+                    var q = Flat(pos[o.To] - pos[e.To]);
+                    if (seen.Contains(o.To) || q.LengthSquared() < 1e-4f || d.LengthSquared() < 1e-4f) continue;
+                    float angle = Angle(d, q) + (o.Road == e.Road ? 0f : 15f);
+                    if (angle < best) { best = angle; next = o; any = true; }
+                }
+                if (!any) return;
+                from = e.To; e = next;
+            }
+        }
+        for (int n = 0; n < pos.Count; n++)
+        {
+            var arms = new HashSet<int>(); foreach (var e in outs[n]) arms.Add(e.To); foreach (var e in ins[n]) arms.Add(e.To);
+            if (arms.Count < 3 || (at != null && !at(pos[n]))) continue;
+            foreach (var i in ins[n])
+                foreach (var o in outs[n])
+                {
+                    var din = Flat(pos[n] - pos[i.To]); var dout = Flat(pos[o.To] - pos[n]);
+                    if (o.To == i.To || din.LengthSquared() < 1e-4f || dout.LengthSquared() < 1e-4f || Angle(din, dout) > 120f) continue;
+                    var before = new List<int>(); var beforeRoads = new List<int>();
+                    Along(ins, n, i, before, beforeRoads);
+                    before.Reverse(); beforeRoads.Reverse();
+                    before.Add(n);
+                    Along(outs, n, o, before, beforeRoads);
+                    yield return Smooth(Offset(before, beforeRoads, pos, roads, leftHandTraffic));
+                }
+        }
+    }
+
     /// <summary>How far to the driver's side of a one-way road's centre line its traffic drives: in the outer lane (of two
     /// and more), else in the middle of a narrow road and a quarter of the width over on a wide one.</summary>
     public static float OneWayLane(float width, int lanes) => lanes >= 2 ? width / 2f - width / (2f * lanes) : width >= 6.6f ? width / 4f : 0f;

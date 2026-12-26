@@ -181,6 +181,54 @@ public partial class OsmMapGenerator
         }
     }
 
+    /// <summary>Vehicles of the rule left out because one turning at a junction drives there.</summary>
+    public int ParkedLeftOutOfTurns;
+
+    /// <summary>
+    /// Of the places of parked vehicles (their middle and heading; <paramref name="half"/> their width and length, halved)
+    /// those a vehicle turning at a junction needs taken out: its lane cuts the corner (it is rounded for what a car can
+    /// steer) further from the junction than <see cref="NoParkingPlaces"/> reaches on a wide or slanting one. A car parked
+    /// 1.7 m beside such a lane held London's traffic for a minute.
+    /// </summary>
+    void OutOfTurns(List<(V2 p, float yaw)> places, V2 half)
+    {
+        if (places.Count == 0) return;
+        const float cell = 8f;
+        (int, int) Cell(float x, float z) => (Mathf.FloorToInt(x / cell), Mathf.FloorToInt(z / cell));
+        var by = new Dictionary<(int, int), List<int>>(); var near = new HashSet<(int, int)>();
+        for (int i = 0; i < places.Count; i++)
+        {
+            var c = Cell(places[i].p.X, places[i].p.Y);
+            if (!by.TryGetValue(c, out var l)) by[c] = l = new List<int>();
+            l.Add(i);
+            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) near.Add((c.Item1 + x, c.Item2 + z));
+        }
+        var lines = Roads.Where(r => !r.NoThroughTraffic).Select(r => new MapRoutes.RoadLine { Line = r.Line.Select(p => new System.Numerics.Vector3(p.x, p.y, p.z)).ToList(), Width = r.Width, OneWay = r.OneWay,
+            ParkLeft = r.ParkLeft, ParkRight = r.ParkRight, BusLeft = r.BusLeft, BusRight = r.BusRight, SpeedKmh = r.SpeedLimitKmh, Lanes = r.Lanes, Shift = r.Shift, TurnLanes = r.TurnLanes }).ToList();
+        var taken = new HashSet<int>();
+        foreach (var lane in MapRoutes.JunctionLanes(lines, _map.LeftHandTraffic, p => near.Contains(Cell(p.X, p.Z))))
+            for (int i = 0; i < lane.Count; i++)
+            {
+                var c = Cell(lane[i].X, lane[i].Z); var at = new V2(lane[i].X, lane[i].Z);
+                // (half a car and 0.1 m beside the line, up to 0.8 m more where it bends: the body sweeps wider than its middle)
+                var din = lane[i] - lane[Math.Max(0, i - 3)]; var dout = lane[Math.Min(lane.Count - 1, i + 3)] - lane[i];
+                float bend = Vector3.Angle(new Vector3(din.X, 0f, din.Z), new Vector3(dout.X, 0f, dout.Z));
+                float clear = 1.1f + 0.8f * Mathf.Clamp01(bend / 45f);
+                for (int x = -1; x <= 1; x++)
+                    for (int z = -1; z <= 1; z++)
+                        if (by.TryGetValue((c.Item1 + x, c.Item2 + z), out var l))
+                            foreach (int k in l)
+                            {
+                                if (taken.Contains(k)) continue;
+                                float a = places[k].yaw * Mathf.Deg2Rad; var fwd = new V2(Mathf.Sin(a), Mathf.Cos(a)); var d = at - places[k].p;
+                                float beyond = Math.Max(0f, Math.Abs(V2.Dot(d, fwd)) - half.Y), beside = Math.Max(0f, Math.Abs(d.X * fwd.Y - d.Y * fwd.X) - half.X);
+                                if (beyond * beyond + beside * beside < clear * clear) taken.Add(k);
+                            }
+            }
+        ParkedLeftOutOfTurns += taken.Count;
+        for (int i = places.Count - 1; i >= 0; i--) if (taken.Contains(i)) places.RemoveAt(i);
+    }
+
     // a number from 0 to 1 that belongs to a place on the map (to 10 cm): the same every run
     static float ParkRoll(V2 p, int salt)
     {

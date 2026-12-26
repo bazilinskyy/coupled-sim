@@ -88,6 +88,40 @@ namespace CoupledSim.Tests
             Assert.AreEqual(0, Count(Build(StreetXml(tags)), "RuleParkedCars"));
         }
 
+        // a street 5.5 m wide (cars park on its right, south) that a slanting one-way street leaves at x = 0, 35° to the right:
+        // a car turning into it follows its kerb for a long way
+        [Test]
+        public void NoCarStandsWhereOthersTurn()
+        {
+            string xml = FormattableString.Invariant($"<osm><bounds minlat=\"{Lat - 0.002}\" minlon=\"{Lon - 0.003}\" maxlat=\"{Lat + 0.002}\" maxlon=\"{Lon + 0.003}\"/>") +
+                Node(1, -100, 0) + Node(2, 0, 0) + Node(3, 100, 0) + Node(4, 82, -57) +
+                "<way id=\"10\"><nd ref=\"1\"/><nd ref=\"2\"/><nd ref=\"3\"/>" + Tag("highway", "residential") + OneWay + "</way>" +
+                "<way id=\"11\"><nd ref=\"2\"/><nd ref=\"4\"/>" + Tag("highway", "residential") + OneWay + "</way></osm>";
+            var gen = Build(xml);
+            var cars = Parked("Parked car").Select(t => t.position).ToList();
+            Assert.Greater(cars.Count, 6);
+            var routes = TypeNamed("CoupledSim.Maps.MapRoutes"); var lineType = TypeNamed("CoupledSim.Maps.MapRoutes+RoadLine");
+            var lines = Array.CreateInstance(lineType, 2); int n = 0;
+            foreach (var r in (IEnumerable)gen.GetType().GetField("Roads").GetValue(gen))
+            {
+                object l = Activator.CreateInstance(lineType);
+                void Set(string f, object v) => lineType.GetField(f).SetValue(l, v);
+                var pts = new List<System.Numerics.Vector3>();
+                foreach (Vector3 p in (IEnumerable)r.GetType().GetField("Line").GetValue(r)) pts.Add(new System.Numerics.Vector3(p.x, p.y, p.z));
+                Set("Line", pts); Set("Width", r.GetType().GetField("Width").GetValue(r)); Set("OneWay", true); Set("ParkRight", Flag(r, "ParkRight")); Set("ParkLeft", Flag(r, "ParkLeft"));
+                lines.SetValue(l, n++);
+            }
+            int lanes = 0;
+            foreach (List<System.Numerics.Vector3> lane in (IEnumerable)routes.GetMethod("JunctionLanes").Invoke(null, new object[] { lines, false, null, 40f }))
+            {
+                lanes++;
+                foreach (var q in lane)
+                    foreach (var c in cars)
+                        Assert.Greater(new Vector2(q.X - c.x, q.Z - c.z).magnitude, 1.95f, $"{c}: in the lane of the ways through the junction at {q}");
+            }
+            Assert.AreEqual(2, lanes, "straight on and the turn");
+        }
+
         [Test]
         public void MixesFitTheCountry()
         {
