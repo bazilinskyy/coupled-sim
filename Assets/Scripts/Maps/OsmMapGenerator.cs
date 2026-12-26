@@ -2013,7 +2013,8 @@ public partial class OsmMapGenerator
             GroundPhoto(asphalt, "asphalt", 4f, new Color(0.78f, 0.78f, 0.85f)); GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
             GroundPhoto(red, "cycle_red", 4f, Color.white);
             GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.75f, 1.8f, 1.9f));
-            GroundPhoto(paving, "paving", 1.5f, new Color(1.0f, 1.1f, 1.25f));
+            // (as bright as the asphalt beside it, as in dashcam frames of real cities: measured per surface over the road's)
+            GroundPhoto(paving, "paving", 1.5f, new Color(0.7f, 0.77f, 0.87f));
             MacroVariation(paving, 1.8f); MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
             GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.68f, 0.66f, 0.62f));
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
@@ -2281,7 +2282,7 @@ public partial class OsmMapGenerator
                 // classes' borders (the photo itself, blurred, with its cars and shadows, looked smeared at eye level)
                 var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
                 if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                { GroundPhoto(paved, "paving", 4f, new Color(0.95f, 1.03f, 1.15f)); MacroVariation(paved, 1.8f); }
+                { GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f)); MacroVariation(paved, 1.8f); }
                 Emit(world, "Ground", ground, paved, true);
                 if (Aerial.Classes != null)
                 {
@@ -2302,7 +2303,7 @@ public partial class OsmMapGenerator
         {
             var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
             if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                GroundPhoto(paved, "paving", 4f, new Color(0.95f, 1.03f, 1.15f));
+                GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f));
             Emit(world, "Ground", ground, paved, true);
         }
 
