@@ -890,6 +890,8 @@ public static class SmokeTest
         var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
         var prev = cam.targetTexture;
         cam.targetTexture = rt;
+        // (a camera made for this picture: as the screen would show it; the game's own cameras are set up already)
+        if (cam.name == "SmokeTestCamera") UrpCameraSetup.LikeTheScreen(cam);
         if (PlanarWaterReflection.Instance != null) PlanarWaterReflection.Instance.RenderFor(cam);
         cam.Render();
         cam.targetTexture = prev;
