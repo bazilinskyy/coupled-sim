@@ -18,8 +18,10 @@ import argparse, datetime, fcntl, gzip, json, math, os, random, re, shutil, subp
 from pathlib import Path
 
 # the camera: at a dashcam's height over the front of the car (no bonnet or cabin in the picture, which differ from
-# one real recording to the next), with a wide lens as theirs: 70° vertical, about 100° across
-CAMERA = "dashcam=rel:0,1.3,2.2,0,2,70"
+# car to car in real footage and are cut off there too), 70° vertical, tilted 10° up as real dashcams are: in CROWD's
+# frames the road begins 70% down the picture and the sky ends at 47% (medians); at 10° up the rendered views have
+# them at 66% and 45%, at 2° down they had them at 51% and 33%
+CAMERA = "dashcam=rel:0,1.3,2.2,0,-10,70"
 SIZE = "960x540"
 FPS = 10                       # frames rendered per game second (the simulation steps with them: 0.1 s steps)
 WARM_UP = 8                    # game seconds before the recording (traffic has set off, the car is at speed)
