@@ -1087,8 +1087,8 @@ public class TrafficCar : MonoBehaviour
     }
 
     /// <summary>Whether a vehicle moves over in its lane for something fixed (RoundFixed): a car or a van. A bus or a lorry
-    /// swings out wide of its lane in a bend, and along its lane a straight box as long as it touches something in every one:
-    /// moved over for that, an articulated bus in Stellenbosch ended 4 m beside its lane and backed into a cyclist.</summary>
+    /// swings out wide of its lane in a bend, and a straight box of its length along the lane touches something there that it
+    /// does not.</summary>
     public static bool MovesOver(float length, bool articulated) => !articulated && length <= 7f;
 
     /// <summary>
