@@ -1048,6 +1048,16 @@ public class TrafficCar : MonoBehaviour
         if (DebugTraffic && RiderDodges <= 20) Debug.Log($"TrafficDebug: {name} moves {_dodge:F2} m across its path round {_guardWhat} at ({b.center.x:F1},{b.center.z:F1}), {along:F1} m ahead, from ({transform.position.x:F1},{transform.position.z:F1})");
     }
 
+    /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed) or a vehicle (RideRound), 0
+    /// once it is past it.</summary>
+    float Dodge()
+    {
+        if (_dodgeOf == null) return 0f;
+        if (Time.time > _dodgeUntil || Vector3.Dot(Flat(_dodgeOf.Value - transform.position), Flat(transform.forward).normalized) < -1f)
+        { _dodgeOf = null; _dodge = 0f; return 0f; }
+        return _dodge;
+    }
+
     Transform _rounding; float _nextRound;
     /// <summary>-debugTraffic: riders that rode round a vehicle standing in their way that waited for them.</summary>
     public static int RidersRound;
@@ -1123,16 +1133,6 @@ public class TrafficCar : MonoBehaviour
             if (Clear(-d)) return -d;
         }
         return 0f;
-    }
-
-    /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed) or a vehicle (RideRound), 0
-    /// once it is past it.</summary>
-    float Dodge()
-    {
-        if (_dodgeOf == null) return 0f;
-        if (Time.time > _dodgeUntil || Vector3.Dot(Flat(_dodgeOf.Value - transform.position), Flat(transform.forward).normalized) < -1f)
-        { _dodgeOf = null; _dodge = 0f; return 0f; }
-        return _dodge;
     }
     /// <summary>Physics steps in which the last check slowed a vehicle (-debugTraffic reports them).</summary>
     public static int GuardFrames;
