@@ -57,9 +57,10 @@ namespace CoupledSim.Tests
         [Test]
         public void AnOvercastDayIsDaylight()
         {
-            // an overcast afternoon: much brighter than a clear evening with the sun low, not brighter than a clear noon
+            // an overcast afternoon: much brighter than a clear evening with the sun low, about as bright as a clear one
             Assert.Greater(Road(40f, 0.85f), Road(5f, 0f) * 1.5f);
-            Assert.Less(Road(40f, 0.85f), Road(60f, 0f));
+            Assert.Less(Road(40f, 0.85f), Road(40f, 0f) * 1.4f);
+            Assert.Greater(Road(40f, 0.85f), Road(40f, 0f) * 0.7f);
             Assert.Greater(Haze(40f).r, 0.8f, "a bright grey sky");
         }
 

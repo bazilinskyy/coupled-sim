@@ -18,7 +18,7 @@ public static class Daylight
 
     /// <summary>The sky's light (linear) by day: the blue sky's, with the light back from sunlit walls and roads, and the
     /// overcast sky's, which is all there is under cloud.</summary>
-    static readonly Color ClearSkyLight = new Color(0.75f, 0.87f, 1.15f), CloudSkyLight = new Color(2.05f, 2.2f, 2.5f);
+    static readonly Color ClearSkyLight = new Color(0.75f, 0.87f, 1.15f), CloudSkyLight = new Color(2.6f, 2.8f, 3.15f);
 
     /// <summary>0 with the sun on the horizon or below, 1 from <see cref="HighSun"/> degrees up, rising smoothly.</summary>
     public static float Factor(float elevation) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(LowSun, HighSun, elevation));
@@ -34,7 +34,7 @@ public static class Daylight
     /// of night and twilight) with the sun on the horizon or below, the daytime values with the sun up. <paramref name="wet"/>: how dull the clouds are, 0..1 (rain, snowfall, fog).</summary>
     public static Color SkyLight(Color low, float elevation, float clouds, float wet)
     {
-        var day = Color.Lerp(ClearSkyLight, Color.Lerp(CloudSkyLight, CloudSkyLight * 0.5f, Mathf.Clamp01(wet)), clouds);
+        var day = Color.Lerp(ClearSkyLight, Color.Lerp(CloudSkyLight, CloudSkyLight * 0.4f, Mathf.Clamp01(wet)), clouds);
         var light = Color.Lerp(low.linear, day, Factor(elevation)).gamma;
         light.a = 1f;
         return light;
@@ -44,7 +44,7 @@ public static class Daylight
     /// <see cref="SkyLight"/> (as RenderSettings takes it). At night 0.8. Under a clear sky walls also get the light back
     /// from the sunlit road and the walls across the street, which the ambient light does not compute: without it a wall
     /// in shade was half as bright, against the road, as on real footage. An overcast sky is brightest overhead.</summary>
-    public static float Upright(float elevation, float clouds) => Mathf.Lerp(0.8f, Mathf.Lerp(1.1f, 0.65f, clouds), Factor(elevation));
+    public static float Upright(float elevation, float clouds) => Mathf.Lerp(0.8f, Mathf.Lerp(1.15f, 0.55f, clouds), Factor(elevation));
 
     /// <summary>The grey of an overcast sky and of the haze under it: a bright grey under a dry sky by day, duller under
     /// rain, snow and fog, and at dusk as <paramref name="low"/>.</summary>
