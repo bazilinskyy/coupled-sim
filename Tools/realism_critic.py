@@ -97,6 +97,8 @@ def look(name, folder, a, light):
         except subprocess.TimeoutExpired:
             last = "timed out"
             continue
+        except OSError as e:    # (the model's program is not there or cannot be run: the map is listed as not looked at)
+            return {"error": "%s: %s" % (a.claude, e)}
         last = (r.stdout or r.stderr).strip()
         got = parse(r.stdout)
         if got:
@@ -123,9 +125,19 @@ def markdown(report, previous):
         e, b = done[m], old.get(m, {}).get("marks", {})
         lines.append("| %s | %s | %d |" % (m, " | ".join(fmt(e["marks"][k], b.get(k)) for k in MARKS), len(e["faults"])))
     if done:
-        was = (previous or {}).get("mean", {})
-        lines.append("| **all maps** | %s | %d |" % (" | ".join(fmt(report["mean"][k], was.get(k)) for k in MARKS),
+        # the change of the mean over the maps marked in both runs only: a map that is new, gone or failed in one of
+        # them would move the mean without any picture having changed
+        both = [m for m in done if all(k in old.get(m, {}).get("marks", {}) for k in MARKS)]
+
+        def change(k):
+            if not both:
+                return None
+            return report["mean"][k] - sum(done[m]["marks"][k] - old[m]["marks"][k] for m in both) / len(both)
+
+        lines.append("| **all maps** | %s | %d |" % (" | ".join(fmt(report["mean"][k], change(k)) for k in MARKS),
                                                     sum(len(e["faults"]) for e in done.values())))
+        if previous and len(both) < len(done):
+            lines += ["", "The change of all maps is over the %d maps marked in both runs." % len(both)]
     for m in sorted(done):
         if done[m]["faults"]:
             lines += ["", "## " + m, ""] + ["- `%s`, %s: %s" % (f["file"], f["where"], f["what"]) for f in done[m]["faults"]]
@@ -166,6 +178,18 @@ def selftest():
                              "mean": {"buildings": 2.0, "clutter": 2.0, "traffic": 4.0, "light": 3.0}})
     check("the report has marks, changes, faults and what failed",
           "| A | 3.0 (+1.0) | 2.0 | 4.0 | 3.0 | 1 |" in text and "- `a.jpg`, left: x" in text and "- B: timed out" in text)
+    same = {"date": "d", "model": "m", "maps": {"A": dict(parse(good), frames=6)},
+            "mean": {"buildings": 3.0, "clutter": 2.0, "traffic": 4.0, "light": 3.0}}
+    before = {"date": "c", "maps": {"A": {"marks": parse(good)["marks"]},
+                                    "T": {"marks": {"buildings": 5, "clutter": 4, "traffic": 4, "light": 5}}},
+              "mean": {"buildings": 4.0, "clutter": 3.0, "traffic": 4.0, "light": 4.0}}
+    check("a map only in the run before does not move the change of all maps",
+          "| **all maps** | 3.0 | 2.0 | 4.0 | 3.0 | 1 |" in markdown(same, before))
+    import argparse as ap
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "A-s0_01.jpg").write_bytes(b"")
+        gone = look("A", Path(t), ap.Namespace(per_drive=1, claude="no-such-program-for-the-critic", model="m", timeout=5), "day")
+    check("a model program that is not there is that map's error, not the run's end", "error" in gone and "no-such-program" in gone["error"])
     print("selftest passed" if ok else "selftest FAILED")
     return 0 if ok else 1
 
