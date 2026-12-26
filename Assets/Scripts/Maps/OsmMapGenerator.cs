@@ -2232,7 +2232,7 @@ public partial class OsmMapGenerator
             Emit(world, "Ground", ground, paved, true);
         }
 
-        EmitOutskirtsGround(world, h, waterIndex, grass, gravel, Mat("Ground", Color.white, 0.12f, pavingTex), asphalt);
+        EmitOutskirtsGround(world, h, waterIndex, grass, gravel, Mat("Pavement outskirts", new Color(0.68f, 0.66f, 0.64f), 0.12f, pavingTex), asphalt);
         EmitFarGround(world, h, gy, !_data.Ways.Any(w => w.Tag("building") != null));
         EmitHorizon(world);
 

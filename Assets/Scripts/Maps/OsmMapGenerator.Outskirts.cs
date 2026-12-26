@@ -12,7 +12,7 @@ using V2 = System.Numerics.Vector2;
 /// above the flat surroundings photo (Wellington, Auckland). Along those stretches this makes
 /// <list type="bullet">
 /// <item>ground: a strip <see cref="OutskirtsReach"/> m to each side at the terrain's height, sloping down to the far ground at
-/// its rim: paving in a dense city, else grass (bare earth in deserts);</item>
+/// its rim: grass (bare earth in deserts);</item>
 /// <item>buildings: the map's own footprints with their kinds and heights, drawn at random and set along the road as far
 /// apart and as far back as the map is built up, also across the end of a road that just stops;</item>
 /// <item>trees between and behind them.</item>
@@ -113,7 +113,7 @@ public partial class OsmMapGenerator
             if (hw == null && !rail && !building) continue;
             var line = Line(w);
             if (!line.Any(p => Out(p) > -30f)) continue;
-            float half = building ? 1.5f : rail ? 5f : CarRoads.Contains(hw) ? RoadWidth(w) / 2f + 2.6f : 2.2f;
+            float half = building ? 1.5f : rail ? 5f : CarRoads.Contains(hw) ? RoadWidth(w) / 2f + 1.8f : 2.2f;
             for (int i = 0; i + 1 < line.Count; i++)
             {
                 int n = Math.Max(1, (int)Math.Ceiling(V2.Distance(line[i], line[i + 1]) / 1.5f));
@@ -155,7 +155,7 @@ public partial class OsmMapGenerator
             var along = new V2(-away.Y, away.X); var mid = front + away * (set + depth / 2f);
             var spots = new List<V2>();
             for (float x = -width / 2f - 1f; x <= width / 2f + 1f; x += 1.5f)
-                for (float z = -depth / 2f - 1f; z <= depth / 2f + 1f; z += 1.5f) spots.Add(mid + along * x + away * z);
+                for (float z = -depth / 2f; z <= depth / 2f + 1f; z += 1.5f) spots.Add(mid + along * x + away * z);
             // (on the level ground: a house on the rim would stand on a bank)
             if (!spots.All(p => Free(p) && (Out(p) < 40f || OutskirtsDistance(p.X, p.Y) < OutskirtsReach - OutskirtsRim))) return false;
             foreach (var p in spots) taken.Add(At(p));
@@ -234,7 +234,7 @@ public partial class OsmMapGenerator
     /// <summary>The setback from the pavement and the gap between houses (least and most, m) and the share of empty plots in
     /// the outskirts, by the share of the map's ground that buildings cover.</summary>
     public static (float setMin, float setMax, float gapMin, float gapMax, float empty) OutskirtsSpacing(float cover) =>
-        cover < 0.15f ? (3f, 12f, 4f, 16f, 0.2f) : cover < 0.3f ? (1f, 5f, 1f, 7f, 0.12f) : (0.3f, 1.2f, 0.5f, 2f, 0.06f);
+        cover < 0.15f ? (3f, 12f, 4f, 16f, 0.2f) : cover < 0.3f ? (1f, 5f, 1f, 7f, 0.12f) : (1.2f, 2.5f, 0.5f, 2f, 0.06f);
 
     /// <summary>Building kinds the outskirts repeat: what lines ordinary streets, not a church, a stadium or a bus shelter.</summary>
     public static bool OutskirtsKind(string kind)
@@ -268,16 +268,28 @@ public partial class OsmMapGenerator
             if (x0 >= -h && x1 <= h && z0 >= -h && z1 <= h) continue;
             if (z0 > -h && z1 < h) { if (x0 < h && x1 > h) x0 = h; if (x0 < -h && x1 > -h) x1 = -h; }
             if (i * OutskirtsCell > -h && (i + 1) * OutskirtsCell < h) { if (z0 < h && z1 > h) z0 = h; if (z0 < -h && z1 > -h) z1 = -h; }
-            if (water != null && water.Any && (water.Inside(new V2(x0, z0)) || water.Inside(new V2(x1, z0)) || water.Inside(new V2(x0, z1)) || water.Inside(new V2(x1, z1)))) continue;
-            const float y = -0.04f;
-            mb.Quad(new Vector3(x0, y, z0), new Vector3(x0, y, z1), new Vector3(x1, y, z1), new Vector3(x1, y, z0),
-                new Vector2(x0, z0) / 4f, new Vector2(x0, z1) / 4f, new Vector2(x1, z1) / 4f, new Vector2(x1, z0) / 4f);
+            void Piece(float ax, float az, float bx, float bz)
+            {
+                const float y = -0.04f;
+                mb.Quad(new Vector3(ax, y, az), new Vector3(ax, y, bz), new Vector3(bx, y, bz), new Vector3(bx, y, az),
+                    new Vector2(ax, az) / 4f, new Vector2(ax, bz) / 4f, new Vector2(bx, bz) / 4f, new Vector2(bx, az) / 4f);
+            }
+            bool Wet(float x, float z) => water != null && water.Any && water.Inside(new V2(x, z));
+            if (!Wet(x0, z0) && !Wet(x1, z0) && !Wet(x0, z1) && !Wet(x1, z1)) { Piece(x0, z0, x1, z1); continue; }
+            // (at a shore in pieces of 1 m, up to the water: whole squares left out were holes along a canal)
+            for (float x = x0; x < x1 - 0.01f; x += 1f)
+                for (float z = z0; z < z1 - 0.01f; z += 1f)
+                {
+                    float bx = Mathf.Min(x + 1f, x1), bz = Mathf.Min(z + 1f, z1);
+                    if (!Wet((x + bx) / 2f, (z + bz) / 2f)) Piece(x, z, bx, bz);
+                }
         }
-        Emit(world, "Ground outskirts", mb, _outskirtsCover >= 0.3f ? paved : Arid(_map.Latitude, _map.Longitude) ? soil : grass, true);
+        Emit(world, "Ground outskirts", mb, Arid(_map.Latitude, _map.Longitude) ? soil : grass, true);
         // (on a map drawn from the national topography the roads' own surfaces are not shown, and the topography ends here)
         if (!TopographyGround) return;
-        var roads = new MeshBuilder(); var left = new List<V2>(); var right = new List<V2>();
-        foreach (var (line, width) in _outskirtsRoads) { Geometry2D.Strip(line, width, 0f, left, right); roads.Strip(left, right, 0.011f, 4f); }
+        var roads = new MeshBuilder(); var pavements = new MeshBuilder(); var left = new List<V2>(); var right = new List<V2>();
+        foreach (var (line, width) in _outskirtsRoads) { Geometry2D.Strip(line, width, 0f, left, right); roads.Strip(left, right, 0.011f, 4f); Geometry2D.Strip(line, width + 5f, 0f, left, right); pavements.Strip(left, right, -0.005f, 4f); }
+        Emit(world, "Pavements outskirts", pavements, paved, false);
         Emit(world, "Roads outskirts", roads, asphalt, false);
     }
 }

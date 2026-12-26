@@ -27,7 +27,7 @@ namespace CoupledSim.Tests
         const double Lat = 19.89, Lon = 102.13;
         static readonly double Half = 0.0015 * 111320;   // (the data: a square of about 167 m to each side)
 
-        static string Map()
+        static string Map(bool dense)
         {
             var s = new StringBuilder(FormattableString.Invariant($"<osm><bounds minlat=\"{Lat - 0.0015}\" minlon=\"{Lon - 0.0015 / Math.Cos(Lat * Math.PI / 180)}\" maxlat=\"{Lat + 0.0015}\" maxlon=\"{Lon + 0.0015 / Math.Cos(Lat * Math.PI / 180)}\"/>"));
             int id = 0;
@@ -47,10 +47,18 @@ namespace CoupledSim.Tests
                 int a = Node(x, z), b = Node(x + 12, z), c = Node(x + 12, z + 9), d = Node(x, z + 9);
                 Way(new[] { a, b, c, d, a }, "building", "yes");
             }
+            // (a dense city: rows of houses close together over the whole square)
+            for (int x = -150; dense && x < 140; x += 14)
+                for (int z = 40; z < 150; z += 12)
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        int a = Node(x, side * z), b = Node(x + 12, side * z), c = Node(x + 12, side * (z + 10)), d = Node(x, side * (z + 10));
+                        Way(new[] { a, b, c, d, a }, "building", "yes");
+                    }
             return s.ToString() + ways + "</osm>";
         }
 
-        object Build()
+        object Build(bool dense = false)
         {
             _terrain = Path.Combine(Path.GetTempPath(), $"outskirts-test-{Guid.NewGuid():N}.height.bin.gz");
             const int n = 121; const float step = 5f;   // (300 m to each side, rising 4 % to the east)
@@ -64,7 +72,7 @@ namespace CoupledSim.Tests
             object info = Activator.CreateInstance(infoType);
             void Set(string f, object v) => infoType.GetField(f).SetValue(info, v);
             Set("Name", "OutskirtsTest"); Set("City", "OutskirtsTest"); Set("Country", "Laos"); Set("Latitude", Lat); Set("Longitude", Lon); Set("TerrainFile", _terrain);
-            var data = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => { try { return a.GetTypes(); } catch { return new Type[0]; } }).First(t => t.Name == "OsmData").GetMethod("Parse").Invoke(null, new object[] { Map() });
+            var data = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => { try { return a.GetTypes(); } catch { return new Type[0]; } }).First(t => t.Name == "OsmData").GetMethod("Parse").Invoke(null, new object[] { Map(dense) });
             var gen = Activator.CreateInstance(TypeNamed("OsmMapGenerator"), info, data, TypeNamed("MapAssets").GetProperty("Instance").GetValue(null));
             _root = new GameObject("OutskirtsTest");
             gen.GetType().GetMethod("Build").Invoke(gen, new object[] { _root.transform });
@@ -77,10 +85,11 @@ namespace CoupledSim.Tests
         static List<RaycastHit> Under(float x, float z) =>
             Physics.RaycastAll(new Vector3(x, 100f, z), Vector3.down, 200f, ~0, QueryTriggerInteraction.Ignore).OrderByDescending(h => h.point.y).ToList();
 
-        [Test]
-        public void TheRoadsBeyondTheMapsDataHaveGroundAndHousesBesideThem()
+        [TestCase(false, TestName = "TheRoadsBeyondAVillagesDataHaveGroundAndHousesBesideThem")]
+        [TestCase(true, TestName = "TheRoadsBeyondADenseCitysDataHaveGroundAndHousesBesideThem")]
+        public void TheRoadsBeyondTheMapsDataHaveGroundAndHousesBesideThem(bool dense)
         {
-            Build();
+            Build(dense);
             // the ground beside the road, all the way out, at the road's height (a little under it)
             for (float x = (float)Half + 60f; x <= 640f; x += 20f)
             {
@@ -103,7 +112,7 @@ namespace CoupledSim.Tests
                     for (float z = 5f; z < 45f; z += 2f)
                         if (Under(x, side * z).Any(h => h.collider.name.StartsWith("Roofs") || h.collider.name.StartsWith("Buildings"))) { built++; break; }
                 }
-                Assert.Greater(built, all / 5, $"metres of the road's {(side < 0 ? "south" : "north")} side with a house (every 2 m)");
+                Assert.Greater(built, dense ? all / 2 : all / 5, $"metres of the road's {(side < 0 ? "south" : "north")} side with a house (every 2 m)");
             }
             for (float x = (float)Half; x <= 640f; x += 2f)
                 foreach (float z in new[] { -2.5f, 0f, 2.5f })
