@@ -3538,14 +3538,21 @@ public class MapRouteRecycler : MonoBehaviour
         {
             var rp = c.GetRoutePoint(s);
             if (NearestParticipant(rp.position, out _) < 40f || !StartClear(rp)) continue;
-            bool taken = false;
-            foreach (var other in Physics.OverlapSphere(rp.position, 6f, ~0, QueryTriggerInteraction.Ignore))
-                if (other.attachedRigidbody != null && other.attachedRigidbody != _rb) { taken = true; break; }
-            if (taken) continue;
+            if (Taken(rp.position, _tc != null ? _tc.VehicleLength : 4.5f, _rb)) continue;
             MoveTo(rp, s);
             MovedOn++;
             return;
         }
+    }
+
+    /// <summary>Whether another vehicle, rider or person is where a vehicle of this length is to be put: within 6 m of its
+    /// middle, or 3 m of its ends where it is longer. (Within 6 m for all, an 18 m bus was put on a cyclist 7 m from its
+    /// middle, in Stellenbosch and in Boulder.)</summary>
+    public static bool Taken(Vector3 middle, float length, Rigidbody self)
+    {
+        foreach (var other in Physics.OverlapSphere(middle, Mathf.Max(6f, length / 2f + 3f), ~0, QueryTriggerInteraction.Ignore))
+            if (other.attachedRigidbody != null && other.attachedRigidbody != self) return true;
+        return false;
     }
 
     void MoveTo(WaypointCircuit.RoutePoint start, float progress)
