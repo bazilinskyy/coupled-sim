@@ -23,22 +23,6 @@ public class SurfacePatternTests
         }
     }
 
-    /// <summary>What the shader multiplies the surface's colour by: two times the texture's value in linear light.</summary>
-    static float MeanFactor(Texture2D t)
-    {
-        var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
-        var old = RenderTexture.active;
-        Graphics.Blit(t, rt);
-        RenderTexture.active = rt;
-        var read = new Texture2D(t.width, t.height, TextureFormat.RGBAFloat, false, true);
-        read.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0);
-        RenderTexture.active = old;
-        RenderTexture.ReleaseTemporary(rt);
-        float mean = 2f * read.GetPixels().Average(c => c.r);
-        UnityEngine.Object.DestroyImmediate(read);
-        return mean;
-    }
-
     [TestCase("road")]
     [TestCase("Slabs")]
     [TestCase("Flags")]
