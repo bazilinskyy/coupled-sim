@@ -1057,6 +1057,7 @@ public partial class OsmMapGenerator
             foreach (var piece in pieces.Values) { var pieceGo = EmitMesh(parent, name, piece, mat, collider); if (first == null) first = pieceGo; }
             return first;
         }
+        if (IsPaint(name)) PaintUvs(mb);
         var mesh = mb.Build(name);
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -1065,7 +1066,7 @@ public partial class OsmMapGenerator
         r.sharedMaterial = mat;
         // (paint has no thickness: the markings lie a few cm over the surface they are painted on, and their shadow on it
         // drew a dark rim along each stripe, so a zebra in Eindhoven looked like slabs laid on the road)
-        if (name.StartsWith("Road markings") || name.StartsWith("Cycle lanes") || name.StartsWith("Zebra crossings") || name.StartsWith("Stop lines")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        if (IsPaint(name) || name.StartsWith("Cycle lanes")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         if (collider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
         go.isStatic = true;
         _emitted.Add(go);
@@ -1975,6 +1976,8 @@ public partial class OsmMapGenerator
         catch (Exception e) { Debug.LogWarning("TerrainHeight: " + e.Message); Terrain = null; }
 
         var asphalt = Mat("Asphalt", Color.white, 0.2f, Tex("asphalt", 256, (x, y, r) => Noise(new Color(0.23f, 0.23f, 0.24f), r, 0.35f)));
+        // (the generated roads' strips: the same asphalt with the wear of their lanes)
+        var laneAsphalt = Mat("Asphalt lanes", Color.white, 0.2f, asphalt.GetTexture("_BaseMap") as Texture2D);
         // road surfaces from OpenStreetMap's surface tag: brick paving (Dutch "klinkers"), cobblestones, gravel
         var bricks = Mat("Brick paving", Color.white, 0.12f, Tex("bricks", 256, (x, y, r) =>
         {
@@ -1997,8 +2000,8 @@ public partial class OsmMapGenerator
         var paving = Mat("Pavement", Color.white, 0.15f, pavingTex);
         var kerb = Mat("Kerb", new Color(0.62f, 0.61f, 0.58f), 0.2f);
         var bridgeConcrete = Mat("Bridge concrete", Color.white, 0.1f, Tex("bridge_concrete", 256, (x, y, r) => Noise(new Color(0.6f, 0.59f, 0.56f) * (y % 64 < 1 ? 0.85f : 1f), r, 0.18f)));
-        var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f);
-        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f);
+        var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f, PaintTexture());
+        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f, PaintTexture());
         var grass = Mat("Grass", Color.white, 0.05f, Tex("grass", 256, (x, y, r) => Noise(new Color(0.28f, 0.42f, 0.2f), r, 0.4f)));
         var water = Mat("Water", new Color(0.12f, 0.2f, 0.22f), 0.95f);
         var roof = Mat("Roof", new Color(0.27f, 0.27f, 0.28f), 0.2f);
@@ -2010,13 +2013,16 @@ public partial class OsmMapGenerator
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
         {
             // (tints, in linear light: each photo's mean colour brought to that of the real surface in daylight photos)
-            GroundPhoto(asphalt, "asphalt", 4f, new Color(0.78f, 0.78f, 0.85f)); GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
+            // (asphalt without cracks in the photo: one long crack came back every 3 m, down every lane of every street)
+            var road = new Color(0.36f, 0.38f, 0.41f);
+            GroundPhoto(asphalt, "asphalt_light", 4f, road); MacroVariation(asphalt, 4f, 31f);
+            GroundPhoto(laneAsphalt, "asphalt_light", 4f, road); LaneWear(laneAsphalt, 4f);
+            GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.4f, 0.41f, 0.43f));
             GroundPhoto(red, "cycle_red", 4f, Color.white);
             GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.75f, 1.8f, 1.9f));
-            // (as bright as the asphalt beside it, as in dashcam frames of real cities: measured per surface over the road's)
-            GroundPhoto(paving, "paving", 1.5f, new Color(0.7f, 0.77f, 0.87f));
-            MacroVariation(paving, 1.8f); MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
-            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.68f, 0.66f, 0.62f));
+            PavingSurface(paving, 1.5f);
+            MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
+            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.4f, 0.37f, 0.33f));
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
@@ -2282,7 +2288,7 @@ public partial class OsmMapGenerator
                 // classes' borders (the photo itself, blurred, with its cars and shadows, looked smeared at eye level)
                 var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
                 if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                { GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f)); MacroVariation(paved, 1.8f); }
+                    PavingSurface(paved, 4f);
                 Emit(world, "Ground", ground, paved, true);
                 if (Aerial.Classes != null)
                 {
@@ -2303,7 +2309,7 @@ public partial class OsmMapGenerator
         {
             var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
             if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f));
+                PavingSurface(paved, 4f);
             Emit(world, "Ground", ground, paved, true);
         }
 
@@ -2665,8 +2671,13 @@ public partial class OsmMapGenerator
                 }
                 Geometry2D.Strip(line, width, 0, left, right);
                 var surface = SurfaceOf(w);
-                (surface == RoadSurface.Bricks ? brickRoads : surface == RoadSurface.Cobblestones ? cobbleRoads : surface == RoadSurface.Gravel ? gravelRoads : roads)
-                    .Strip(left, right, 0.02f + lift, surface == RoadSurface.Asphalt ? 4f : 1.5f);
+                if (surface == RoadSurface.Asphalt)
+                {
+                    LaneCounts(w, width, out int lanesOut, out int lanesBack);
+                    LaneStrip(roads, left, right, 0.02f + lift, Math.Max(1, lanesOut + lanesBack), w.Id % 48);
+                }
+                else (surface == RoadSurface.Bricks ? brickRoads : surface == RoadSurface.Cobblestones ? cobbleRoads : gravelRoads)
+                    .Strip(left, right, 0.02f + lift, 1.5f);
                 RoadDetails(line, width, 0.02f + lift, w.Id, surface);
                 // markings, pavements, kerbs and lamps stop short of junctions (otherwise a
                 // pavement would cross the other road)
@@ -2740,7 +2751,8 @@ public partial class OsmMapGenerator
                         var heights = RampedHeights(left, right);
                         walks.Strip(left, right, heights, 1.5f);
                         var road = side < 0 ? right : left; var back = side < 0 ? left : right;
-                        kerbs.Wall(road, 0.02f, heights, side < 0);
+                        KerbFace(kerbs, road, 0.02f, heights, side < 0);
+                        if (surface != RoadSurface.Gravel && !(bi == 0 && TopographyGround)) Drains(piece, side, width, 0.026f + lift, w.Id);
                         // the kerbstones, 15 cm wide, along the road's edge
                         var inner = new List<V2>();
                         for (int k = 0; k < road.Count; k++) inner.Add(road[k] + Unit(back[k] - road[k]) * Math.Min(KerbWidth, V2.Distance(back[k], road[k]) / 2f));
@@ -2801,7 +2813,9 @@ public partial class OsmMapGenerator
         if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
-        JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
+        var corners = new MeshBuilder();
+        JunctionCorners(corners, nodeUse);
+        if (!roadsAll.ContainsKey(0)) roadsAll[0] = new MeshBuilder();
         foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).Union(decksAll.Keys).OrderBy(k => k).ToList())
         {
             var sfx = DeckSuffix(bi);
@@ -2811,7 +2825,8 @@ public partial class OsmMapGenerator
             // topography's surfaces lie on the ground)
             bool topo = TopographyGround && bi == 0;
             void Hidden(GameObject go) { if (go != null && topo) go.GetComponent<MeshRenderer>().enabled = false; }
-            Hidden(E("Roads", roadsAll, asphalt, true));
+            Hidden(E("Roads", roadsAll, laneAsphalt, true));
+            if (bi == 0) Hidden(Emit(world, "Roads corners", corners, asphalt, true));
             // the collider names tell the car physics the surface (CoupledSim.Vehicles.RoadSurfaces)
             Hidden(E("Roads bricks", brickRoadsAll, bricks, true));
             Hidden(E("Roads cobblestones", cobbleRoadsAll, cobbles, true));
@@ -2828,7 +2843,7 @@ public partial class OsmMapGenerator
                 }
                 E("Cycle paths", cyclesAll, red, true);
                 E("Pavements", walksAll, paving, true);
-                E("Kerbs", kerbsAll, kerb, true);
+                E("Kerbs", kerbsAll, KerbStones(), true);
                 E("Pavements dirt verges", vergesAll, gravel, true);
             }
             E("Cycle lanes", cycleLanesAll, red, true);
@@ -2837,6 +2852,7 @@ public partial class OsmMapGenerator
             if (bi > 0) { E("Bridge decks", decksAll, bridgeConcrete, true); E("Bridge decks asphalt", deckTopsAll, asphalt, true); }
         }
         EmitRoadDetails(world);
+        EmitDrains(world);
         if (_piers != null) Emit(world, "Bridge piers", _piers, bridgeConcrete, true);
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
 
@@ -5912,9 +5928,15 @@ public partial class OsmMapGenerator
             {
                 // a rectangular repair patch, along the road
                 float pl = 1.5f + (float)rng.NextDouble() * 4f, pw = 0.8f + (float)rng.NextDouble() * 1.6f;
+                // (one in three a trench to a building's pipes: a narrow strip from the kerb to beyond the middle)
+                if (rng.NextDouble() < 0.33)
+                {
+                    pl = 0.5f + 0.5f * (float)rng.NextDouble(); pw = width * (0.45f + 0.2f * (float)rng.NextDouble());
+                    c = pt + n * (width - pw) / 2f * (side < 0f ? -1f : 1f);
+                }
                 Quad2(_patches, c, dir, n, pl, pw, y + 0.004f, 3f);
             }
-            else if (kind < 0.6)
+            else if (kind < 0.8)
             {
                 Disc(_manholes, c, 0.33f, y + 0.006f);
             }
@@ -5978,9 +6000,9 @@ public partial class OsmMapGenerator
     {
         var patch = Mat("Asphalt patch", Color.white, 0.2f, Tex("asphalt_patch", 128, (x, y, r) => Noise(new Color(0.16f, 0.16f, 0.17f), r, 0.3f)));
         // (with the photo textures: the same asphalt at the road's scale, newer and a little darker, so a repair reads as one
-        // and not as a slab; at 77% of the road's tint a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
+        // and not as a slab; at 77% of the road's tone a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-            GroundPhoto(patch, "asphalt", 4f, new Color(0.7f, 0.7f, 0.77f));
+            GroundPhoto(patch, "asphalt_light", 3f, new Color(0.29f, 0.3f, 0.33f));
         var manhole = Mat("Manhole cover", Color.white, 0.45f, Tex("manhole", 128, (x, y, r) =>
         {
             float u = x / 128f - 0.5f, v = y / 128f - 0.5f, d = Mathf.Sqrt(u * u + v * v);
