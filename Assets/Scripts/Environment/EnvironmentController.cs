@@ -793,6 +793,8 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         SolarPosition(solarTime, Latitude, DayOfYear, out var elevation, out var azimuth);
         SunElevation = elevation;
         float clouds = WeatherCloudiness();
+        // (how dull the clouds are: rain and snow clouds are thick, and fog is a cloud on the ground)
+        float dull = Weather == Weather.Fog ? 1f : Mathf.Max(rain, snowfall);
         PoorLight = rain >= 0.3f || snowfall >= 0.3f || fog >= 0.01f || (elevation < 6f && clouds >= 0.85f);
         float day = Mathf.Clamp01((elevation + 4f) / 9f);         // 0 at night, 1 from 5° up (the sky stays bright until sunset)
         float low = Mathf.Clamp01(1f - elevation / 25f);          // warmer light when low
@@ -837,10 +839,10 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         // night: some sky glow of the city
         var skyCol = Color.Lerp(new Color(0.1f, 0.11f, 0.16f), Color.Lerp(new Color(0.66f, 0.76f, 0.96f), new Color(0.64f, 0.66f, 0.7f), clouds), day);
         // (with the sun well up, the full daylight: see Daylight)
-        skyCol = Daylight.SkyLight(skyCol, elevation, clouds, Mathf.Max(rain, snowfall));
+        skyCol = Daylight.SkyLight(skyCol, elevation, clouds, dull);
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = skyCol;
-        RenderSettings.ambientEquatorColor = skyCol * 0.8f;
+        RenderSettings.ambientEquatorColor = skyCol * Daylight.Upright(elevation, clouds);
         RenderSettings.ambientGroundColor = skyCol * 0.45f;
 
         // fog
@@ -850,7 +852,7 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogDensity = Mathf.Max(fog, LeastHaze);
         var clearHaze = Color.Lerp(new Color(0.7f, 0.76f, 0.85f), new Color(0.78f, 0.84f, 0.93f), Daylight.Factor(elevation));
-        var greyHaze = Daylight.OvercastGrey(new Color(0.62f, 0.64f, 0.66f), elevation, Mathf.Max(rain, snowfall));
+        var greyHaze = Daylight.OvercastGrey(new Color(0.62f, 0.64f, 0.66f), elevation, dull);
         RenderSettings.fogColor = Color.Lerp(new Color(0.05f, 0.06f, 0.08f), Color.Lerp(clearHaze, greyHaze, clouds), day);
         OvercastSky = clouds >= 0.7f || fog > 0.004f;
 

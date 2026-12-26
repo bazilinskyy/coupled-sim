@@ -64,6 +64,16 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void UprightFacesGetBouncedLightUnderAClearSkyOnly()
+        {
+            float Upright(float elevation, float clouds) => (float)Call("Upright", elevation, clouds);
+            Assert.AreEqual(0.8f, Upright(-6f, 0f), 1e-4f, "night as before");
+            Assert.AreEqual(0.8f, Upright(0f, 1f), 1e-4f, "sunset as before");
+            Assert.Greater(Upright(40f, 0f), 1f);
+            Assert.Less(Upright(40f, 1f), 0.8f);
+        }
+
+        [Test]
         public void RainIsDullerThanADryOvercastSky()
         {
             Assert.Less(Road(40f, 1f, 1f), Road(40f, 1f, 0f));
