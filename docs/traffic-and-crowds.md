@@ -54,7 +54,7 @@ participant's way. With a participant on the autopilot (`-autopilot`, driving, r
 the way it will go in the next 1.2 km, each point as though it were 0.3 m further for every metre to go, so the traffic is
 where the participant will be in the next minute, not only where it starts. The participant's car on the autopilot
 goes on along another of the map's routes in the same lane before its own ends (`it goes on along` in the log), and stops
-only at its `-destination` or where no road goes on. A cyclist that has ridden more than 260 m away
+only at its `-destination` or where none of them goes on. A cyclist that has ridden more than 260 m away
 from every participant is moved back along its own route to where it is 150-220 m from the nearest participant and riding
 towards them, at a place with nothing within 12 m and nothing coming there in the next 5 s, so a busy street stays busy. In a city busier than the average one, the caps for vehicles and pedestrians grow with its factor, up
 to 1.5 times (New York: 192 vehicles, 115 pedestrians). The log says
