@@ -7,7 +7,8 @@ ffmpeg and only the standard library (Python 3.8+).
         [--per-map 60] [--per-video 6] [--time day|night] [--maps Delft,Tokyo] [--seed 1] [--jobs 4]
 
 --mapping is CROWD's mapping.csv and --inventory its tools/video_inventory.py list (video, folder, duration, problem).
-Writes DIR/<Map>/<videoid>_<seconds>.jpg (960 px wide) and DIR/manifest.csv. The same seed gives the same choice, so
+Writes DIR/<Map>/<videoid>_<seconds>.jpg (960 px wide) and DIR/manifest.csv; a map with fewer than 20 usable frames
+gets none. The same seed gives the same choice, so
 a re-run only extracts what is missing. Frames of a video skipped later stay in DIR but leave manifest.csv: read
 the frames from the manifest. The frames are other people's YouTube footage: never commit or upload them.
 """
@@ -39,13 +40,15 @@ MAPS = {
 }
 CAR = "0"               # CROWD's vehicle_type (analysis.py VEHICLE_MAP): only a car's view matches the simulator's
 MARGIN = 5              # s kept clear of a segment's ends (title fades, the cut itself)
+FEWEST = 20             # a map with fewer frames gets none: too few to compare with
 APART = 10              # s between two frames of one video, so that they are not the same view
 TRIES = 8               # times tried in one video before it is given up
 # What makes a frame unusable, by time of day: mean luminance under which it is near-black (a tunnel, a lens cap),
-# spread of it under which it is blank (a fade, a title card), and mean luminance under which an edge row or column
-# of the thumbnail is a black bar. A street at night is dark, its sky and sides often darker than 16: with day's
-# limits about a quarter of good night frames would go, and the set would be the brightly lit streets only
-LIMITS = {"day": (40, 12, 16), "night": (20, 12, 3)}
+# spread of it under which it is blank (a fade, a title card), mean luminance under which an edge row or column of
+# the thumbnail is a black bar, and the thumbnail's size. A street at night is dark, its sky and sides often darker
+# than 16: with day's limits about a quarter of good night frames would go, and the set would be the brightly lit
+# streets only. A painted black bar is all but 0, but only in a thumbnail fine enough not to mix the picture into it
+LIMITS = {"day": (40, 12, 16, (32, 18)), "night": (20, 12, 2.5, (160, 90))}
 # videos whose frames cannot be compared, seen by looking at them: a map drawn into the picture
 SKIP_VIDEOS = {"UvyaGPYFdNI", "PFDwQDOSLvg", "uCmush78B0E"}
 # and channels all of whose videos are so: a map and a frame drawn around the picture (London at night), a colour
@@ -118,7 +121,7 @@ class Video:
 
 def reason(raw, w, time):
     """Why a w-wide grey thumbnail cannot be used ("bars", "dark", "blank"), or "" when it can."""
-    min_mean, min_spread, bar = LIMITS[time]
+    min_mean, min_spread, bar = LIMITS[time][:3]
     # bars on two opposite sides (letterbox, a picture set in a black frame) would count as part of the view
     for a, b in ((raw[:w], raw[-w:]), (raw[::w], raw[w - 1::w])):
         if max(sum(a) / len(a), sum(b) / len(b)) < bar:
@@ -130,7 +133,7 @@ def reason(raw, w, time):
 
 
 def usable(jpg, time):
-    w, h = 32, 18
+    w, h = LIMITS[time][3]
     raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", jpg, "-vf", "scale=%d:%d,format=gray" % (w, h),
                           "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout
     return bool(raw) and not reason(raw, w, time)
@@ -215,12 +218,20 @@ def main():
             folder = os.path.join(a.out, name)
             os.makedirs(folder, exist_ok=True)
             frames = gather(videos, folder, a.per_map, a.per_video, a.time, pool)
+            found_frames = len(frames)
+            if found_frames < min(FEWEST, a.per_map):
+                for _, _, jpg in frames:
+                    os.remove(jpg)
+                frames = []
+                if not os.listdir(folder):
+                    os.rmdir(folder)
             kept += [[name, vid, t, os.path.relpath(jpg, a.out)] for vid, t, jpg in sorted(frames)]
             most = max((len(v.taken) for v in videos), default=0)
             print("%s: %d frames, %d videos used of %d on disk, %d missing on disk%s%s" % (
-                name, len(frames), sum(1 for v in videos if v.taken), len(videos), len(spans) - len(videos),
+                name, found_frames, sum(1 for v in videos if v.taken), len(videos), len(spans) - len(videos),
                 ", up to %d per video" % most if most > a.per_video else "",
-                ", SHORT of %d" % a.per_map if len(frames) < a.per_map else ""), flush=True)
+                (", SHORT of %d" % a.per_map if found_frames < a.per_map else "")
+                + (", none kept" if found_frames and not frames else "")), flush=True)
             with open(manifest, "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 w.writerow(["map", "video", "seconds", "file"])

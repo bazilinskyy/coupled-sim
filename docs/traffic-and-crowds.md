@@ -132,7 +132,7 @@ compares views from a camera at a dashcam's place on the participant's car with 
 same 20 cities, from CROWD. Three tools:
 
 - `Tools/realism_reference.py` cuts the real frames, on a machine that holds CROWD's videos: 60 per map, at most 6 of a
-  video, by day, from cars only, without near-black or black-barred frames. They are other people's footage: they stay
+  video, by day (or night, below), from cars only, without near-black or black-barred frames. They are other people's footage: they stay
   on the workstations and are never committed or uploaded.
 - `Tools/realism_views.py render` drives each map on the autopilot (40 km/h, built-in traffic) from the map's own
   start and from a seeded point on a street 150-700 m from the map's centre, the first drive at 11:00 under a clear
@@ -152,6 +152,16 @@ same 20 cities, from CROWD. Three tools:
   - **Mix**: the shares of road, pavement, buildings, street furniture, vegetation, sky, people and vehicles
     (SegFormer, Cityscapes), as a distance (0 the same, 1 nothing in common) and as the largest differences.
   - Brightness, contrast, colour and **detail** (edges), rendered over real: 1 is the same.
+
+**By night** the same is done with `--time night` (real frames of videos CROWD marks as night) and `--light night`
+(the same drives at 22:00, under a clear sky and in light rain in turn). A night street is dark, so a frame counts as
+near-black under a mean luminance of 20 (day: 40) and a black bar only when it is all but 0: with day's limits 27% of
+sampled night frames would be dropped, nearly all of them good ones, with night's 7%. Channels that draw a map and a
+frame around the picture, or colour it teal and magenta, are skipped. CROWD has car footage by night for 14 of the 20
+cities: none or next to none for Delft, Ghent, Luang Prabang, Stellenbosch, Boulder and Montevideo (Cusco's is one
+video, so compare it with itself only). The set includes dusk and dawn, rain on the glass and glare, as the videos do.
+`LIGHT=night bash Tools/realism_benchmark.sh` renders and compares by night; the real frames are in `real-night/`,
+the reports in `OUT/night/DATE`, and day and night are never mixed in one report.
 
 `Tools/realism_benchmark.sh` does a whole run on GitHub's master (render, compare on the machine with the real frames,
 `OUT/DATE/report.md` with the changes since the report before). The first run, 25 December 2026 (19 maps: Wellington's
