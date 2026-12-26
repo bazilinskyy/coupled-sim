@@ -333,6 +333,16 @@ public class TrafficCar : MonoBehaviour
         Speed = 0f;
     }
 
+    /// <summary>On along another route, the same as its own up to a place ahead of it (MapTraffic.CarryOnAtRouteEnd): it is as
+    /// far along that one as along its own.</summary>
+    public void ChangeRoute(WaypointCircuit route)
+    {
+        float progress = _tracker.ProgressDistance;
+        _tracker.Init(route);
+        _tracker.SetProgress(progress);
+        _circuit = route;
+    }
+
     Rigidbody _rb;
     Collider[] _own;
     float _heldSince = -1f;
