@@ -1892,7 +1892,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         automation.SpeedLimitFactor = AutopilotFixed ? 0f : 1f;
         ps.ActivatePlayerAICar();
         me.gameObject.AddComponent<MapRouteRecycler>().Recycle = false;   // (it stops at its route's end)
-        if (!best.name.StartsWith("Route to ")) StartCoroutine(CarryOnAtRouteEnd(tracker, me.GetComponent<TrafficCar>()));
+        if (!best.name.StartsWith("Route to ")) StartCoroutine(CarryOnAtRouteEnd(tracker));
         Debug.Log($"MapTraffic: autopilot at {AutopilotKmh} km/h{(AutopilotFixed ? "" : " in town, the speed limit on faster roads")} on {best.name} from {bestD:F0} m, at {start.position} (the participant was at {at})");
     }
 
@@ -1904,8 +1904,11 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// middle of a street, for the rest of the drive. At the edge of the map, where no route goes on, it stops as before. A
     /// destination (RouteToDestination) is an end.
     /// </summary>
-    IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker, TrafficCar car)
+    IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker)
     {
+        // (AutomatedDriving adds the traffic model when it starts)
+        TrafficCar car = null;
+        while (tracker != null && !(tracker.TryGetComponent(out car) && car.Model != null)) yield return null;
         const float lift = 0.2f;   // (MakeCircuit's: the lanes' points are that much lower)
         List<Vector3> Line(WaypointCircuit r) => r.waypointList.items.Select(w => w.position - Vector3.up * lift).ToList();
         var routes = Routes.Where(r => r != null && r.waypointList?.items != null).ToList();
