@@ -2679,6 +2679,8 @@ public partial class OsmMapGenerator
                 else (surface == RoadSurface.Bricks ? brickRoads : surface == RoadSurface.Cobblestones ? cobbleRoads : gravelRoads)
                     .Strip(left, right, 0.02f + lift, 1.5f);
                 RoadDetails(line, width, 0.02f + lift, w.Id, surface);
+                bool toKerb = bi == 0 && lift == 0f && !onBridge && surface == RoadSurface.Asphalt && !hw.StartsWith("motorway") && hw != "service";
+                if (toKerb) Margins(line, width);
                 // markings, pavements, kerbs and lamps stop short of junctions (otherwise a
                 // pavement would cross the other road)
                 var cuts = new List<(float, float)>();
@@ -2710,7 +2712,8 @@ public partial class OsmMapGenerator
                         {
                             var (pt, dir) = Geometry2D.PointAt(piece, d);
                             var n = new V2(dir.Y, -dir.X) * (both && k % 2 == 1 ? -1f : 1f);
-                            var lp = pt + n * (width / 2 + PostFromEdge(w, 0.4f));
+                            // (past the asphalt up to a pavement mapped as a way of its own: Margins)
+                            var lp = pt + n * (width / 2 + (toKerb ? Math.Max(0f, MarginAt(pt, dir, n, width)) : 0f) + PostFromEdge(w, 0.4f));
                             if (Inside(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
                         }
                     }
@@ -2743,6 +2746,8 @@ public partial class OsmMapGenerator
                         if ((sw == "left" && side > 0) || (sw == "right" && side < 0)) continue;
                         // (one carriageway of a dual carriageway, untagged: no pavement on the side where the other one lies
                         // within 4 m beyond it, the central reservation; people walked there between the two streams)
+                        // (nor where the pavement is mapped as a way of its own beside it: there were two, one behind the other)
+                        if (untagged && toKerb && MarginAt(mid, midDir, new V2(midDir.Y, -midDir.X) * side, width) >= 0f) continue;
                         if (untagged && OneWayDir(w) != 0 && InCarriageway(mid + new V2(midDir.Y, -midDir.X) * side * (width / 2 + 4f), 0f, 0f, out _)) continue;
                         Geometry2D.Strip(WithRampPoints(piece), 2.0f, side * (width / 2 + 1.0f), left, right);
                         if (bi == 0) OffCarriageways(left, right);
@@ -2852,6 +2857,7 @@ public partial class OsmMapGenerator
             if (bi > 0) { E("Bridge decks", decksAll, bridgeConcrete, true); E("Bridge decks asphalt", deckTopsAll, asphalt, true); }
         }
         EmitRoadDetails(world);
+        EmitMargins(world, asphalt);
         EmitDrains(world);
         if (_piers != null) Emit(world, "Bridge piers", _piers, bridgeConcrete, true);
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
@@ -4833,7 +4839,7 @@ public partial class OsmMapGenerator
             if (SignCount >= MaxSigns || travel.LengthSquared() < 1e-6f) return;
             travel = V2.Normalize(travel);
             var right = new V2(travel.Y, -travel.X) * sideSign;
-            var p = at + right * (width / 2f + past);
+            var p = at + right * (width / 2f + past + (deck == 0 ? Math.Max(0f, MarginAt(at, travel, right, width)) : 0f));
             if (!Inside(p)) return;
             // one sign of a kind per 3 m cell
             var key = $"{kind}{limit}:{Math.Round(p.X / 3f)}:{Math.Round(p.Y / 3f)}:{deck}";
