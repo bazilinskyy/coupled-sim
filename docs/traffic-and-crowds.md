@@ -107,6 +107,7 @@ Every vehicle and rider checks its path before it moves and stops before touchin
 before turns at junctions and lane changes, take turns in streets too narrow for two, and back up out of deadlocks (also when one of the two stands by its rules for the other in its path, not only when both are held by their last check).
 Pedestrians step round vehicles standing across their way. They wait for a crossing off the carriageway, and where
 another carriageway or a turn lane runs beside the one they cross, without an island between, they cross both at once.
+One held by something fixed in their way (a parked car behind a crossing) walks round it.
 Streets, cycle paths and footways that run through a
 building (OpenStreetMap's `tunnel=building_passage`, as De Zaale under the TU/e's Atlas) are open, lined with walls and a
 ceiling. `-debugCollisions` logs every contact between moving agents, and with fixed objects, as `CollisionAudit:`

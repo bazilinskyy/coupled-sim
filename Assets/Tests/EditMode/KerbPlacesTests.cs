@@ -60,5 +60,24 @@ namespace CoupledSim.Tests
             Assert.IsFalse(Over(6f), "still on the road");
             Assert.IsFalse(Over(-0.2f), "at the near kerb");
         }
+
+        [Test]
+        public void WalksRoundAParkedCar()
+        {
+            // (a car 4.6 m long across their way, its side 0.4 m before them)
+            Func<Vector3, bool> blocked = p => p.x > 0.2f && p.x < 2.4f && p.z > -3.2f && p.z < 1.4f;
+            var m = Type.GetType("AIPedestrian, Assembly-CSharp", true).GetMethod("Detour");
+            Assert.IsNotNull(m, "AIPedestrian.Detour");
+            var here = Vector3.zero; var goal = new Vector3(5f, 0f, 0f); int side = 0; float walked = 0f;
+            while (here.x < 4f && walked < 20f)
+            {
+                var d = (Vector3)m.Invoke(null, new object[] { here, goal - here, side, blocked });
+                Assert.AreNotEqual(Vector3.zero, d);
+                if (side == 0) side = Vector3.SignedAngle(goal - here, d, Vector3.up) >= 0f ? 1 : -1;
+                here += d * 0.1f; walked += 0.1f;
+                Assert.IsFalse(blocked(here));
+            }
+            Assert.Less(walked, 9f, "round it and on");
+        }
     }
 }

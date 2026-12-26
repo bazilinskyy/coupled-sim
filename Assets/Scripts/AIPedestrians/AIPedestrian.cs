@@ -305,6 +305,7 @@ public class AIPedestrian : MonoBehaviour
             Phase = CrossingPhase.Approaching;
         }
         desiredDir.y = 0;
+        GoRound(ref desiredDir, desiredSpeed);
 
         // social force: other AI pedestrians and player-controlled pedestrians
         _agents.Clear();
@@ -723,6 +724,58 @@ public class AIPedestrian : MonoBehaviour
         var way = to - from; way.y = 0f; var gone = here - from; gone.y = 0f;
         return !onRoad && Vector3.Dot(gone, way) > 0.5f * way.sqrMagnitude;
     }
+    float _roundUntil = -1f, _roundLook; int _roundSide; Vector3 _roundDir;
+    /// <summary>-debugTraffic: pedestrians who stood before something fixed and went round it.</summary>
+    public static int WentRound;
+    /// <summary>
+    /// Someone who wants to walk and has stood 1.5 s, held by something fixed before them (a parked car, a hedge, a bench: the
+    /// social force only pushes them off it), walks round it: at the least angle to where they want to go that is clear for 1.2 m,
+    /// keeping to the side they began on, for up to 8 s, then on the other side. In Boulder a pedestrian over a crossing stood at a
+    /// parked car behind it for the rest of the drive, a metre from the lane.
+    /// </summary>
+    void GoRound(ref Vector3 desiredDir, float desiredSpeed)
+    {
+        if (desiredSpeed < 0.3f || desiredDir.sqrMagnitude < 0.01f) { _roundUntil = -1f; return; }
+        if (_roundUntil < Time.time)
+        {
+            if (_roundUntil > 0f && StandsSince >= 0f) _roundSide = -_roundSide;
+            _roundUntil = -1f;
+            if (_walls.Count == 0 || StandsSince < 0f || Time.time - StandsSince < 1.5f) return;
+            if (Detour(transform.position, desiredDir, _roundSide, InWall) is var d0 && d0 == Vector3.zero) { _roundSide = 0; return; }
+            _roundSide = Vector3.SignedAngle(desiredDir, d0, Vector3.up) >= 0f ? 1 : -1;
+            _roundUntil = Time.time + 8f; _roundLook = 0f; WentRound++;
+        }
+        if (Time.time >= _roundLook)
+        {
+            _roundLook = Time.time + 0.25f;
+            _roundDir = Detour(transform.position, desiredDir, _roundSide, InWall);
+            // (clear straight on: past it)
+            if (_roundDir == Vector3.zero || Vector3.Angle(_roundDir, desiredDir) < 1f) { _roundUntil = -1f; _roundSide = 0; return; }
+        }
+        desiredDir = _roundDir;
+    }
+
+    /// <summary>The direction nearest to <paramref name="goal"/> (in steps of 20 degrees up to 160) that is not blocked for 1.2 m
+    /// from <paramref name="here"/>, to that side of it (1 right, -1 left, 0 either); zero when none is.</summary>
+    public static Vector3 Detour(Vector3 here, Vector3 goal, int side, System.Func<Vector3, bool> blocked)
+    {
+        goal.y = 0f; goal.Normalize();
+        bool Clear(Vector3 d)
+        {
+            for (float a = 0.3f; a <= 1.21f; a += 0.3f) if (blocked(here + d * a)) return false;
+            return true;
+        }
+        if (Clear(goal)) return goal;
+        for (float turn = 20f; turn <= 160f; turn += 20f)
+            foreach (int s in new[] { 1, -1 })
+            {
+                if (side != 0 && s != side) continue;
+                var d = Quaternion.Euler(0f, s * turn, 0f) * goal;
+                if (Clear(d)) return d;
+            }
+        return Vector3.zero;
+    }
+
     /// <summary>-debugTraffic: crossings finished short of the far kerb's point (OverTheRoad).</summary>
     public static int CrossingsCutShort;
 
