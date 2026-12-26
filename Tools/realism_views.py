@@ -28,6 +28,11 @@ FPS = 10                       # frames rendered per game second (the simulation
 WARM_UP = 8                    # game seconds before the recording (traffic has set off, the car is at speed)
 SUMMER_SOUTH = "01-20"         # the date for maps south of 25° S: 21 June, the default, is their winter (bare trees)
 STREETS = ("primary", "secondary", "tertiary", "unclassified", "residential")
+# the ways cars drive on; how far inside the map's data a drive starts (m); and how much street (m, each direction
+# counted) a part of the network has for a car to drive round on it
+CAR_WAYS = STREETS + ("motorway", "trunk", "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link")
+EDGE = 60.0
+ROUND = 800.0
 # mean difference (of 255) of two 32x18 grey thumbnails under which the view is the same; a night picture is mostly
 # dark, so two different views of it differ by less
 SAME_VIEW = {"day": 2.0, "night": 1.0}
@@ -50,7 +55,9 @@ def metres(a, b):
 def starts(project, name, centre, count, seed=1):
     """Start points on the map's car streets: (lat, lon, heading), the same for a seed. Within 150-700 m of the map's
     centre (a map can reach far out along a corridor, where there is little to see and a route soon ends), 250 m apart,
-    not in tunnels or on bridges."""
+    not in tunnels or on bridges, EDGE metres or more inside the map's data, and on streets a car can drive round on
+    without leaving the data (ROUND metres or more of them, one-way streets counted their way only): from a street that
+    only leads out of the map the car stands at the route's end for the rest of the drive, with nothing built around."""
     path = Path(project) / "Assets/StreamingAssets/Maps" / f"{name}.osm.gz"
     if count <= 0 or not path.exists():
         return []
@@ -61,29 +68,87 @@ def starts(project, name, centre, count, seed=1):
         i, la, lo = (re.search(rf'\b{k}=["\'](-?[\d.]+)["\']', tag) for k in ("id", "lat", "lon"))
         if i and la and lo:
             nodes[i.group(1)] = (float(la.group(1)), float(lo.group(1)))
-    candidates = []
+    box = re.search(r"<bounds\b[^>]*>", text)
+    box = {k: float(v) for k, v in re.findall(r'(\w+)=["\'](-?[\d.]+)["\']', box.group(0))} if box else {}
+
+    def inside(p):
+        if not all(k in box for k in ("minlat", "maxlat", "minlon", "maxlon")):
+            return True
+        dla, dlo = EDGE / 111320.0, EDGE / (111320.0 * math.cos(math.radians(p[0])))
+        return box["minlat"] + dla <= p[0] <= box["maxlat"] - dla and box["minlon"] + dlo <= p[1] <= box["maxlon"] - dlo
+
+    links, candidates = {}, []    # links: node -> the nodes a car can drive to from it, inside the data
     for w in re.finditer(r"<way\b.*?</way>", text, re.S):
         body = w.group(0)
         tags = dict(re.findall(r'<tag k=["\']([^"\']+)["\'] v=["\']([^"\']*)["\']', body))
-        if tags.get("highway") not in STREETS or tags.get("tunnel") or tags.get("bridge") or tags.get("access") in ("no", "private"):
+        if tags.get("highway") not in CAR_WAYS or tags.get("access") in ("no", "private") or tags.get("area") == "yes":
             continue
-        refs = [nodes[r] for r in re.findall(r'<nd ref=["\'](-?\d+)["\']', body) if r in nodes]
-        if len(refs) < 2 or sum(metres(a, b) for a, b in zip(refs, refs[1:])) < 60:
+        ids = [r for r in re.findall(r'<nd ref=["\'](-?\d+)["\']', body) if r in nodes]
+        if len(ids) < 2:
+            continue
+        one = tags.get("oneway", "yes" if tags.get("junction") == "roundabout" or tags["highway"] == "motorway" else "no")
+        for a, b in zip(ids, ids[1:]):
+            if inside(nodes[a]) and inside(nodes[b]):
+                if one != "-1":
+                    links.setdefault(a, set()).add(b)
+                if one not in ("yes", "true", "1"):
+                    links.setdefault(b, set()).add(a)
+        refs = [nodes[i] for i in ids]
+        if tags["highway"] not in STREETS or tags.get("tunnel") or tags.get("bridge"):
+            continue
+        if sum(metres(a, b) for a, b in zip(refs, refs[1:])) < 60:
             continue    # (a stub: the car would be at a junction at once)
         i = len(refs) // 2 - (len(refs) % 2 == 0)
         a, b = refs[i], refs[i + 1]
         if 150 <= metres(a, centre) <= 700:
             heading = math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0])) % 360
-            candidates.append((round(a[0], 6), round(a[1], 6), round(heading)))
+            candidates.append((round(a[0], 6), round(a[1], 6), round(heading), ids[i], ids[i + 1]))
+    rounds = _rounds(links, nodes)
     candidates.sort()
     random.Random(f"{name}/{seed}").shuffle(candidates)
     chosen = []
     for c in candidates:
-        if all(metres(c, d) >= 250 for d in chosen):
+        if all(metres(c, d) >= 250 for d in chosen) and c[3] in rounds and rounds[c[3]] == rounds.get(c[4]):
             chosen.append(c)
         if len(chosen) == count:
             break
-    return chosen
+    return [c[:3] for c in chosen]
+
+
+def _rounds(links, nodes):
+    """Of a street network (node -> nodes a car can drive to) the parts a car can drive round on: node -> a number for
+    its part, for the parts with ROUND metres of street or more. In such a part every node is reached from every other
+    (Tarjan's strongly connected components, without recursion: a map has tens of thousands of nodes)."""
+    index, low, on, stack, part, n = {}, {}, set(), [], {}, 0
+    for root in links:
+        if root in index:
+            continue
+        work = [(root, iter(links.get(root, ())))]
+        index[root] = low[root] = n; n += 1; stack.append(root); on.add(root)
+        while work:
+            v, it = work[-1]
+            for u in it:
+                if u not in index:
+                    index[u] = low[u] = n; n += 1; stack.append(u); on.add(u)
+                    work.append((u, iter(links.get(u, ()))))
+                    break
+                if u in on:
+                    low[v] = min(low[v], index[u])
+            else:
+                work.pop()
+                if work:
+                    low[work[-1][0]] = min(low[work[-1][0]], low[v])
+                if low[v] == index[v]:
+                    while True:
+                        u = stack.pop(); on.discard(u); part[u] = index[v]
+                        if u == v:
+                            break
+    length = {}
+    for a, to in links.items():
+        for b in to:
+            if part[a] == part.get(b):
+                length[part[a]] = length.get(part[a], 0.0) + metres(nodes[a], nodes[b])
+    return {v: p for v, p in part.items() if length.get(p, 0.0) >= ROUND}
 
 
 # the drives of a map differ in light too, as real recordings do: by day late morning under a clear sky and afternoon
@@ -212,8 +277,21 @@ def selftest(project):
     check("summer south of 25° S only", all(("date=" in s["params"]) == (s["map"] == "Sydney") for s in sc))
     for name, lat, lon in maps:
         a, b = starts(project, name, (lat, lon), 2), starts(project, name, (lat, lon), 2)
-        check(f"{name}: two street points near the centre, the same each time",
-              len(a) == 2 and a == b and all(150 <= metres(p, (lat, lon)) <= 700 for p in a) and metres(a[0], a[1]) >= 250)
+        check(f"{name}: a street point near the centre (two where the map has them, 250 m apart), the same each time",
+              len(a) >= 1 and a == b and all(150 <= metres(p, (lat, lon)) <= 700 for p in a) and (len(a) < 2 or metres(a[0], a[1]) >= 250))
+    # a block to drive round one way (1-2-3-4-1, 334 m of street) and a street out of it (2-5, 222 m)
+    at = {"1": (0, 0), "2": (0, 0.001), "3": (0.0005, 0.001), "4": (0.0005, 0), "5": (0, 0.003)}
+    block = {"1": {"2"}, "2": {"3", "5"}, "3": {"4"}, "4": {"1"}}
+    global ROUND
+    keep = ROUND
+    ROUND = 300.0
+    part = _rounds(dict(block, **{"5": {"2"}}), at)
+    check("a block to drive round and a street that leads out of it and back are one part",
+          set(part) == set("12345") and len(set(part.values())) == 1)
+    check("a one-way street out of the block is not in it", set(_rounds(block, at)) == set("1234"))
+    ROUND = 400.0
+    check("a block too small to drive round on is no place to start", not _rounds(block, at))
+    ROUND = keep
     night = scenes(project, {"Ghent", "Sydney"}, 3, 75, "night")
     check("by night the same drives at 22:00, clear and light rain in turn",
           [s["params"].split(";", 3)[3:] for s in night] == [s["params"].split(";", 3)[3:] for s in sc]
