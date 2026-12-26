@@ -625,11 +625,40 @@ def add_canopy_trees(name, bbox, rows, area, budget_mb):
     for lat, lon, c in canopy.crowns(g, bbox):
         if area is not None and not map_area.inside(area, lat, lon, 60.0): continue
         if near(lat, lon) or in_building(lat, lon): continue
-        rows.append(dict(lat=lat, lon=lon, height=canopy.height(c), kind="deciduous", species="", crown=""))
+        rows.append(dict(lat=lat, lon=lon, height=canopy.height(c), kind="canopy", species="", crown=""))
         taken.setdefault(cell(lat, lon), []).append((lat, lon))
         added += 1
     print("  canopy: %d trees added where no tree was within 6 m" % added)
     return rows, canopy.CREDIT if added else None
+
+
+def add_canopy_to_file(name, bbox, area, budget_mb):
+    """The canopy map's crowns added to the map's tree file as it is (the register's rows stay as they are, OpenStreetMap's
+    trees count as standing; crowns an earlier run added are made again): for registers fetched before, or no longer there."""
+    import xml.etree.ElementTree as ET
+    path = os.path.join(MAPS, "%s.trees.csv" % name)
+    credit, header, kept = "", COLUMNS["trees"], []
+    if os.path.exists(path):
+        lines = open(path, encoding="utf-8").read().splitlines()
+        if lines and lines[0].startswith("#"): credit = lines.pop(0).lstrip("# ")
+        header = lines[0].split(",")
+        kept = [l for l in lines[1:] if l and next(csv.DictReader([lines[0], l])).get("kind") != "canopy"]
+    rows = [dict(lat=float(r["lat"]), lon=float(r["lon"])) for r in csv.DictReader([",".join(header)] + kept)]
+    for _, el in ET.iterparse(gzip.open(os.path.join(MAPS, name + ".osm.gz"))):
+        if el.tag == "node" and any(t.get("k") == "natural" and t.get("v") == "tree" for t in el.findall("tag")):
+            rows.append(dict(lat=float(el.get("lat")), lon=float(el.get("lon"))))
+    n = len(rows)
+    rows, extra = add_canopy_trees(name, bbox, rows, area, budget_mb)
+    if not extra: return False
+    if extra not in credit: credit = "; ".join(c for c in (credit, extra) if c)
+    with open(path, "w", newline="", encoding="utf-8") as f:      # (line ends as the csv module writes them)
+        f.write("# %s\n%s\r\n" % (credit, ",".join(header)))
+        for l in kept: f.write(l + "\r\n")
+        for r in rows[n:]:
+            r["lat"] = "%.6f" % r["lat"]; r["lon"] = "%.6f" % r["lon"]
+            f.write(",".join(str(r.get(c, "")) for c in header) + "\r\n")
+    print("%s: %d trees kept, %d from the canopy map -> %s" % (name, len(kept), len(rows) - n, os.path.relpath(path, ROOT)))
+    return True
 
 
 def main():
@@ -637,6 +666,7 @@ def main():
     a.add_argument("map", nargs="?")
     a.add_argument("--layers", default="trees,lamps,signs,surfaces")
     a.add_argument("--no-canopy", action="store_true", help="trees: the register's alone, not the canopy map's crowns")
+    a.add_argument("--canopy-only", action="store_true", help="trees: the canopy map's crowns added to the map's tree file, the register not fetched again")
     a.add_argument("--canopy-mb", type=float, default=400.0, help="trees: the most canopy data to read (MB)")
     a.add_argument("--list", action="store_true")
     a = a.parse_args()
@@ -649,6 +679,9 @@ def main():
     global map_area
     import map_area
     area = map_area.read(a.map)
+    if a.canopy_only:
+        if not add_canopy_to_file(a.map, bbox, area, a.canopy_mb): sys.exit("no canopy for %s" % a.map)
+        return
     done = 0
     for layer in a.layers.split(","):
         src = SOURCES.get((a.map, layer))

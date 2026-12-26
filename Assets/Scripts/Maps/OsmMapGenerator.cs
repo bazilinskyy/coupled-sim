@@ -3084,12 +3084,14 @@ public partial class OsmMapGenerator
             }
             // the city's tree register, where there is one: every street and park tree it manages, at its height
             var realTrees = MapExtras.Load(DataName, "trees", _proj, out var treeCredit);
+            int registerTrees = 0;
             if (realTrees != null)
             {
                 float treeHeight = PrefabHeight(_assets.Trees[0], 12f);
                 int n = 0, treesWithCrown = 0;
-                // (the nearest the map's centre first, when a register has more than MaxRealTrees)
-                foreach (var r in realTrees.OrderBy(t => t.X * t.X + t.Z * t.Z))
+                // (the nearest the map's centre first, when a register has more than MaxRealTrees; the canopy map's crowns
+                // after the trees whose place is known, below)
+                foreach (var r in realTrees.Where(t => t["kind"] != "canopy").OrderBy(t => t.X * t.X + t.Z * t.Z))
                 {
                     var p = OffCarriageway(new V2(r.X, r.Z));
                     if (!Inside(p) || n >= MaxRealTrees) continue;
@@ -3110,17 +3112,17 @@ public partial class OsmMapGenerator
                         go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(sx, s, sx));
                         if (crown > 0f) treesWithCrown++;
                     }
-                    CullWhenSmall(go, 0.02f);
+                    TreeLods(go);
                     TreeTransforms.Add(go.transform);
                     if (kind == "evergreen") EvergreenTrees.Add(go.transform);
                     n++;
                 }
-                RealDataCredits.Add($"{n} trees: {treeCredit}");
+                registerTrees = n;
                 if (treesWithCrown > 0) Debug.Log($"OsmMap: {treesWithCrown} register trees with their measured crown width");
             }
             // OpenStreetMap's trees (all of them, or those a partial register leaves out: not within 4 m of a registered tree)
             var registered = new HashSet<(int, int)>();
-            if (realTrees != null) foreach (var r in realTrees) registered.Add(((int)Math.Floor(r.X / 4f), (int)Math.Floor(r.Z / 4f)));
+            if (realTrees != null) foreach (var r in realTrees) if (r["kind"] != "canopy") registered.Add(((int)Math.Floor(r.X / 4f), (int)Math.Floor(r.Z / 4f)));
             bool NearRegistered(V2 q)
             {
                 int cx = (int)Math.Floor(q.X / 4f), cz = (int)Math.Floor(q.Y / 4f);
@@ -3134,14 +3136,26 @@ public partial class OsmMapGenerator
                 p = OffCarriageway(p);
                 int pick = rng.Next(_assets.Trees.Length); float yaw = (float)rng.NextDouble() * 360f;
                 // needle-leaved trees and palms (OSM: leaf_type, genus, species, taxon) get their own shapes
-                var okind = TreeKind(n.Tag("genus") ?? n.Tag("species") ?? n.Tag("taxon") ?? n.Tag("species:en"), n.Tag("leaf_type"), n.Tag("leaf_cycle"));
+                var ospecies = n.Tag("genus") ?? n.Tag("species") ?? n.Tag("taxon") ?? n.Tag("species:en");
+                var okind = TreeKind(ospecies, n.Tag("leaf_type"), n.Tag("leaf_cycle"));
+                // (one that OpenStreetMap says nothing about: a kind that grows there)
+                if (ospecies == null && n.Tag("leaf_type") == null && n.Tag("leaf_cycle") == null) okind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(p, 3));
                 float oh = ParseMetres(n.Tag("height"), okind == "palm" ? 9f : 12f);
                 var tree = okind == "deciduous" || okind == "evergreen" ? UnityEngine.Object.Instantiate(_assets.Trees[pick], P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props)
                                                 : MakeTree(okind, P(p, 0.1f), Mathf.Clamp(oh, 3f, 35f), yaw, props, (int)(n.Id % 3));
-                CullWhenSmall(tree, 0.02f);
+                TreeLods(tree);
                 TreeTransforms.Add(tree.transform);
                 if (okind == "evergreen") EvergreenTrees.Add(tree.transform);
             }
+            // the trees known to a metre or two: OpenStreetMap's rows, the canopy map's crowns; then the rule's
+            Physics.SyncTransforms();
+            var parked = new HashSet<Transform>(_parkedCars.Where(c => c.car != null).Select(c => c.car.transform));
+            PlaceTreeRows(OffCarriageway, roadWays, parked, props);
+            if (realTrees != null)
+                PlaceCanopyTrees(realTrees.Where(t => t["kind"] == "canopy").OrderBy(t => t.X * t.X + t.Z * t.Z).ToList(), MaxRealTrees - registerTrees, OffCarriageway, roadWays, parked, props);
+            if (_map.StreetTreesByRule && !MapExtras.Disabled) PlantStreetsByRule(roadWays, parked, props);
+            if (registerTrees + CanopyTrees > 0) RealDataCredits.Add($"{registerTrees + CanopyTrees} trees: {treeCredit}");
+            if (RowTrees + CanopyTrees + RuleTrees > 0) Debug.Log($"OsmMap: {CanopyTrees} trees from the canopy height map, {RowTrees} in OpenStreetMap's tree rows, {RuleTrees} planted along streets by rule");
             if (EvergreenTrees.Count > 0) Debug.Log($"OsmMap: {EvergreenTrees.Count} broadleaved trees evergreen (in leaf through the winter) by their species or leaf_cycle");
             if (treesMoved > 0) Debug.Log($"OsmMap: {treesMoved} trees moved out of the carriageway to its edge");
             if (treesOffCyclePaths > 0) Debug.Log($"OsmMap: {treesOffCyclePaths} trees moved off cycle paths to their side");

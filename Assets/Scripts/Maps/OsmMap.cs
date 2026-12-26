@@ -310,6 +310,7 @@ public class OsmMap : MonoBehaviour
             }
             info.TerrainFile = PlaceData.Terrain(lat, lon, radius, dir);
             info.DataPrefix = PlaceTrees.Write(lat, lon, radius, dir, ReadOsm);
+            info.StreetTreesByRule = info.DataPrefix == null;
         }
         else if (MapCatalog.TryGet(name, out info))
         {
