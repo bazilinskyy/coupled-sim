@@ -1048,8 +1048,7 @@ public class TrafficCar : MonoBehaviour
         if (DebugTraffic && RiderDodges <= 20) Debug.Log($"TrafficDebug: {name} moves {_dodge:F2} m across its path round {_guardWhat} at ({b.center.x:F1},{b.center.z:F1}), {along:F1} m ahead, from ({transform.position.x:F1},{transform.position.z:F1})");
     }
 
-    /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed) or a vehicle (RideRound), 0
-    /// once it is past it.</summary>
+    /// <summary>How far across its path a rider is moving round something fixed (DodgeFixed), 0 once it is past it.</summary>
     float Dodge()
     {
         if (_dodgeOf == null) return 0f;
