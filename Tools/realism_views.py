@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Realism benchmark, the rendered side: a daytime drive through every city map seen as a dashcam sees it, cut into
+"""Realism benchmark, the rendered side: a drive (by day, or with --light night by night) through every city map seen as a dashcam sees it, cut into
 frames that Tools/realism_images.py compares with real dashcam frames of the same cities (Tools/realism_reference.py).
 
     python3 Tools/realism_views.py render --project ~/repos/coupled-sim-bench --unity ~/unity/6000.6.9f1/Editor/Unity \\
-        --out ~/realism-views [--maps Ghent,Tokyo] [--starts 2] [--seconds 75] [--every 2.5] [--port 7796]
+        --out ~/realism-views [--maps Ghent,Tokyo] [--light day|night] [--starts 2] [--seconds 75] [--every 2.5] [--port 7796]
         [--lock-gate F --lock-editor F] [--ffmpeg ffmpeg]
     python3 Tools/realism_views.py starts --project . [--maps Ghent] [--starts 3]     (the start points only)
     python3 Tools/realism_views.py selftest                                           (the parts that need no Unity)
@@ -12,7 +12,8 @@ frames that Tools/realism_images.py compares with real dashcam frames of the sam
 OUT/DATE/views.json. Each map is driven from several places: its own start, then points on its car streets chosen from
 the map's OpenStreetMap file with a fixed seed, so that every run looks at the same streets and a change in the numbers
 is a change in the simulator; the first drive is at 11:00 under a clear sky, the second at 15:00 under cloud, and so on
-in turn. A frame that shows the same as the one before (the car waits at a red light) is left out.
+in turn. With --light night the same streets are driven at 22:00, under a clear sky and in light rain in turn (give it
+another --out than the day's, as the frames have the same names). A frame that shows the same as the one before (the car waits at a red light) is left out.
 """
 import argparse, datetime, fcntl, gzip, json, math, os, random, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -25,7 +26,9 @@ FPS = 10                       # frames rendered per game second (the simulation
 WARM_UP = 8                    # game seconds before the recording (traffic has set off, the car is at speed)
 SUMMER_SOUTH = "01-20"         # the date for maps south of 25° S: 21 June, the default, is their winter (bare trees)
 STREETS = ("primary", "secondary", "tertiary", "unclassified", "residential")
-SAME_VIEW = 2.0                # mean difference (of 255) of two 32x18 grey thumbnails under which the view is the same
+# mean difference (of 255) of two 32x18 grey thumbnails under which the view is the same; a night picture is mostly
+# dark, so two different views of it differ by less
+SAME_VIEW = {"day": 2.0, "night": 1.0}
 IGNORED_EXCEPTIONS = ("DllNotFoundException: UnityOpenXR",)
 
 
@@ -81,18 +84,20 @@ def starts(project, name, centre, count, seed=1):
     return chosen
 
 
-# the drives of a map differ in light too, as real recordings do: late morning under a clear sky, afternoon under cloud
-CONDITIONS = ("time=11:00;weather=Clear", "time=15:00;weather=Overcast")
+# the drives of a map differ in light too, as real recordings do: by day late morning under a clear sky and afternoon
+# under cloud, by night a dry and a wet evening
+CONDITIONS = {"day": ("time=11:00;weather=Clear", "time=15:00;weather=Overcast"),
+              "night": ("time=22:00;weather=Clear", "time=22:00;weather=LightRain")}
 
 
-def scenes(project, wanted, n_starts, seconds):
+def scenes(project, wanted, n_starts, seconds, light="day"):
     out = []
     for name, lat, lon in catalog(project):
         if wanted and name not in wanted:
             continue
         places = [""] + [f";start={la},{lo},{h}" for la, lo, h in starts(project, name, (lat, lon), n_starts - 1)]
         for k, place in enumerate(places):
-            params = f"map={name};{CONDITIONS[k % len(CONDITIONS)]}" + (f";date={SUMMER_SOUTH}" if lat < -25 else "") + place
+            params = f"map={name};{CONDITIONS[light][k % len(CONDITIONS[light])]}" + (f";date={SUMMER_SOUTH}" if lat < -25 else "") + place
             out.append({"map": name, "run": f"s{k}", "params": params, "seconds": seconds})
     return out
 
@@ -152,7 +157,7 @@ class GpuLocks:
             self.held = None
 
 
-def cut_frames(video, folder, prefix, every, ffmpeg):
+def cut_frames(video, folder, prefix, every, ffmpeg, light="day"):
     """The video's frame every `every` seconds as jpg, without the ones that show the same as the frame kept before."""
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob(f"{prefix}_*.jpg"):
@@ -165,7 +170,7 @@ def cut_frames(video, folder, prefix, every, ffmpeg):
     kept, last = 0, None
     for i, f in enumerate(sorted(tmp.glob("*.jpg"))):
         thumb = grey[i * 576:(i + 1) * 576]
-        if last is not None and len(thumb) == 576 and same_view(thumb, last):
+        if last is not None and len(thumb) == 576 and same_view(thumb, last, light):
             continue
         last = thumb if len(thumb) == 576 else last
         kept += 1
@@ -174,8 +179,8 @@ def cut_frames(video, folder, prefix, every, ffmpeg):
     return kept
 
 
-def same_view(a, b):
-    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) < SAME_VIEW
+def same_view(a, b, light="day"):
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) < SAME_VIEW[light]
 
 
 def log_measures(text):
@@ -207,8 +212,14 @@ def selftest(project):
         a, b = starts(project, name, (lat, lon), 2), starts(project, name, (lat, lon), 2)
         check(f"{name}: two street points near the centre, the same each time",
               len(a) == 2 and a == b and all(150 <= metres(p, (lat, lon)) <= 700 for p in a) and metres(a[0], a[1]) >= 250)
+    night = scenes(project, {"Ghent", "Sydney"}, 3, 75, "night")
+    check("by night the same drives at 22:00, clear and light rain in turn",
+          [s["params"].split(";", 3)[3:] for s in night] == [s["params"].split(";", 3)[3:] for s in sc]
+          and all("time=22:00" in s["params"] for s in night)
+          and "weather=Clear" in night[0]["params"] and "weather=LightRain" in night[1]["params"])
     grey = bytes([100] * 576)
-    check("the same view is left out, another is kept", same_view(grey, bytes([101] * 576)) and not same_view(grey, bytes([110] * 576)))
+    check("the same view is left out, another is kept", same_view(grey, bytes([101] * 576)) and not same_view(grey, bytes([110] * 576))
+          and same_view(grey, grey, "night") and not same_view(grey, bytes([102] * 576), "night"))
     check("a drive's log is measured", log_measures("TrafficDebug: participant t=1.0 at (0,0) heading 0 v=10.0 off=0\n"
           "TrafficDebug: participant t=2.0 at (0,0) heading 0 v=0.0 off=0\nNullReferenceException: x\n  at Foo () in Assets/A.cs\n"
           "ArgumentOutOfRangeException: y\n  at UnityEditor.Search.SearchDatabase.X ()\n")
@@ -230,6 +241,7 @@ def main():
             p.add_argument("--out", required=True, type=Path)
             p.add_argument("--seconds", type=int, default=75, help="game seconds recorded per drive")
             p.add_argument("--every", type=float, default=2.5, help="seconds between frames")
+            p.add_argument("--light", choices=("day", "night"), default="day")
             p.add_argument("--camera", default=CAMERA)
             p.add_argument("--port", type=int, default=7796)
             p.add_argument("--ffmpeg", default="ffmpeg")
@@ -252,7 +264,7 @@ def main():
     commit = subprocess.run(["git", "-C", str(args.project), "log", "--oneline", "-1"], capture_output=True, text=True).stdout.strip()
     results = {}
     locks = GpuLocks(args.lock_gate, args.lock_editor)
-    for sc in scenes(args.project, wanted, args.starts, args.seconds):
+    for sc in scenes(args.project, wanted, args.starts, args.seconds, args.light):
         tag = f"{sc['map']}-{sc['run']}"
         log = out / "logs" / f"{tag}.log"
         locks.take()
@@ -262,13 +274,13 @@ def main():
         if video:
             kept = out / "video" / f"{tag}.mp4"
             shutil.copy2(video, kept)
-            m["frames"] = cut_frames(kept, out / "views" / sc["map"], tag, args.every, shutil.which(args.ffmpeg) or args.ffmpeg)
+            m["frames"] = cut_frames(kept, out / "views" / sc["map"], tag, args.every, shutil.which(args.ffmpeg) or args.ffmpeg, args.light)
         results[tag] = m
         print(f"{tag}: {m['frames']} frames, {m['mean_kmh']} km/h, standing {m['standing_s']} s"
               + (", NO VIDEO" if not video else "") + (f", {m['exceptions']} exceptions" if m["exceptions"] else "")
               + (", no route from its start" if m["no_route"] else ""), flush=True)
     locks.release()
-    (out / "views.json").write_text(json.dumps({"date": day, "commit": commit, "camera": args.camera, "runs": results}, indent=1))
+    (out / "views.json").write_text(json.dumps({"date": day, "commit": commit, "camera": args.camera, "light": args.light, "runs": results}, indent=1))
     per_map = {}
     for tag, m in results.items():
         per_map[tag.rsplit("-", 1)[0]] = per_map.get(tag.rsplit("-", 1)[0], 0) + m["frames"]

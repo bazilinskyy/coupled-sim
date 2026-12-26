@@ -40,11 +40,17 @@ MAPS = {
 CAR = "0"               # CROWD's vehicle_type (analysis.py VEHICLE_MAP): only a car's view matches the simulator's
 MARGIN = 5              # s kept clear of a segment's ends (title fades, the cut itself)
 APART = 10              # s between two frames of one video, so that they are not the same view
-MIN_MEAN, MIN_SPREAD = 40, 12   # luminance below which a frame is black (tunnel, night) or blank (fade, card)
 TRIES = 8               # times tried in one video before it is given up
-BAR = 16                # mean luminance under which an edge row or column of the thumbnail is a black bar
+# What makes a frame unusable, by time of day: mean luminance under which it is near-black (a tunnel, a lens cap),
+# spread of it under which it is blank (a fade, a title card), and mean luminance under which an edge row or column
+# of the thumbnail is a black bar. A street at night is dark, its sky and sides often darker than 16: with day's
+# limits about a quarter of good night frames would go, and the set would be the brightly lit streets only
+LIMITS = {"day": (40, 12, 16), "night": (20, 12, 3)}
 # videos whose frames cannot be compared, seen by looking at them: a map drawn into the picture
 SKIP_VIDEOS = {"UvyaGPYFdNI", "PFDwQDOSLvg", "uCmush78B0E"}
+# and channels all of whose videos are so: a map and a frame drawn around the picture (London at night), a colour
+# filter that turns the street teal and magenta (Tokyo at night)
+SKIP_CHANNELS = {"UCi_jopWHC21r9AjcwkbZkqg", "UC-pn6bHquco2M82OoWlNxew"}
 
 
 def segments(cell):
@@ -62,9 +68,13 @@ def car_videos(rows, locality, country, state, night):
     for r in rows:
         if r["locality"] != locality or r["country"] != country or (state and r["state"] != state):
             continue
-        for vid, kind, tod, starts, ends in zip(flat(r["videos"]), flat(r["vehicle_type"]), segments(r["time_of_day"]),
-                                                segments(r["start_time"]), segments(r["end_time"])):
-            if kind == CAR and vid not in SKIP_VIDEOS:
+        videos = flat(r["videos"])
+        channels = flat(r.get("channel") or "")
+        channels += [""] * (len(videos) - len(channels))
+        for vid, channel, kind, tod, starts, ends in zip(videos, channels, flat(r["vehicle_type"]),
+                                                         segments(r["time_of_day"]), segments(r["start_time"]),
+                                                         segments(r["end_time"])):
+            if kind == CAR and vid not in SKIP_VIDEOS and channel not in SKIP_CHANNELS:
                 out.setdefault(vid, []).extend((s, e) for d, s, e in zip(tod, starts, ends) if int(d) == night)
     return {v: s for v, s in out.items() if s}
 
@@ -106,22 +116,27 @@ class Video:
         rng.shuffle(self.times)
 
 
-def usable(jpg):
+def reason(raw, w, time):
+    """Why a w-wide grey thumbnail cannot be used ("bars", "dark", "blank"), or "" when it can."""
+    min_mean, min_spread, bar = LIMITS[time]
+    # bars on two opposite sides (letterbox, a picture set in a black frame) would count as part of the view
+    for a, b in ((raw[:w], raw[-w:]), (raw[::w], raw[w - 1::w])):
+        if max(sum(a) / len(a), sum(b) / len(b)) < bar:
+            return "bars"
+    mean = sum(raw) / len(raw)
+    if mean < min_mean:
+        return "dark"
+    return "blank" if math.sqrt(sum((p - mean) ** 2 for p in raw) / len(raw)) < min_spread else ""
+
+
+def usable(jpg, time):
     w, h = 32, 18
     raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", jpg, "-vf", "scale=%d:%d,format=gray" % (w, h),
                           "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout
-    if not raw:
-        return False
-    # bars on two opposite sides (letterbox, a picture set in a black frame) would count as part of the view
-    for a, b in ((raw[:w], raw[-w:]), (raw[::w], raw[w - 1::w])):
-        if max(sum(a) / len(a), sum(b) / len(b)) < BAR:
-            return False
-    mean = sum(raw) / len(raw)
-    spread = math.sqrt(sum((p - mean) ** 2 for p in raw) / len(raw))
-    return mean >= MIN_MEAN and spread >= MIN_SPREAD
+    return bool(raw) and not reason(raw, w, time)
 
 
-def extract(video, folder):
+def extract(video, folder, time):
     """The video's next usable frame as (seconds, file), or None when it has none left."""
     tries = 0
     while video.times and tries < TRIES:
@@ -136,7 +151,7 @@ def extract(video, folder):
                             "-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "3", part], stdin=subprocess.DEVNULL)
             if not os.path.exists(part):
                 continue
-            if not usable(part):
+            if not usable(part, time):
                 os.remove(part)
                 continue
             os.replace(part, jpg)
@@ -146,7 +161,7 @@ def extract(video, folder):
     return None
 
 
-def gather(videos, folder, wanted, per_video, pool):
+def gather(videos, folder, wanted, per_video, time, pool):
     """Up to `wanted` frames, one per video per round; the per-video limit rises only when the videos run out."""
     frames, limit = [], per_video
     while len(frames) < wanted:
@@ -158,7 +173,7 @@ def gather(videos, folder, wanted, per_video, pool):
             limit += 1
             continue
         turn = turn[:wanted - len(frames)]
-        for video, got in zip(turn, pool.map(lambda v: extract(v, folder), turn)):
+        for video, got in zip(turn, pool.map(lambda v: extract(v, folder, time), turn)):
             if got:
                 frames.append((video.vid,) + got)
     return frames
@@ -199,7 +214,7 @@ def main():
             videos = [Video(v, f[0], f[1], spans[v], "%d/%s/%s" % (a.seed, name, v)) for v, f in found.items() if f]
             folder = os.path.join(a.out, name)
             os.makedirs(folder, exist_ok=True)
-            frames = gather(videos, folder, a.per_map, a.per_video, pool)
+            frames = gather(videos, folder, a.per_map, a.per_video, a.time, pool)
             kept += [[name, vid, t, os.path.relpath(jpg, a.out)] for vid, t, jpg in sorted(frames)]
             most = max((len(v.taken) for v in videos), default=0)
             print("%s: %d frames, %d videos used of %d on disk, %d missing on disk%s%s" % (
