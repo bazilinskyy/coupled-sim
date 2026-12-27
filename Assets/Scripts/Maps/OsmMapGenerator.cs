@@ -2636,6 +2636,8 @@ public partial class OsmMapGenerator
                 }
                 Geometry2D.Strip(line, width, 0, left, right);
                 var surface = SurfaceOf(w);
+                // (its surface stops at the edge of a road of another surface that it ends on)
+                if (bi == 0 && !onBridge) SurfaceEndsAtRoadEdge(w, surface, left, right);
                 if (surface == RoadSurface.Asphalt)
                 {
                     LaneCounts(w, width, out int lanesOut, out int lanesBack);
@@ -2781,6 +2783,7 @@ public partial class OsmMapGenerator
             }
         }
         if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
+        if (SurfaceEndsCut > 0) Debug.Log($"OsmMap: {SurfaceEndsCut} ends of roads' surfaces cut back to the edge of the road of another surface they end on");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
         if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
@@ -5965,6 +5968,109 @@ public partial class OsmMapGenerator
             case "gravel": case "fine_gravel": case "unpaved": case "compacted": case "dirt": case "ground": case "pebblestone": return RoadSurface.Gravel;
             default: return RoadSurface.Asphalt;
         }
+    }
+
+    /// <summary>Ends of roads' surfaces cut back to the edge of the road of another surface they end on.</summary>
+    public int SurfaceEndsCut;
+
+    /// <summary>
+    /// A road's own surface stops at the edge of a road of another surface that goes through the junction it ends on. Each
+    /// road is a strip along its line as far as the junction's node, which lies on the other road's middle: a side street
+    /// of setts lay over half the asphalt road it met, and as the two surfaces are at the same height and each follows the
+    /// terrain with its own triangles, they showed through each other along a saw-tooth line (Luang Prabang's market
+    /// street). The edges <paramref name="left"/> and <paramref name="right"/> of the strip are cut where they leave the
+    /// other road's carriageway. Where two surfaces cross, the wider road keeps its own (asphalt, if they are as wide).
+    /// </summary>
+    void SurfaceEndsAtRoadEdge(OsmWay w, RoadSurface surface, List<V2> left, List<V2> right)
+    {
+        if (left.Count < 2 || left.Count != right.Count || w.IsClosed) return;
+        var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
+        if (ids.Count < 2) return;
+        foreach (bool start in new[] { true, false })
+        {
+            long node = start ? ids[0] : ids[ids.Count - 1];
+            if (!SurfaceThrough(w, node, surface, out var along, out float half)) continue;
+            if (CutEnd(left, right, start, _pos[node], along, half)) SurfaceEndsCut++;
+        }
+    }
+
+    /// <summary>
+    /// Whether a road of another surface goes through the junction at an end of <paramref name="w"/> and keeps its surface
+    /// there: two arms or more of that surface meet at the node, and it is wider than <paramref name="w"/>'s own surface's
+    /// roads there or these have a single arm (a side street). Gives the direction it runs in and half its width.
+    /// </summary>
+    bool SurfaceThrough(OsmWay w, long node, RoadSurface surface, out V2 along, out float half)
+    {
+        along = default; half = 0f;
+        var arms = new List<(RoadSurface surface, V2 dir, float width)>();
+        foreach (var x in WaysAt(node))
+        {
+            if (!CarRoads.Contains(x.Tag("highway") ?? "") || Layer(x) != 0 || x.Tag("tunnel") == "yes" || IsBridge(x)) continue;
+            var xs = SurfaceOf(x); float xw = RoadWidth(x);
+            var ids = x.NodeIds.Where(_pos.ContainsKey).ToList();
+            for (int k = 0; k < ids.Count; k++)
+            {
+                if (ids[k] != node) continue;
+                foreach (int n in new[] { k - 1, k + 1 })
+                {
+                    if (n < 0 || n >= ids.Count) continue;
+                    var d = _pos[ids[n]] - _pos[node];
+                    if (d.LengthSquared() > 0.01f) arms.Add((xs, V2.Normalize(d), xw));
+                }
+            }
+        }
+        // (a surface's rank where two cross: the wider road's, then asphalt's)
+        float Rank(RoadSurface s) => arms.Where(a => a.surface == s).Max(a => a.width) + (s == RoadSurface.Asphalt ? 0.01f : 0f);
+        int own = arms.Count(a => a.surface == surface);
+        var through = arms.Where(a => a.surface != surface).GroupBy(a => a.surface).Where(g => g.Count() >= 2)
+            .OrderByDescending(g => Rank(g.Key)).Select(g => g.ToList()).FirstOrDefault();
+        if (through == null || (own >= 2 && Rank(surface) >= Rank(through[0].surface))) return false;
+        // (it runs from its one arm to the arm most nearly opposite)
+        var a0 = through.OrderByDescending(a => a.width).First();
+        var a1 = through.Where(a => a.dir != a0.dir).OrderBy(a => V2.Dot(a.dir, a0.dir)).FirstOrDefault();
+        var run = a0.dir - a1.dir;
+        if (a1.dir == default || run.LengthSquared() < 0.01f) return false;
+        along = V2.Normalize(run); half = through.Max(a => a.width) / 2f;
+        return true;
+    }
+
+    /// <summary>
+    /// Cuts the end of a strip (its two edges, point for point) where it lies within <paramref name="half"/> metres of the
+    /// line through <paramref name="node"/> along <paramref name="along"/>, on the side the strip goes off to: each edge
+    /// then begins where it leaves that band, so the end follows the band's edge also where the strip meets it at an
+    /// angle. Nothing is cut when an edge does not leave the band within its first 12 points. Returns whether it cut.
+    /// </summary>
+    public static bool CutEnd(List<V2> left, List<V2> right, bool start, V2 node, V2 along, float half)
+    {
+        int n = left.Count;
+        if (n < 2 || right.Count != n) return false;
+        int At(int k) => start ? k : n - 1 - k;
+        // (metres from the line, counted towards the side the strip leaves on)
+        float towards = Geometry2D.Cross((left[At(1)] + right[At(1)]) / 2f - node, along);
+        if (Math.Abs(towards) < 0.1f) return false;
+        float Off(V2 q) => Geometry2D.Cross(q - node, along) * Math.Sign(towards);
+        // where an edge leaves the band (and the first of its own points beyond that); false: it begins outside the band
+        // (its first point stays), or does not leave it
+        bool Leaves(List<V2> e, out V2 at, out int next, out bool outside)
+        {
+            at = e[At(0)]; next = 1; outside = Off(at) >= half;
+            if (outside) return false;
+            for (int k = 0; k + 1 < n && k < 12; k++)
+            {
+                V2 p = e[At(k)], q = e[At(k + 1)]; float dp = Off(p), dq = Off(q);
+                if (dq >= half) { at = V2.Lerp(p, q, (half - dp) / (dq - dp)); next = k + 1; return true; }
+            }
+            return false;
+        }
+        bool cutL = Leaves(left, out var l0, out int nl, out bool outL), cutR = Leaves(right, out var r0, out int nr, out bool outR);
+        if ((!cutL && !outL) || (!cutR && !outR) || (!cutL && !cutR)) return false;
+        int keep = Math.Max(nl, nr);   // the first pair of points kept after the cut
+        // (a point that lies on the band's edge itself is the cut's own)
+        while (keep < n && V2.DistanceSquared(left[At(keep)], l0) < 1e-6f && V2.DistanceSquared(right[At(keep)], r0) < 1e-6f) keep++;
+        if (keep >= n) return false;
+        if (start) { left.RemoveRange(0, keep); right.RemoveRange(0, keep); left.Insert(0, l0); right.Insert(0, r0); }
+        else { left.RemoveRange(n - keep, keep); right.RemoveRange(n - keep, keep); left.Add(l0); right.Add(r0); }
+        return true;
     }
 
     // repair patches and manhole covers on asphalt roads, and puddles that show in the rain
