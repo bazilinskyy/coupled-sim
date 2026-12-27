@@ -52,6 +52,7 @@ namespace CoupledSim.Tests
             using (var rd = new System.IO.StreamReader(gz)) xml = rd.ReadToEnd();
             var dataType = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => { try { return a.GetTypes(); } catch { return new Type[0]; } }).First(t => t.Name == "OsmData");
             var data = dataType.GetMethod("Parse").Invoke(null, new object[] { xml });
+            TypeNamed("OpenFootprints").GetMethod("AddTo").Invoke(null, new[] { data, map });
             var assets = TypeNamed("MapAssets").GetProperty("Instance").GetValue(null);
             var gen = Activator.CreateInstance(TypeNamed("OsmMapGenerator"), info, data, assets);
             _root = new GameObject(map);
