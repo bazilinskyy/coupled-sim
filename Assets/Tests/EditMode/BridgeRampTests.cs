@@ -240,10 +240,13 @@ namespace CoupledSim.Tests
             var data = parse.Invoke(null, new object[] { Osm(Node(1, 0, 0) + Node(2, 0, 50) +
                 Way(10, new[] { 1, 2 }, "highway=service", "level=5", "tunnel=building_passage") + Way(11, new[] { 1, 2 }, "highway=service", "level=0;1") +
                 Way(12, new[] { 1, 2 }, "highway=service") + Way(13, new[] { 1, 2 }, "highway=footway", "level=2", "bridge=yes") +
-                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall")) });
+                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall") +
+                // an underground car park's lanes mapped with a level and no layer, and its ramp up to the street
+                Way(17, new[] { 1, 2 }, "highway=service", "service=parking_aisle", "level=-1") + Way(18, new[] { 1, 2 }, "highway=service", "level=-2;-1") +
+                Way(19, new[] { 1, 2 }, "highway=service", "level=-1;0")) });
             var ways = (System.Collections.IEnumerable)(data.GetType().GetField("Ways")?.GetValue(data) ?? data.GetType().GetProperty("Ways").GetValue(data));
             var ids = ways.Cast<object>().Select(w => (long)(w.GetType().GetField("Id")?.GetValue(w) ?? w.GetType().GetProperty("Id").GetValue(w))).ToList();
-            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16 }, ids);
+            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16, 19 }, ids);
         }
 
         [Test]
