@@ -92,6 +92,13 @@ public partial class OsmMapGenerator
             shape = plain && ((uint)(Math.Abs(w.Id) * 2654435761L) >> 4) % 3 == 0 ? "hipped" : "gabled";
         }
         _roofMat = RoofMaterial(w.Id, w.Tag("roof:material"), w.Tag("roof:colour"), _map.Latitude, _map.Longitude);
+        // (the region's own share of metal sheet, where the material is not mapped: Luang Prabang's roofs are mostly tiled)
+        if (Look.MetalRoofs >= 0f && w.Tag("roof:material") == null && w.Tag("roof:colour") == null)
+        {
+            uint hsh = (uint)(Math.Abs(w.Id) * 2654435761L);
+            bool metal = (hsh >> 20) % 100 < Look.MetalRoofs * 100f;
+            _roofMat = metal ? ((hsh >> 8) % 3 == 0 ? RoofMetalPainted : RoofMetal) : (hsh >> 12) % 5 == 0 ? RoofAnthracite : RoofRed;
+        }
         if (shape == "half-hipped" || shape == "side_hipped") shape = "hipped";
         if (shape != "gabled" && shape != "hipped" && shape != "pyramidal") return false;
 

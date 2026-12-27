@@ -235,6 +235,7 @@ public partial class OsmMapGenerator
         Glass,    // glass curtain wall with mullions and dark spandrels (offices, towers)
         Church,   // masonry with tall pointed windows on one floor in four, in every other bay (churches and their towers)
         House,    // a house's: a window of two casements in three bays of four, the fourth plain wall (low plain buildings)
+        Balcony,  // flats: a recessed balcony over two bays of four, a window and a small one with an air conditioner (StreetLook)
     }
 
     /// <summary>Bays per side of a façade texture: it holds 4 x 4 window bays (3 m by one floor of 3 m each),
@@ -280,6 +281,7 @@ public partial class OsmMapGenerator
         {
             case WindowStyle.Church: return Lancet(u, v, bay, floor);
             case WindowStyle.House: return HouseWindow(bay) && u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f;
+            case WindowStyle.Balcony: return BalconyPart(u, v, bay, floor) == 1;
             case WindowStyle.Tall: return u > 0.34f && u < 0.66f && v > 0.18f && v < 0.88f;
             case WindowStyle.Ribbon: return v > 0.4f && v < 0.8f && u > 0.03f && u < 0.97f;
             case WindowStyle.Pair: return (Mathf.Abs(u - 0.28f) < 0.15f || Mathf.Abs(u - 0.72f) < 0.15f) && v > 0.32f && v < 0.84f;
@@ -325,6 +327,19 @@ public partial class OsmMapGenerator
                 if (u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f) return Mathf.Abs(u - 0.5f) < f ? bar : glass;
                 if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frameD;
                 if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return sill;
+                break;
+            case WindowStyle.Balcony:
+                switch (BalconyPart(u, v, bay, floor))
+                {
+                    case 1: return bay % FacadeBays < 2 ? -0.2f : glass;
+                    case 2: return bay % FacadeBays < 2 ? -0.17f : frameD;
+                    case 3: return 0.05f;
+                    case 4: return 0.03f;
+                    case 5: return -0.18f;
+                    case 6: return 0.02f;
+                    case 7: return 0.1f;
+                    case 8: return sill;
+                }
                 break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return 0.03f;   // mullions stand out of the glass
@@ -641,6 +656,19 @@ public partial class OsmMapGenerator
                 if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frame;
                 if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return new Color(0.62f, 0.61f, 0.58f);
                 break;
+            case WindowStyle.Balcony:
+                switch (BalconyPart(u, v, bay, floor))
+                {
+                    case 1: return Glass(v) * (bay % FacadeBays < 2 ? 0.7f : 1f);   // (in the balcony's shade)
+                    case 2: return Color.Lerp(frame, new Color(0.8f, 0.8f, 0.78f), 0.6f);
+                    case 3: return Noise(new Color(0.7f, 0.69f, 0.66f), r, 0.05f);
+                    case 4: return Noise(Color.Lerp(wall, Color.white, 0.18f), r, 0.04f);
+                    case 5: return Noise(wall * (0.62f - 0.22f * v), r, 0.04f);     // darker towards the slab above
+                    case 6: return new Color(0.2f, 0.2f, 0.21f);
+                    case 7: return Noise(new Color(0.78f, 0.78f, 0.75f) * (y % 14 < 3 ? 0.75f : 1f), r, 0.04f);
+                    case 8: return new Color(0.62f, 0.61f, 0.58f);
+                }
+                break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return frame;     // mullions
                 if (v < 0.2f) return v < 0.02f || v > 0.18f ? frame : Noise(Color.Lerp(wall, new Color(0.15f, 0.17f, 0.2f), 0.7f), r, 0.04f); // spandrel
@@ -693,9 +721,6 @@ public partial class OsmMapGenerator
             GroundPart(x % BayPx / (float)BayPx, x / BayPx, y / (float)BayPx, style) == 0 ? Color.white : new Color(1f, 1f, 1f, 0f));
 
     /// <summary>The window style of a building: from its construction year (3D BAG), height and OSM type.</summary>
-    /// <summary>Whether the map's country builds sash windows (Classic, Tall); elsewhere pairs and ribbons instead.</summary>
-    bool _sashWindows = true;
-
     public static WindowStyle StyleFor(int year, float height, string type, uint seed)
     {
         bool office = type == "office" || type == "commercial" || type == "retail" || type == "hotel" || type == "university";
@@ -1057,6 +1082,7 @@ public partial class OsmMapGenerator
             foreach (var piece in pieces.Values) { var pieceGo = EmitMesh(parent, name, piece, mat, collider); if (first == null) first = pieceGo; }
             return first;
         }
+        if (IsPaint(name)) PaintUvs(mb);
         var mesh = mb.Build(name);
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -1065,7 +1091,7 @@ public partial class OsmMapGenerator
         r.sharedMaterial = mat;
         // (paint has no thickness: the markings lie a few cm over the surface they are painted on, and their shadow on it
         // drew a dark rim along each stripe, so a zebra in Eindhoven looked like slabs laid on the road)
-        if (name.StartsWith("Road markings") || name.StartsWith("Cycle lanes") || name.StartsWith("Zebra crossings") || name.StartsWith("Stop lines")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        if (IsPaint(name) || name.StartsWith("Cycle lanes")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         if (collider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
         go.isStatic = true;
         _emitted.Add(go);
@@ -1975,6 +2001,8 @@ public partial class OsmMapGenerator
         catch (Exception e) { Debug.LogWarning("TerrainHeight: " + e.Message); Terrain = null; }
 
         var asphalt = Mat("Asphalt", Color.white, 0.2f, Tex("asphalt", 256, (x, y, r) => Noise(new Color(0.23f, 0.23f, 0.24f), r, 0.35f)));
+        // (the generated roads' strips: the same asphalt with the wear of their lanes)
+        var laneAsphalt = Mat("Asphalt lanes", Color.white, 0.2f, asphalt.GetTexture("_BaseMap") as Texture2D);
         // road surfaces from OpenStreetMap's surface tag: brick paving (Dutch "klinkers"), cobblestones, gravel
         var bricks = Mat("Brick paving", Color.white, 0.12f, Tex("bricks", 256, (x, y, r) =>
         {
@@ -1997,8 +2025,8 @@ public partial class OsmMapGenerator
         var paving = Mat("Pavement", Color.white, 0.15f, pavingTex);
         var kerb = Mat("Kerb", new Color(0.62f, 0.61f, 0.58f), 0.2f);
         var bridgeConcrete = Mat("Bridge concrete", Color.white, 0.1f, Tex("bridge_concrete", 256, (x, y, r) => Noise(new Color(0.6f, 0.59f, 0.56f) * (y % 64 < 1 ? 0.85f : 1f), r, 0.18f)));
-        var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f);
-        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f);
+        var marking = Mat("Road marking", new Color(0.92f, 0.92f, 0.9f), 0.35f, PaintTexture());
+        var yellowMarking = Mat("Road marking yellow", new Color(0.93f, 0.72f, 0.12f), 0.35f, PaintTexture());
         var grass = Mat("Grass", Color.white, 0.05f, Tex("grass", 256, (x, y, r) => Noise(new Color(0.28f, 0.42f, 0.2f), r, 0.4f)));
         var water = Mat("Water", new Color(0.12f, 0.2f, 0.22f), 0.95f);
         var roof = Mat("Roof", new Color(0.27f, 0.27f, 0.28f), 0.2f);
@@ -2009,31 +2037,21 @@ public partial class OsmMapGenerator
         // for asphalt, cycle paths and grass, 1.5 m for paving, bricks, cobbles and gravel); -noPhotoTextures: the drawn ones
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
         {
-            // (tints, in linear light: each photo's mean colour brought to that of the real surface in daylight photos)
-            GroundPhoto(asphalt, "asphalt", 4f, new Color(0.78f, 0.78f, 0.85f)); GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
+            // (tints, given as sRGB, so 0.5 is 0.21 of the photo: each photo's mean colour brought to that of the real surface in daylight photos)
+            // (asphalt without cracks in the photo: one long crack came back every 3 m, down every lane of every street)
+            var road = new Color(0.6f, 0.62f, 0.645f);
+            GroundPhoto(asphalt, "asphalt_light", 4f, road); MacroVariation(asphalt, 4f, 31f);
+            GroundPhoto(laneAsphalt, "asphalt_light", 4f, road); LaneWear(laneAsphalt, 4f);
+            GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
             GroundPhoto(red, "cycle_red", 4f, Color.white);
-            GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.75f, 1.8f, 1.9f));
-            // (as bright as the asphalt beside it, as in dashcam frames of real cities: measured per surface over the road's)
-            GroundPhoto(paving, "paving", 1.5f, new Color(0.7f, 0.77f, 0.87f));
-            MacroVariation(paving, 1.8f); MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
-            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.68f, 0.66f, 0.62f));
+            GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.05f, 1.1f, 1.2f));
+            PavingSurface(paving, 1.5f);
+            MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
+            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.58f, 0.55f, 0.5f));
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
-        var wallKinds = new (string name, Color wall, Color frame, bool brick)[]
-        {
-            ("red brick", _photoWalls ? new Color(0.6f, 0.38f, 0.29f) : new Color(0.52f, 0.23f, 0.17f), new Color(0.93f, 0.93f, 0.9f), true),
-            ("dark brick", _photoWalls ? new Color(0.5f, 0.32f, 0.26f) : new Color(0.33f, 0.18f, 0.14f), new Color(0.9f, 0.9f, 0.88f), true),
-            ("yellow brick", _photoWalls ? new Color(0.72f, 0.58f, 0.42f) : new Color(0.7f, 0.58f, 0.38f), new Color(0.15f, 0.25f, 0.2f), true),
-            ("plaster", new Color(0.86f, 0.84f, 0.79f), new Color(0.2f, 0.22f, 0.25f), false),
-            ("concrete", new Color(0.6f, 0.6f, 0.58f), new Color(0.25f, 0.27f, 0.3f), false),
-            // the plasters of other regions (WallPalette): ochre, whitewash, terracotta, pale blue-grey, pale yellow
-            ("ochre plaster", new Color(0.84f, 0.66f, 0.45f), new Color(0.3f, 0.22f, 0.15f), false),
-            ("white plaster", new Color(0.95f, 0.94f, 0.91f), new Color(0.25f, 0.3f, 0.35f), false),
-            ("terracotta plaster", new Color(0.8f, 0.52f, 0.4f), new Color(0.92f, 0.9f, 0.85f), false),
-            ("blue plaster", new Color(0.7f, 0.77f, 0.82f), new Color(0.93f, 0.93f, 0.9f), false),
-            ("yellow plaster", new Color(0.9f, 0.82f, 0.58f), new Color(0.93f, 0.93f, 0.9f), false),
-        };
+        var wallKinds = WallKinds(_photoWalls);
         int styles = Styles;
         var facades = new Material[wallKinds.Length * styles];
         _facadeMat = k =>
@@ -2092,13 +2110,9 @@ public partial class OsmMapGenerator
         };
         // wall kinds by region: brick-heavy in the Netherlands, Belgium and the UK; some brick in North America, Australia,
         // New Zealand and South Africa; plaster and concrete elsewhere (São Paulo and Tokyo had Dutch red-brick townhouses,
-        // one building in three)
-        string country = _map.Country ?? "";
-        int[] palette = WallPalette(country);
+        // one building in three); the regions' table is in OsmMapGenerator.Regions.cs
+        int[] palette = Look.Walls;
         _wallColours = wallKinds.Select(k => k.wall).ToArray();
-        // (and sash windows only where they are built: in Japan, Latin America, South-East Asia and Africa pairs and ribbons)
-        _sashWindows = !(country == "Japan" || country == "Brazil" || country == "Peru" || country == "Uruguay" || country == "Vietnam"
-            || country == "Laos" || country == "Egypt" || country == "Kenya");
 
         // the national large-scale topography's surfaces (the Netherlands: BGT), drawn further down; known first, as with
         // them the roads' lines are not drawn and the ground between the surfaces is not the aerial photo
@@ -2147,6 +2161,8 @@ public partial class OsmMapGenerator
             waterPolys.Add(poly);
         }
         var waterIndex = new WaterIndex(waterPolys);
+        // (what stands along the roads that run on beyond the map's data: into the data, before anything is built from them)
+        PlanOutskirts(waterIndex);
 
         float h = HalfSize + 40;
         var ground = new MeshBuilder();
@@ -2282,7 +2298,7 @@ public partial class OsmMapGenerator
                 // classes' borders (the photo itself, blurred, with its cars and shadows, looked smeared at eye level)
                 var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
                 if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                { GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f)); MacroVariation(paved, 1.8f); }
+                    PavingSurface(paved, 4f);
                 Emit(world, "Ground", ground, paved, true);
                 if (Aerial.Classes != null)
                 {
@@ -2303,10 +2319,11 @@ public partial class OsmMapGenerator
         {
             var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
             if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f));
+                PavingSurface(paved, 4f);
             Emit(world, "Ground", ground, paved, true);
         }
 
+        EmitOutskirtsGround(world, h, waterIndex, grass, gravel, Mat("Pavement outskirts", new Color(0.68f, 0.66f, 0.64f), 0.12f, pavingTex), asphalt);
         EmitFarGround(world, h, gy, !_data.Ways.Any(w => w.Tag("building") != null));
         EmitHorizon(world);
 
@@ -2665,8 +2682,13 @@ public partial class OsmMapGenerator
                 }
                 Geometry2D.Strip(line, width, 0, left, right);
                 var surface = SurfaceOf(w);
-                (surface == RoadSurface.Bricks ? brickRoads : surface == RoadSurface.Cobblestones ? cobbleRoads : surface == RoadSurface.Gravel ? gravelRoads : roads)
-                    .Strip(left, right, 0.02f + lift, surface == RoadSurface.Asphalt ? 4f : 1.5f);
+                if (surface == RoadSurface.Asphalt)
+                {
+                    LaneCounts(w, width, out int lanesOut, out int lanesBack);
+                    LaneStrip(roads, left, right, 0.02f + lift, Math.Max(1, lanesOut + lanesBack), w.Id % 48);
+                }
+                else (surface == RoadSurface.Bricks ? brickRoads : surface == RoadSurface.Cobblestones ? cobbleRoads : gravelRoads)
+                    .Strip(left, right, 0.02f + lift, 1.5f);
                 RoadDetails(line, width, 0.02f + lift, w.Id, surface);
                 // markings, pavements, kerbs and lamps stop short of junctions (otherwise a
                 // pavement would cross the other road)
@@ -2700,7 +2722,7 @@ public partial class OsmMapGenerator
                             var (pt, dir) = Geometry2D.PointAt(piece, d);
                             var n = new V2(dir.Y, -dir.X) * (both && k % 2 == 1 ? -1f : 1f);
                             var lp = pt + n * (width / 2 + PostFromEdge(w, 0.4f));
-                            if (Inside(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
+                            if (InsideOrOutskirts(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
@@ -2740,7 +2762,8 @@ public partial class OsmMapGenerator
                         var heights = RampedHeights(left, right);
                         walks.Strip(left, right, heights, 1.5f);
                         var road = side < 0 ? right : left; var back = side < 0 ? left : right;
-                        kerbs.Wall(road, 0.02f, heights, side < 0);
+                        KerbFace(kerbs, road, 0.02f, heights, side < 0);
+                        if (surface != RoadSurface.Gravel && !(bi == 0 && TopographyGround)) Drains(piece, side, width, 0.026f + lift, w.Id);
                         // the kerbstones, 15 cm wide, along the road's edge
                         var inner = new List<V2>();
                         for (int k = 0; k < road.Count; k++) inner.Add(road[k] + Unit(back[k] - road[k]) * Math.Min(KerbWidth, V2.Distance(back[k], road[k]) / 2f));
@@ -2801,7 +2824,9 @@ public partial class OsmMapGenerator
         if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
-        JunctionCorners(roadsAll.TryGetValue(0, out var groundRoads) ? groundRoads : roadsAll[0] = new MeshBuilder(), nodeUse);
+        var corners = new MeshBuilder();
+        JunctionCorners(corners, nodeUse);
+        if (!roadsAll.ContainsKey(0)) roadsAll[0] = new MeshBuilder();
         foreach (var bi in roadsAll.Keys.Union(cyclesAll.Keys).Union(walksAll.Keys).Union(cycleLanesAll.Keys).Union(decksAll.Keys).OrderBy(k => k).ToList())
         {
             var sfx = DeckSuffix(bi);
@@ -2811,7 +2836,8 @@ public partial class OsmMapGenerator
             // topography's surfaces lie on the ground)
             bool topo = TopographyGround && bi == 0;
             void Hidden(GameObject go) { if (go != null && topo) go.GetComponent<MeshRenderer>().enabled = false; }
-            Hidden(E("Roads", roadsAll, asphalt, true));
+            Hidden(E("Roads", roadsAll, laneAsphalt, true));
+            if (bi == 0) Hidden(Emit(world, "Roads corners", corners, asphalt, true));
             // the collider names tell the car physics the surface (CoupledSim.Vehicles.RoadSurfaces)
             Hidden(E("Roads bricks", brickRoadsAll, bricks, true));
             Hidden(E("Roads cobblestones", cobbleRoadsAll, cobbles, true));
@@ -2828,7 +2854,7 @@ public partial class OsmMapGenerator
                 }
                 E("Cycle paths", cyclesAll, red, true);
                 E("Pavements", walksAll, paving, true);
-                E("Kerbs", kerbsAll, kerb, true);
+                E("Kerbs", kerbsAll, KerbStones(), true);
                 E("Pavements dirt verges", vergesAll, gravel, true);
             }
             E("Cycle lanes", cycleLanesAll, red, true);
@@ -2837,6 +2863,7 @@ public partial class OsmMapGenerator
             if (bi > 0) { E("Bridge decks", decksAll, bridgeConcrete, true); E("Bridge decks asphalt", deckTopsAll, asphalt, true); }
         }
         EmitRoadDetails(world);
+        EmitDrains(world);
         if (_piers != null) Emit(world, "Bridge piers", _piers, bridgeConcrete, true);
         if (guardRails.V.Count > 0) Emit(world, "Guard rails", guardRails, Mat("Guard rail steel", new Color(0.62f, 0.64f, 0.66f), 0.55f), false);
 
@@ -2968,10 +2995,10 @@ public partial class OsmMapGenerator
             foreach (var b in bag) foreach (var v in b.V) realCells.Add(((long)Mathf.FloorToInt(v.x / 30f) << 32) ^ (uint)Mathf.FloorToInt(v.z / 30f));
         }
         bool RealHere(V2 q) => realCells.Contains(((long)Mathf.FloorToInt(q.X / 30f) << 32) ^ (uint)Mathf.FloorToInt(q.Y / 30f));
-        foreach (var w in bag != null && Area == null ? Enumerable.Empty<OsmWay>() : _data.Ways.Where(w => w.IsClosed && w.Tag("building") != null))
+        foreach (var w in _data.Ways.Where(w => w.IsClosed && w.Tag("building") != null && (bag == null || Area != null || IsOutskirts(w))))
         {
             var poly = Line(w);
-            if (poly.Count < 4 || !poly.Any(Inside)) continue;
+            if (poly.Count < 4 || !IsOutskirts(w) && !poly.Any(Inside)) continue;
             if (realCells != null && poly.Any(RealHere)) continue;
             poly.RemoveAt(poly.Count - 1);
             if (Terrain != null)
@@ -2988,8 +3015,7 @@ public partial class OsmMapGenerator
             float height = BuildingHeight(w);
             float minHeight = ParseMetres(w.Tag("min_height"), 0f);
             if (Geometry2D.SignedArea(poly) < 0) poly.Reverse();
-            var style = StyleFor(0, height, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
-            if (!_sashWindows && (style == WindowStyle.Classic || style == WindowStyle.Tall)) style = w.Id % 2 == 0 ? WindowStyle.Pair : WindowStyle.Ribbon;
+            var style = WindowsFor(Look, 0, height, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
             int kindO = MappedWallKind(w) ?? palette[(int)(Math.Abs(w.Id) % palette.Length)];
             var mb = buildingMbs[kindO * Styles + (int)style];
             var gsBase = GroundStyleFor(style, w.Tag("building"));
@@ -3206,7 +3232,7 @@ public partial class OsmMapGenerator
             }
             foreach (var n in _data.Nodes.Values.Where(n => n.Tag("natural") == "tree"))
             {
-                if (!_pos.TryGetValue(n.Id, out var p) || !Inside(p)) continue;
+                if (!_pos.TryGetValue(n.Id, out var p) || !Inside(p) && n.Id > OutskirtsId) continue;
                 if (registered.Count > 0 && NearRegistered(p)) continue;
                 p = OffCarriageway(p);
                 int pick = rng.Next(_assets.Trees.Length); float yaw = (float)rng.NextDouble() * 360f;
@@ -3296,7 +3322,7 @@ public partial class OsmMapGenerator
                     if (side[i] == V2.Zero || side[i + 1] == V2.Zero) continue;
                     V2 ai = pts[i] + side[i] * (sgn * inner), ao = pts[i] + side[i] * (sgn * outer);
                     V2 bi = pts[i + 1] + side[i + 1] * (sgn * inner), bo = pts[i + 1] + side[i + 1] * (sgn * outer);
-                    if (!Inside(ao) && !Inside(bo)) continue;
+                    if (!InsideOrOutskirts(ao) && !InsideOrOutskirts(bo)) continue;
                     if (water != null && water.Any && (water.Inside(ao) || water.Inside(bo))) continue;
                     Quad(ai, inY, ao, outY, bo, outY, bi, inY);
                     quads++;
@@ -4460,6 +4486,7 @@ public partial class OsmMapGenerator
         float last = reach - Mathf.Min(-x0, Mathf.Min(x1, Mathf.Min(-z0, z1)));   // (the ring that reaches `reach` on every side)
         while (rings[rings.Count - 1] * 1.6f < last) rings.Add(rings[rings.Count - 1] * 1.6f);
         rings.Add(last);
+        _fgRings = rings;
         // points along each side: 10 m apart where the inner edge follows the terrain, else a few
         int nx = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((x1 - x0) / 10f), 4, 400) : 4;
         int nz = _fgFollows ? Mathf.Clamp(Mathf.CeilToInt((z1 - z0) / 10f), 4, 400) : 4;
@@ -4511,6 +4538,18 @@ public partial class OsmMapGenerator
     {
         if (!_fgFollows) return 0f;
         return 1f - Mathf.SmoothStep(0f, 1f, FarGroundOut(x, z) / 1500f);
+    }
+
+    List<float> _fgRings;
+    /// <summary>For a corner of the far ground: the nearest point of the map's edge, and how far out the rings of corners
+    /// before and after its own lie (0, 0: on the edge itself).</summary>
+    public (Vector2 edge, float before, float after) FarGroundRing(float x, float z)
+    {
+        float d = Mathf.Max(Mathf.Max(_fgX0 - x, x - _fgX1), Mathf.Max(_fgZ0 - z, z - _fgZ1));   // (the rings are squares)
+        var edge = new Vector2(Mathf.Clamp(x, _fgX0, _fgX1), Mathf.Clamp(z, _fgZ0, _fgZ1));
+        if (_fgRings == null || d < 1f) return (edge, 0f, 0f);
+        int k = 0; while (k + 1 < _fgRings.Count && _fgRings[k] < d - 0.5f) k++;
+        return (edge, Mathf.Max(0f, _fgRings[Math.Max(0, k - 1)]), _fgRings[Math.Min(_fgRings.Count - 1, k + 1)]);
     }
 
     /// <summary>How far a scene point lies outside the far ground's hole (m; 0 inside).</summary>
@@ -5461,9 +5500,9 @@ public partial class OsmMapGenerator
             var osmType = osmB?.Tag("building");
             var landmark = LandmarkFacade(osmB);
             NoteLandmarkBuilding(osmB, b);   // (a landmark's crown, balcony or roof: its walls' line and top; a roof it replaces taken out)
-            var style = StyleFor(b.Year, top, church ? "church" : osmType, (uint)(bi * 2246822519u));
+            var style = WindowsFor(Look, b.Year, top, church ? "church" : osmType, (uint)(bi * 2246822519u));
             int kind = b.Year > 0 && b.Year < 1940 ? palette[pi % 3] : palette[pi];
-            if (style == WindowStyle.Glass && kind < 3) kind = 3 + bi % 2;   // glass walls: plaster or concrete frames
+            if (style == WindowStyle.Glass && IsBrick(kind)) kind = 3 + bi % 2;   // glass walls: plaster or concrete frames
             // (universities, offices and hospitals after the war: concrete and plaster with glass, not a brick house's
             // façade: the TU/e's campus came out in red brick with sash windows)
             bool institutional = osmType == "university" || osmType == "office" || osmType == "college" || osmType == "hospital" || osmType == "commercial" || osmType == "school";
@@ -5934,9 +5973,15 @@ public partial class OsmMapGenerator
             {
                 // a rectangular repair patch, along the road
                 float pl = 1.5f + (float)rng.NextDouble() * 4f, pw = 0.8f + (float)rng.NextDouble() * 1.6f;
+                // (one in three a trench to a building's pipes: a narrow strip from the kerb to beyond the middle)
+                if (rng.NextDouble() < 0.33)
+                {
+                    pl = 0.5f + 0.5f * (float)rng.NextDouble(); pw = width * (0.45f + 0.2f * (float)rng.NextDouble());
+                    c = pt + n * (width - pw) / 2f * (side < 0f ? -1f : 1f);
+                }
                 Quad2(_patches, c, dir, n, pl, pw, y + 0.004f, 3f);
             }
-            else if (kind < 0.6)
+            else if (kind < 0.8)
             {
                 Disc(_manholes, c, 0.33f, y + 0.006f);
             }
@@ -6000,9 +6045,9 @@ public partial class OsmMapGenerator
     {
         var patch = Mat("Asphalt patch", Color.white, 0.2f, Tex("asphalt_patch", 128, (x, y, r) => Noise(new Color(0.16f, 0.16f, 0.17f), r, 0.3f)));
         // (with the photo textures: the same asphalt at the road's scale, newer and a little darker, so a repair reads as one
-        // and not as a slab; at 77% of the road's tint a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
+        // and not as a slab; at 77% of the road's tone a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-            GroundPhoto(patch, "asphalt", 4f, new Color(0.7f, 0.7f, 0.77f));
+            GroundPhoto(patch, "asphalt_light", 3f, new Color(0.54f, 0.56f, 0.585f));
         var manhole = Mat("Manhole cover", Color.white, 0.45f, Tex("manhole", 128, (x, y, r) =>
         {
             float u = x / 128f - 0.5f, v = y / 128f - 0.5f, d = Mathf.Sqrt(u * u + v * v);
