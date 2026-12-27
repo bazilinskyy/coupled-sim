@@ -39,19 +39,19 @@ public partial class OsmMapGenerator
         ("red brick", photos ? new Color(0.6f, 0.38f, 0.29f) : new Color(0.52f, 0.23f, 0.17f), new Color(0.93f, 0.93f, 0.9f), true),
         ("dark brick", photos ? new Color(0.5f, 0.32f, 0.26f) : new Color(0.33f, 0.18f, 0.14f), new Color(0.9f, 0.9f, 0.88f), true),
         ("yellow brick", photos ? new Color(0.72f, 0.58f, 0.42f) : new Color(0.7f, 0.58f, 0.38f), new Color(0.15f, 0.25f, 0.2f), true),
-        ("plaster", new Color(0.86f, 0.84f, 0.79f), new Color(0.2f, 0.22f, 0.25f), false),
+        ("plaster", new Color(0.77f, 0.75f, 0.7f), new Color(0.2f, 0.22f, 0.25f), false),
         ("concrete", new Color(0.6f, 0.6f, 0.58f), new Color(0.25f, 0.27f, 0.3f), false),
         // the plasters of other regions (WallPalette): ochre, whitewash, terracotta, pale blue-grey, pale yellow
         ("ochre plaster", new Color(0.84f, 0.66f, 0.45f), new Color(0.3f, 0.22f, 0.15f), false),
-        ("white plaster", new Color(0.95f, 0.94f, 0.91f), new Color(0.25f, 0.3f, 0.35f), false),
+        ("white plaster", new Color(0.82f, 0.81f, 0.78f), new Color(0.25f, 0.3f, 0.35f), false),
         ("terracotta plaster", new Color(0.8f, 0.52f, 0.4f), new Color(0.92f, 0.9f, 0.85f), false),
         ("blue plaster", new Color(0.7f, 0.77f, 0.82f), new Color(0.93f, 0.93f, 0.9f), false),
         ("yellow plaster", new Color(0.9f, 0.82f, 0.58f), new Color(0.93f, 0.93f, 0.9f), false),
         // beige render under dust (Egypt, East Africa), grey stone (Montreal, Montevideo), hollow brick left bare between a
         // concrete frame (Cairo, Cusco), London's yellow-brown stock brick
-        ("beige render", new Color(0.76f, 0.68f, 0.56f), new Color(0.32f, 0.27f, 0.22f), false),
+        ("beige render", new Color(0.66f, 0.585f, 0.48f), new Color(0.32f, 0.27f, 0.22f), false),
         ("grey stone", new Color(0.66f, 0.63f, 0.58f), new Color(0.22f, 0.22f, 0.22f), false),
-        ("hollow brick", photos ? new Color(0.68f, 0.46f, 0.36f) : new Color(0.62f, 0.38f, 0.28f), new Color(0.35f, 0.33f, 0.3f), true),
+        ("hollow brick", photos ? new Color(0.58f, 0.41f, 0.33f) : new Color(0.62f, 0.38f, 0.28f), new Color(0.35f, 0.33f, 0.3f), true),
         ("stock brick", photos ? new Color(0.6f, 0.51f, 0.4f) : new Color(0.54f, 0.45f, 0.33f), new Color(0.93f, 0.93f, 0.9f), true),
     };
 
