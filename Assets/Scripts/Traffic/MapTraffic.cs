@@ -1924,9 +1924,14 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             var on = CarryOn(way, From(), lines, out int which, out float joinAt);
             if (on == null && _lines != null)
             {
-                // (none of the routes goes on: a way through the streets themselves, with the traffic routes' corrections)
-                foreach (var l in WaysOn(way, _lines, OsmMap.Current.Info.LeftHandTraffic)) lines.Add(CorrectLane(l));
-                on = CarryOn(way, From(), lines, out which, out joinAt);
+                // (none of the routes goes on: a way through the streets themselves, with the traffic routes' corrections, off
+                // its own as late as there is one)
+                float left = now.OpenLength - From();
+                for (float back = 60f; on == null && back < left + 60f; back += 60f)
+                {
+                    foreach (var l in WaysOn(way, Mathf.Min(back, left), _lines, OsmMap.Current.Info.LeftHandTraffic)) lines.Add(CorrectLane(l));
+                    on = CarryOn(way, From(), lines, out which, out joinAt);
+                }
             }
             if (on == null)
             {
@@ -1948,22 +1953,22 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
 
     /// <summary>
     /// Lanes through the street network that go on where a way ends, for a car whose route ends in the middle of a street
-    /// that itself goes on: the quickest ways from 60 m before its end to places 600 m on, straight ahead first and then to
-    /// either side, each up to where it turns back. A route can end like that because it was cut where the way to its own
-    /// goal turned back (LocalRoutes): of the benchmark's drives, one in Eindhoven and one in Delft stood at such an end
-    /// for the last 30 s and more.
+    /// that itself goes on, or could have turned off before it: the quickest ways from <paramref name="back"/> m before its
+    /// end to places 600 m from there, straight ahead and to either side, each up to where it turns back. A route can end
+    /// like that because it was cut where the way to its own goal turned back (LocalRoutes): of the benchmark's drives, one
+    /// in Eindhoven and one in Delft stood at such an end for the last 30 s and more.
     /// </summary>
-    public static List<List<Vector3>> WaysOn(List<Vector3> way, IList<CoupledSim.Maps.MapRoutes.RoadLine> roads, bool lht)
+    public static List<List<Vector3>> WaysOn(List<Vector3> way, float back, IList<CoupledSim.Maps.MapRoutes.RoadLine> roads, bool lht)
     {
         var result = new List<List<Vector3>>();
         if (way == null || way.Count < 3 || roads == null) return result;
         static System.Numerics.Vector3 N(Vector3 v) => new System.Numerics.Vector3(v.x, v.y, v.z);
         int from = way.Count - 1;
-        for (float back = 0f; from > 1 && back < 60f; from--) back += Vector3.Distance(way[from], way[from - 1]);
-        var end = way[way.Count - 1]; var ahead = Flat(end - way[way.Count - 2]).normalized;
+        for (float d = 0f; from > 0 && d < back || from == way.Count - 1; from--) d += Vector3.Distance(way[from], way[from - 1]);
+        var ahead = Flat(way[from + 1] - way[from]).normalized;
         foreach (float turn in new[] { 0f, 60f, -60f, 120f, -120f })
         {
-            var path = CoupledSim.Maps.MapRoutes.ShortestPath(roads, N(way[from]), N(Flat(way[from + 1] - way[from])), N(end + Quaternion.Euler(0f, turn, 0f) * ahead * 600f), lht);
+            var path = CoupledSim.Maps.MapRoutes.ShortestPath(roads, N(way[from]), N(ahead), N(way[from] + Quaternion.Euler(0f, turn, 0f) * ahead * 600f), lht);
             if (path.Count < 2) continue;
             var lane = path.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
             int cut = TurnsBackAt(lane);

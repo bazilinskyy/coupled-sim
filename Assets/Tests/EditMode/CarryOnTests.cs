@@ -78,11 +78,11 @@ namespace CoupledSim.Tests
         static CoupledSim.Maps.MapRoutes.RoadLine Street(params (float x, float z)[] points) => new CoupledSim.Maps.MapRoutes.RoadLine
             { Line = points.Select(p => new System.Numerics.Vector3(p.x, 0f, p.z)).ToList(), Width = 6f, SpeedKmh = 50f };
 
-        static List<List<Vector3>> WaysOn(List<Vector3> way, params CoupledSim.Maps.MapRoutes.RoadLine[] streets)
+        static List<List<Vector3>> WaysOn(List<Vector3> way, float back, params CoupledSim.Maps.MapRoutes.RoadLine[] streets)
         {
             var m = Type.GetType("MapTraffic, Assembly-CSharp", true).GetMethod("WaysOn");
             Assert.IsNotNull(m, "MapTraffic.WaysOn");
-            return (List<List<Vector3>>)m.Invoke(null, new object[] { way, streets, false });
+            return (List<List<Vector3>>)m.Invoke(null, new object[] { way, back, streets, false });
         }
 
         /// <summary>The lane of a street from 0,0 to where the car's route ends, as the routes are drawn.</summary>
@@ -96,7 +96,7 @@ namespace CoupledSim.Tests
             var street = Street((0, 0), (100, 0), (200, 0), (300, 0), (400, 0), (700, 100));
             var way = Lane(street, 250f);
             Assert.IsNull(CarryOn(way, 20f, way).way, "no route goes on");
-            var (l, _, at) = CarryOn(way, 20f, WaysOn(way, street).ToArray());
+            var (l, _, at) = CarryOn(way, 20f, WaysOn(way, 60f, street).ToArray());
             Assert.IsNotNull(l, "a way through the streets");
             Assert.That(at, Is.InRange(150f, 251f), "near the end of its own");
             Assert.Greater(l[l.Count - 1].x, 600f);
@@ -109,8 +109,21 @@ namespace CoupledSim.Tests
             var ahead = Street((0, 0), (100, 0), (200, 0), (240, 0), (270, 0));
             var side = Street((240, 0), (240, -300), (240, -600));
             var way = Lane(ahead, 230f);
-            var (l, _, _) = CarryOn(way, 20f, WaysOn(way, ahead, side).ToArray());
+            var (l, _, _) = CarryOn(way, 20f, WaysOn(way, 60f, ahead, side).ToArray());
             Assert.IsNotNull(l);
+            Assert.Less(l[l.Count - 1].z, -400f, "into the side street");
+        }
+
+        [Test]
+        public void TurnsOffBeforeAStreetThatEndsInTheMap()
+        {
+            // (Delft: the Oude Delft ends in the map's data 97 m past the route's end; a side street 150 m before it)
+            var ahead = Street((0, 0), (100, 0), (200, 0), (300, 0), (347, 0));
+            var side = Street((100, 0), (100, -300), (100, -700));
+            var way = Lane(ahead, 250f);
+            Assert.IsNull(CarryOn(way, 20f, WaysOn(way, 60f, ahead, side).ToArray()).way, "nothing from 60 m before its end");
+            var (l, _, at) = CarryOn(way, 20f, WaysOn(way, 200f, ahead, side).ToArray());
+            Assert.IsNotNull(l); Assert.Less(at, 105f);
             Assert.Less(l[l.Count - 1].z, -400f, "into the side street");
         }
 
@@ -119,7 +132,7 @@ namespace CoupledSim.Tests
         {
             var street = Street((0, 0), (100, 0), (200, 0), (260, 0));
             var way = Lane(street, 250f);
-            Assert.IsNull(CarryOn(way, 20f, WaysOn(way, street).ToArray()).way);
+            Assert.IsNull(CarryOn(way, 20f, WaysOn(way, 60f, street).ToArray()).way);
         }
     }
 }
