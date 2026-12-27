@@ -165,7 +165,7 @@ public partial class OsmMapGenerator
             {
                 var (pt, dir) = Geometry2D.PointAt(line, d);
                 var n = new V2(dir.Y, -dir.X) * side;
-                var p = pt + n * (width / 2f - 1f);   // (a car's middle: MapRoutes.ParkDepth)
+                var p = pt + n * (width / 2f + AsphaltTo(line, d, side, width) - 1f);   // (a car's middle: MapRoutes.ParkDepth)
                 float roll = ParkRoll(p, 1);
                 if (roll >= full || keepOff.Any(k => V2.Distance(k.p, pt) < k.r + ParkPlace / 2f || V2.Distance(k.p, p) < k.r)) continue;
                 // the way the traffic on that side goes: the street's, or on a two-way street the driver's side along the way
@@ -228,6 +228,21 @@ public partial class OsmMapGenerator
             }
         ParkedLeftOutOfTurns += taken.Count;
         for (int i = places.Count - 1; i >= 0; i--) if (taken.Contains(i)) places.RemoveAt(i);
+    }
+
+    /// <summary>How far past a road's edge the asphalt runs to the kerb of a pavement mapped beside it (<see cref="Margins"/>),
+    /// along the place of a parked car (the least of three points): 0 where the road's edge is the kerb.</summary>
+    float AsphaltTo(List<V2> line, float d, int side, float width)
+    {
+        float least = float.MaxValue;
+        foreach (float at in new[] { d - 2f, d, d + 2f })
+        {
+            var (pt, dir) = Geometry2D.PointAt(line, at); var n = new V2(dir.Y, -dir.X) * side;
+            float gap = MarginAt(pt, dir, n, width);
+            if (gap < 0.5f || !OnMargin(pt + n * (width / 2f + gap / 2f))) return 0f;
+            least = Math.Min(least, gap);
+        }
+        return least;
     }
 
     // a number from 0 to 1 that belongs to a place on the map (to 10 cm): the same every run

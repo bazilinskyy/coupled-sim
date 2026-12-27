@@ -68,6 +68,18 @@ namespace CoupledSim.Tests
             Assert.IsFalse(Flag(Road(gen), leftHand ? "ParkRight" : "ParkLeft"));
         }
 
+        [TestCase("")]
+        [TestCase("<tag k=\"parking:right\" v=\"lane\"/>")]
+        public void CarsStandAtTheKerbOfAPavementMappedBesideTheRoad(string tags)
+        {
+            // the pavement 8 m south of the road's middle: its kerb 7.1 m from there, a car's middle 1 m before that
+            var walk = Node(31, -100, -8) + Node(32, 100, -8);
+            Build(StreetXml(OneWay + tags).Replace("<way id=\"10\">", walk + "<way id=\"10\">").Replace("</osm>", "<way id=\"13\"><nd ref=\"31\"/><nd ref=\"32\"/>" + Tag("highway", "footway") + Tag("footway", "sidewalk") + "</way></osm>"));
+            var cars = Parked("Parked car");
+            Assert.Greater(cars.Count, 4);
+            foreach (var c in cars) Assert.AreEqual(-6.1f, c.position.z, 0.4f, $"{c.position}: at the kerb, not out on the asphalt");
+        }
+
         [Test]
         public void WhatOpenStreetMapSaysOfTheParkingHolds()
         {

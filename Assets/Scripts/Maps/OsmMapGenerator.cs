@@ -5279,7 +5279,8 @@ public partial class OsmMapGenerator
                         if (rng.NextDouble() > 0.6) continue;
                         var (pt, dir) = Geometry2D.PointAt(line, d);
                         var n = new V2(dir.Y, -dir.X) * side;
-                        Car(pt + n * (width / 2f + 1.1f - depth), Yaw(dir));
+                        float past = AsphaltTo(line, d, side, width);   // (to the kerb of a pavement mapped beside the road)
+                        Car(pt + n * (width / 2f + (past > 0f ? past - 1f : 1.1f - depth)), Yaw(dir));
                     }
                 }
             }
