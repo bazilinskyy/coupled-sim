@@ -2497,7 +2497,7 @@ public partial class OsmMapGenerator
         var decksAll = new Dictionary<int, MeshBuilder>();   // the structure of elevated bridges (BridgeBody)
         var deckTopsAll = new Dictionary<int, MeshBuilder>();   // their slabs' paved tops
         MeshBuilder roads, brickRoads, cobbleRoads, gravelRoads, cycles, walks, kerbs, marks;
-        var lamps = new List<(Vector3 p, float yaw, int deck)>();   // (deck: the raised bridge it stands on, 0 the ground)
+        var lamps = new List<(Vector3 p, float yaw, int deck, long chain)>();   // (deck: the raised bridge it stands on, 0 the ground; chain: its line of utility poles, 0 a post of its own)
         var left = new List<V2>(); var right = new List<V2>();
         var roadWays = new List<(OsmWay way, List<V2> line, float width)>();
         var guardRails = new MeshBuilder();   // steel barriers in the central reservation of motorways
@@ -2717,12 +2717,13 @@ public partial class OsmMapGenerator
                         float len = Geometry2D.Length(piece);
                         // (on streets wider than 10 m on both sides in turn, every 20 m; else one side, every 25 m)
                         bool both = width > 10f; int k = 0;
+                        bool wired = bi == 0 && WiredStreet(Look, hw, w.Tag("name"), w.Id);
                         for (float d = 6f; d < len - 4f; d += both ? 20f : 25f, k++)
                         {
                             var (pt, dir) = Geometry2D.PointAt(piece, d);
                             var n = new V2(dir.Y, -dir.X) * (both && k % 2 == 1 ? -1f : 1f);
                             var lp = pt + n * (width / 2 + PostFromEdge(w, 0.4f));
-                            if (InsideOrOutskirts(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi));
+                            if (InsideOrOutskirts(lp)) lamps.Add((P(lp, PavementHeight), Mathf.Atan2(-n.X, -n.Y) * Mathf.Rad2Deg, bi, wired ? w.Id * 2 + (both ? k % 2 : 0) : 0));
                         }
                     }
                     if (sw == "no" || sw == "none" || sw == "separate") continue;
@@ -3130,7 +3131,7 @@ public partial class OsmMapGenerator
         }
         if (realLamps != null && _assets != null && _assets.StreetLamp != null)
         {
-            float lampHeight = PrefabHeight(_assets.StreetLamp, 6f);
+            float lampHeight = Look.LampHeight;
             int n = 0;
             foreach (var r in realLamps)
             {
@@ -3142,7 +3143,7 @@ public partial class OsmMapGenerator
                 if (raised) { p = BesideRoad(p, near, bridgeWidth, past, 0f, 0.4f); dist = V2.Distance(p, near); }
                 else { p = PoleOffCarriageway(p); (near, dist) = NearestRoad(p, roadWays); }
                 float yaw = dist < 40f ? Mathf.Atan2(near.X - p.X, near.Y - p.Y) * Mathf.Rad2Deg : 0f;
-                var go = UnityEngine.Object.Instantiate(_assets.StreetLamp, P(p, dist < 12f ? PavementHeight : 0.05f), Quaternion.Euler(0, yaw, 0), props);
+                var go = MakeLamp(0, P(p, dist < 12f ? PavementHeight : 0.05f), yaw, props);
                 go.name = "StreetLamp (register)";
                 if (raised) OnDecks[go.transform] = deck;
                 CullWhenSmall(go, 0.008f);
@@ -3155,12 +3156,11 @@ public partial class OsmMapGenerator
             lamps.Clear();
         }
         if (_assets != null && _assets.StreetLamp != null)
-            foreach (var (p0, yaw, deck) in lamps)
+            foreach (var (p0, yaw, deck, chain) in lamps)
             {
                 var q = deck > 0 ? new V2(p0.x, p0.z) : PoleOffCarriageway(new V2(p0.x, p0.z));
                 var p = new Vector3(q.X, p0.y, q.Y);
-                var go = UnityEngine.Object.Instantiate(_assets.StreetLamp, p, Quaternion.Euler(0, yaw, 0), props);
-                go.name = "StreetLamp";
+                var go = MakeLamp(chain, p, yaw, props);
                 if (deck > 0) OnDecks[go.transform] = deck;
                 CullWhenSmall(go, 0.008f);
                 PoleOnlySolid(go);
@@ -3251,6 +3251,7 @@ public partial class OsmMapGenerator
         }
         PostsOutOfCarriageway(root);
         ObjectsOutOfWater(root, waterIndex);
+        StringWires(root);
         MarkPavedOverRoads();
         PavementsOntoTopography();
         RemoveBlockedParkedCars();
