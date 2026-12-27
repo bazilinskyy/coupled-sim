@@ -79,6 +79,26 @@ namespace CoupledSim.Tests
             Assert.Less(r[0].Y, l[0].Y);
         }
 
+        // a roundabout: a ring of 12 points with a radius of 20 m that ends on its first point
+        [Test]
+        public void AStripAlongARingIsJoinedWhereItCloses()
+        {
+            var line = new List<Vector2>();
+            for (int k = 0; k <= 12; k++) line.Add(new Vector2(20f * (float)Math.Cos(-k * Math.PI / 6), 20f * (float)Math.Sin(-k * Math.PI / 6)));
+            line[12] = line[0];
+            var l = new List<Vector2>(); var r = new List<Vector2>();
+            Geometry2D.Strip(line, 12f, 0f, l, r);
+            // (with square ends its outer edge had a hole 3.2 m wide there, and the inner edge lay double)
+            Assert.AreEqual(0f, Vector2.Distance(l[0], l[12]), 1e-3, "the outer edge closes");
+            Assert.AreEqual(0f, Vector2.Distance(r[0], r[12]), 1e-3, "the inner edge closes");
+            Assert.AreEqual(Vector2.Distance(l[3], r[3]), Vector2.Distance(l[0], r[0]), 1e-3, "as wide there as at its other points");
+            // a line that does not close keeps its square ends
+            line[12] = line[0] + new Vector2(0f, 1f);
+            Geometry2D.Strip(line, 12f, 0f, l, r);
+            Assert.AreEqual(12f, Vector2.Distance(l[0], r[0]), 1e-3);
+            Assert.AreEqual(0f, Vector2.Dot(l[0] - r[0], line[1] - line[0]), 1e-3);
+        }
+
         [Test]
         public void RemainingCutsOutJunctions()
         {
