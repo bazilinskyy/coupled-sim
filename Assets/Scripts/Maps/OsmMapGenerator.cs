@@ -1193,12 +1193,25 @@ public partial class OsmMapGenerator
         }
     }
 
-    /// <summary>Cars park along this side of the road (-1 left, 1 right, as seen along the way) on the carriageway.</summary>
-    static bool StreetParking(OsmWay w, int side)
-    {
-        var tag = w.Tag("parking:both") ?? w.Tag(side < 0 ? "parking:left" : "parking:right") ?? w.Tag("parking:lane:both") ?? w.Tag(side < 0 ? "parking:lane:left" : "parking:lane:right");
-        return !(tag == null || tag == "no" || tag == "separate" || tag == "no_parking" || tag == "no_stopping" || tag == "fire_lane");
-    }
+    static string ParkingTag(OsmWay w, int side) =>
+        w.Tag("parking:both") ?? w.Tag(side < 0 ? "parking:left" : "parking:right") ?? w.Tag("parking:lane:both") ?? w.Tag(side < 0 ? "parking:lane:left" : "parking:lane:right");
+
+    /// <summary>Cars park along this side of the road (-1 left, 1 right, as seen along the way): on the carriageway or beside it.</summary>
+    static bool StreetParking(OsmWay w, int side) => ParksAlong(ParkingTag(w, side));
+
+    /// <summary>Whether a parking tag's value (parking:left, parking:both, parking:lane:right, ...) says cars park there.</summary>
+    public static bool ParksAlong(string tag) => !(tag == null || tag == "no" || tag == "separate" || tag == "no_parking" || tag == "no_stopping" || tag == "fire_lane");
+
+    /// <summary>
+    /// Whether a parking tag's value puts the cars beside the carriageway, not on it: in bays (street_side), on the pavement
+    /// (on_kerb) or on the shoulder. The traffic then keeps the whole carriageway. (Read as parking on the road, the bays
+    /// along Delft's canals moved the lane of a street 3.9 m wide a metre towards the houses: a car drove with its wheels
+    /// on the doorsteps' paving, 2 m from the walls, and the parked cars stood half in the carriageway.)
+    /// </summary>
+    public static bool ParksBesideRoad(string tag) => tag == "street_side" || tag == "on_kerb" || tag == "shoulder";
+
+    /// <summary>Cars park along this side on the carriageway itself: the traffic's lanes run beside them.</summary>
+    static bool ParkingOnRoad(OsmWay w, int side) { var tag = ParkingTag(w, side); return ParksAlong(tag) && !ParksBesideRoad(tag); }
 
     static bool IsOneWay(OsmWay w) => OneWayDir(w) != 0;
     static bool IsCycleway(OsmWay w) => w.Tag("highway") == "cycleway" || (w.Tag("highway") == "path" && w.Tag("bicycle") == "designated");
@@ -2603,7 +2616,8 @@ public partial class OsmMapGenerator
                 int owDir = OneWayDir(w);
                 var roadLine = mapped.Select(p => P(p, 0.02f + lift)).ToList();
                 if (owDir < 0) roadLine.Reverse();
-                bool parkL = ParkedAlong(w, -1), parkR = ParkedAlong(w, 1);
+                // (cars in bays or on the pavement beside the road leave the carriageway to the traffic)
+                bool parkL = ParkedAlong(w, -1) && !ParksBesideRoad(ParkingTag(w, -1)), parkR = ParkedAlong(w, 1) && !ParksBesideRoad(ParkingTag(w, 1));
                 BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
@@ -5307,14 +5321,24 @@ public partial class OsmMapGenerator
                     var line = Line(w); if (line.Count < 2 || !line.Any(Inside)) continue;
                     float width = RoadWidth(w), total = Geometry2D.Length(line);
                     // on the road where the lanes still fit beside the cars, else half on or on the kerb (MapRoutes.ParkDepth)
-                    float depth = CoupledSim.Maps.MapRoutes.ParkDepth(width, IsOneWay(w), (StreetParking(w, -1) ? 1 : 0) + (StreetParking(w, 1) ? 1 : 0));
+                    float depth = CoupledSim.Maps.MapRoutes.ParkDepth(width, IsOneWay(w), (ParkingOnRoad(w, -1) ? 1 : 0) + (ParkingOnRoad(w, 1) ? 1 : 0));
+                    // (in bays, on the pavement or on the shoulder: beside the carriageway, none of it taken)
+                    bool beside = ParksBesideRoad(ParkingTag(w, side));
                     for (float d = 8f; d < total - 8f; d += 6.5f)
                     {
                         if (rng.NextDouble() > 0.6) continue;
                         var (pt, dir) = Geometry2D.PointAt(line, d);
                         var n = new V2(dir.Y, -dir.X) * side;
                         float past = AsphaltTo(line, d, side, width);   // (to the kerb of a pavement mapped beside the road)
-                        Car(pt + n * (width / 2f + (past > 0f ? past - 1f : 1.1f - depth)), Yaw(dir));
+                        float from = width / 2f + (past > 0f ? past - 1f : 1.1f - depth);
+                        if (beside)
+                        {
+                            from = Math.Max(from, width / 2f + 1.1f);
+                            // (where the national topography draws the ground, in the bay it has there; no bay, no car)
+                            if (TopographyGround && _topoCells != null && !BayBeside(pt, n, width, out from)) { BaysNotFound++; continue; }
+                            CarsInBays++;
+                        }
+                        Car(pt + n * from, Yaw(dir));
                     }
                 }
             }
@@ -5346,6 +5370,7 @@ public partial class OsmMapGenerator
                 var go = Place(assets.ParkedMopeds[(int)(ParkRoll(m.p, 6) * assets.ParkedMopeds.Length)], m.p, m.yaw, "Parked moped");
                 if (go != null) { _parkedMopeds.Add(go); ParkedMopedCount++; }
             }
+        if (CarsInBays + BaysNotFound > 0) Debug.Log($"OsmMap: {CarsInBays} cars parked beside the carriageway where OpenStreetMap puts them there (in bays, on the pavement or the shoulder), {BaysNotFound} places left empty (the topography has no bay there)");
         if (RuleParkedCars + ParkedMopedCount > 0) Debug.Log($"OsmMap: {RuleParkedCars} cars and {ParkedMopedCount} mopeds parked by rule along {_ruleParking.Count(k => k.Value.left || k.Value.right)} streets whose parking OpenStreetMap does not give ({ParkedLeftOutOfTurns} places left free for vehicles turning)");
         if (assets != null && assets.ParkedBicycles != null && assets.ParkedBicycles.Length > 0)
             foreach (var b in bikes.OrderBy(b => b.p.Length()).Take(MaxParkedBicycles))
