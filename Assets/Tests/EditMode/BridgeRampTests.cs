@@ -83,6 +83,31 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void NoLampStandsUnderADeckLowerThanItself()
+        {
+            // a street along x with a lamp every 25 m (at x = -74, -49, -24, 1, 26, 51, 76) and a pedestrian deck 24 m wide
+            // across it at x = 0, as at Shibuya station: the lamp at x = 1 went up through the deck
+            Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -30) + Node(4, 0, 30) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(13, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=24")));
+            int Field(string f) => (int)_gen.GetType().GetField(f).GetValue(_gen);
+            Assert.GreaterOrEqual(Field("LampsUnderDecks"), 1);
+            var lamps = ((IEnumerable<Transform>)_gen.GetType().GetField("LampTransforms").GetValue(_gen)).Select(t => t.position).ToList();
+            Assert.IsFalse(lamps.Any(p => Mathf.Abs(p.x) < 12f), "none under the deck");
+            if (lamps.Count > 0) Assert.GreaterOrEqual(lamps.Count, 5, "the street's other lamps stand");
+        }
+
+        [Test]
+        public void ALampAtABridgeOnTheGroundsLevelStays()
+        {
+            // the same deck without a level: a plank on the ground (a footbridge over a canal), no lamp is left out for it
+            Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, 6) + Node(4, 0, 30) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(13, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "width=24")));
+            Assert.AreEqual(0, (int)_gen.GetType().GetField("LampsUnderDecks").GetValue(_gen));
+        }
+
+        [Test]
         public void APlankWhoseFarEndIsNotMappedLiesOnTheGround()
         {
             // a footbridge over a canal to a garden, and a doorstep: no level, no road under them

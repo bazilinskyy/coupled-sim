@@ -133,6 +133,23 @@ public partial class OsmMapGenerator
             Debug.Log($"OsmMap: {UnderBridgesLowered} stretches of road under bridges taken off the elevation model's humps, {BridgeEndsLevelled} roads onto bridges kept from sagging beside them");
     }
 
+    /// <summary>Street lamps left out because they stood on the ground under a raised deck lower than their own top.</summary>
+    public int LampsUnderDecks;
+
+    /// <summary>
+    /// Whether a post of a height that stands on the ground at a point goes up through a raised deck: one lies over the
+    /// point (its slab, to 0.5 m past the deck's width) less than the post's height above the ground there, and high
+    /// enough to walk under (2.5 m: a bridge at the ground's own level, as over Delft's canals, is where its lamps
+    /// stand). Lamps stand every 25 m along a street whatever is above it: under the pedestrian decks of Shibuya
+    /// station, 4.7 m over the street, their posts came out through the decks.
+    /// </summary>
+    bool ThroughDeck(V2 q, float height)
+    {
+        if (Terrain == null || !(Terrain.DeckOver(q.X, q.Y, -1f) is float deck)) return false;
+        float over = deck - Terrain.At(q.X, q.Y);
+        return over > 2.5f && over < height + 0.3f;
+    }
+
     /// <summary>Footways and cycleways mapped as bridges of their own beside a road's: on its deck.</summary>
     public int FootwaysOnDecks;
     readonly HashSet<OsmWay> _onRoadsDeck = new HashSet<OsmWay>();
