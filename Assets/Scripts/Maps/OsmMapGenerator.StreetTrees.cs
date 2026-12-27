@@ -63,7 +63,7 @@ public partial class OsmMapGenerator
     Dictionary<(int, int), List<(V2 a, V2 b)>> _trackCells;
     Dictionary<(int, int), List<(V2 a, V2 b, float half)>> _raisedCells;
     Dictionary<(int, int), List<V2>> _treeSpots;
-    static (int, int) Cell(V2 p, float size) => ((int)Math.Floor(p.X / size), (int)Math.Floor(p.Y / size));
+    static (int, int) TreeCell(V2 p, float size) => ((int)Math.Floor(p.X / size), (int)Math.Floor(p.Y / size));
 
     void TreeKeepOff()
     {
@@ -77,14 +77,14 @@ public partial class OsmMapGenerator
             if ((rail == "rail" || rail == "tram" || rail == "light_rail" || rail == "narrow_gauge") && Layer(w) == 0 && (w.Tag("tunnel") ?? "no") == "no")
             {
                 var l = Densified(Line(w).DefaultIfEmpty().ToList(), 10f);
-                for (int i = 1; i < l.Count; i++) Put(_trackCells, Cell((l[i - 1] + l[i]) / 2f, 20f), (l[i - 1], l[i]));
+                for (int i = 1; i < l.Count; i++) Put(_trackCells, TreeCell((l[i - 1] + l[i]) / 2f, 20f), (l[i - 1], l[i]));
             }
             bool car = CarRoads.Contains(w.Tag("highway") ?? "");
             if ((w.Tag("bridge") ?? "no") != "no" && Layer(w) >= 1 && (w.Tag("highway") != null || rail != null))
             {
                 float deck = car ? RoadWidth(w) / 2f + 2.5f : 2.5f;
                 var l = Densified(Line(w).DefaultIfEmpty().ToList(), 10f);
-                for (int i = 1; i < l.Count; i++) Put(_raisedCells, Cell((l[i - 1] + l[i]) / 2f, 20f), (l[i - 1], l[i], deck));
+                for (int i = 1; i < l.Count; i++) Put(_raisedCells, TreeCell((l[i - 1] + l[i]) / 2f, 20f), (l[i - 1], l[i], deck));
             }
             if (!car || w.Tag("area") == "yes") continue;
             float h = RoadWidth(w) / 2f;
@@ -99,7 +99,7 @@ public partial class OsmMapGenerator
         {
             if (!_pos.TryGetValue(kv.Key, out var p)) continue;
             bool crossing = _data.Nodes.TryGetValue(kv.Key, out var node) && IsCrossing(node);
-            if (crossing || kv.Value >= 3) Put(_treeKeepOff, Cell(p, 20f), (p, half[kv.Key], crossing));
+            if (crossing || kv.Value >= 3) Put(_treeKeepOff, TreeCell(p, 20f), (p, half[kv.Key], crossing));
         }
     }
 
@@ -123,9 +123,9 @@ public partial class OsmMapGenerator
         if (_treeSpots == null)
         {
             _treeSpots = new Dictionary<(int, int), List<V2>>();
-            foreach (var t in TreeTransforms) if (t != null) { var q = new V2(t.position.x, t.position.z); Put(_treeSpots, Cell(q, 10f), q); }
+            foreach (var t in TreeTransforms) if (t != null) { var q = new V2(t.position.x, t.position.z); Put(_treeSpots, TreeCell(q, 10f), q); }
         }
-        foreach (var q in Around(_treeSpots, Cell(p, 10f))) if (V2.DistanceSquared(p, q) < apart * apart) return true;
+        foreach (var q in Around(_treeSpots, TreeCell(p, 10f))) if (V2.DistanceSquared(p, q) < apart * apart) return true;
         return false;
     }
 
@@ -140,21 +140,21 @@ public partial class OsmMapGenerator
     {
         if (!Inside(p) || TreeWithin(p, apart) || InCarriageway(p, trunk + KerbToTrunk - 0.05f, 0.9f, out _)) return false;
         TreeKeepOff();
-        foreach (var (q, half, crossing) in Around(_treeKeepOff, Cell(p, 20f)))
+        foreach (var (q, half, crossing) in Around(_treeKeepOff, TreeCell(p, 20f)))
             if (V2.Distance(p, q) < half + (crossing ? Math.Max(2.5f, corner) : corner)) return false;
-        foreach (var (a, b) in Around(_trackCells, Cell(p, 20f)))
+        foreach (var (a, b) in Around(_trackCells, TreeCell(p, 20f)))
         {
             var ab = b - a; float len2 = ab.LengthSquared(); if (len2 < 1e-4f) continue;
             if (V2.Distance(p, a + ab * Mathf.Clamp01(V2.Dot(p - a, ab) / len2)) < 2.5f) return false;
         }
-        foreach (var (a, b, half) in Around(_raisedCells, Cell(p, 20f)))
+        foreach (var (a, b, half) in Around(_raisedCells, TreeCell(p, 20f)))
         {
             var ab = b - a; float len2 = ab.LengthSquared(); if (len2 < 1e-4f) continue;
             float u = V2.Dot(p - a, ab) / len2, over = 1f / Mathf.Sqrt(len2);   // (beside the piece, or within 1 m of its ends: beyond them the street goes on)
             if (u > -over && u < 1f + over && V2.Distance(p, a + ab * u) < half + crown) return false;
         }
         if (OnRaisedBridge(p, null, roadWays, out _, out _, out _, out _, out _)) return false;
-        if (OnDrawnRoad(p)) return false;
+        if (OnDrawnRoad(p) || OnMargin(p)) return false;
         foreach (var h in Physics.RaycastAll(new Vector3(p.X, 300f, p.Y), Vector3.down, 300f, ~0, QueryTriggerInteraction.Ignore))
             if (h.point.y > 2f && IsBuildingPart(h.collider.name)) return false;
         foreach (var c in Physics.OverlapSphere(new Vector3(p.X, trunk + 0.9f, p.Y), Math.Max(0.7f, trunk + 0.2f), ~0, QueryTriggerInteraction.Ignore))
@@ -204,9 +204,19 @@ public partial class OsmMapGenerator
             broad = b;
             float trunk = TrunkReach(kind, height, b);
             p = InCarriageway(at, trunk + KerbToTrunk, trunk + KerbToTrunk, out var edge) ? edge : at;
+            p = BehindMargin(p, trunk);
             if (TreeCanStand(p, trunk, CrownReach(kind, height, b), apart, corner, roadWays, parked)) return true;
         }
         return false;
+    }
+
+    /// <summary>A trunk's place moved off the asphalt that runs on to a pavement mapped beside the road, to behind its kerb.</summary>
+    V2 BehindMargin(V2 p, float trunk)
+    {
+        if (!OnMargin(p) || !InCarriageway(p, WidestMargin + 1f, 0f, out var edge) || V2.DistanceSquared(p, edge) < 1e-4f) return p;
+        var outward = V2.Normalize(p - edge);
+        for (float d = 0f; d <= WidestMargin; d += 0.1f) if (!OnMargin(p + outward * (d - trunk)) && !OnMargin(p + outward * d)) return p + outward * d;
+        return p;
     }
 
     Transform PlantTree(string kind, V2 p, float height, float broad, Transform props)
@@ -234,7 +244,7 @@ public partial class OsmMapGenerator
         TreeLods(go);
         TreeTransforms.Add(go.transform);
         if (kind == "evergreen") EvergreenTrees.Add(go.transform);
-        if (_treeSpots != null) Put(_treeSpots, Cell(p, 10f), p);
+        if (_treeSpots != null) Put(_treeSpots, TreeCell(p, 10f), p);
         return go.transform;
     }
 
@@ -307,7 +317,8 @@ public partial class OsmMapGenerator
                     var (c, dir) = Geometry2D.PointAt(line, d);
                     var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(line[0], 3));   // (one kind along a street)
                     float tall = 8f + 3f * PlaceRoll(c, 4 + side), trunk = TrunkReach(kind, tall, BroadCrown(kind));
-                    var p = c + new V2(dir.Y, -dir.X) * (side * (width / 2f + KerbToTrunk + trunk));
+                    var p = c + new V2(dir.Y, -dir.X) * side;
+                    p = c + p * (width / 2f + Math.Max(0f, MarginAt(c, dir, p, width)) + KerbToTrunk + trunk);   // (behind the kerb of a pavement mapped beside the road)
                     if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, trunk, CrownReach(kind, tall, BroadCrown(kind)), 7f, JunctionClear, roadWays, parked) || WallWithin(p, 1.6f)) continue;
                     var t = PlantTree(kind, p, tall, BroadCrown(kind), props);
                     RuleTreeTransforms.Add(t); RuleTrees++;

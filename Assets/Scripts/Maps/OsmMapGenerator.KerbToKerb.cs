@@ -29,6 +29,15 @@ public partial class OsmMapGenerator
     /// of one row stand up to twice this apart.</summary>
     const float TrunkToKerb = 0.8f, TreeReach = 8f;
 
+    /// <summary>The strip left before the pavement for trees whose place is not data (m): planted by rule, or a crown seen
+    /// over the road, up to CrownOverRoad past its edge.</summary>
+    const float RuleTreeStrip = 1.7f, CrownOverRoad = 1.3f;
+    readonly List<(V2 at, V2 edge)> _crownsOverRoad = new List<(V2, V2)>();
+
+    /// <summary>Whether a crown seen over the road belongs to a tree on this side of it, near here along the road.</summary>
+    bool CrownBeside(V2 middle, V2 along, V2 outward, float width) => _crownsOverRoad.Any(c =>
+        V2.DistanceSquared(c.edge, middle) < (width + TreeReach) * (width + TreeReach) && Math.Abs(V2.Dot(c.edge - middle, along)) <= TreeReach && Math.Abs(V2.Dot(c.edge - middle, outward) - width / 2f) < 1f);
+
     readonly MeshBuilder _margins = new MeshBuilder(), _marginKerbs = new MeshBuilder();
 
     void IndexSidewalks()
@@ -38,7 +47,12 @@ public partial class OsmMapGenerator
         _treeCells = new Dictionary<(int, int), List<V2>>();
         void Tree(V2 p) { if (!_treeCells.TryGetValue(Cell(p), out var l)) _treeCells[Cell(p)] = l = new List<V2>(); l.Add(p); }
         var register = MapExtras.Load(DataName, "trees", _proj, out _);
-        if (register != null) foreach (var r in register) Tree(new V2(r.X, r.Z));
+        if (register != null) foreach (var r in register)
+        {
+            // (a crown seen over the road is a tree beside it, which gets a strip before the pavement)
+            var at = new V2(r.X, r.Z);
+            if (r["kind"] == "canopy" && InCarriageway(at, CrownOverRoad, 0f, out var edge)) _crownsOverRoad.Add((at, edge)); else Tree(at);
+        }
         foreach (var n in _data.Nodes.Values) if (n.Tag("natural") == "tree" && _pos.TryGetValue(n.Id, out var q)) Tree(q);
         foreach (var w in _data.Ways)
         {
@@ -56,6 +70,11 @@ public partial class OsmMapGenerator
                         l.Add((p, dir));
                     }
                 }
+            }
+            else if (w.Tag("natural") == "tree_row")
+            {
+                var row = Line(w); float len = Geometry2D.Length(row);
+                if (row.Count >= 2) for (float d = 0f; d <= len; d += TreeReach / 2f) Tree(Geometry2D.PointAt(row, Math.Min(d, len - 0.01f)).point);
             }
             else if (w.IsClosed && w.Tag("building") == null)
             {
@@ -112,6 +131,8 @@ public partial class OsmMapGenerator
         float gap = best - width / 2f - FootwayHalf;
         if (gap > WidestMargin) return -1f;
         gap = Math.Max(0f, gap);
+        // (trees planted by rule, or moved from over the road, stand in a strip before the pavement, not in the way of the people on it)
+        if (_map.StreetTreesByRule || CrownBeside(middle, along, outward, width)) gap = gap >= RuleTreeStrip + 0.5f ? gap - RuleTreeStrip : 0f;
         if (gap > 0.5f && (gap = Math.Min(gap, UpToTrees(middle, along, outward, width))) < 0.5f) return -1f;
         return gap > 0.5f && (Unpaved(middle + outward * (width / 2f + gap * 0.5f)) || Unpaved(middle + outward * (width / 2f + gap * 0.85f))) ? -1f : gap;
     }

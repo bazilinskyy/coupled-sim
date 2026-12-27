@@ -118,6 +118,31 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TreesByRuleStandBetweenTheNewKerbAndAPavementMappedBesideTheRoad()
+        {
+            // a pavement mapped 10 m north of the road's middle: the asphalt runs on to a kerb 1.7 m before it
+            var walk = Node(31, -100, 10) + Node(32, 100, 10); var way = "<way id=\"15\"><nd ref=\"31\"/><nd ref=\"32\"/>" + Tag("highway", "footway") + Tag("footway", "sidewalk") + "</way>";
+            var gen = Build(StreetXml(way).Replace("<way id=\"10\">", walk + "<way id=\"10\">"), true);
+            var on = gen.GetType().GetMethod("OnMargin", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            bool Asphalt(float x, float z) => (bool)on.Invoke(gen, new object[] { new System.Numerics.Vector2(x, z) });
+            Assert.IsTrue(Asphalt(25f, 6f)); Assert.IsFalse(Asphalt(25f, 8.5f), "the trees' strip");
+            var north = Trees(gen, "RuleTreeTransforms").Where(t => t.z > 0).ToList();
+            Assert.Greater(north.Count, 3);
+            foreach (var t in north) Assert.That(t.z, Is.InRange(7.8f, 9.05f), $"{t}: behind the kerb, before the pavement");
+        }
+
+        [Test]
+        public void ACrownOverTheRoadStandsBehindTheNewKerb()
+        {
+            var walk = Node(31, -100, 10) + Node(32, 100, 10); var way = "<way id=\"15\"><nd ref=\"31\"/><nd ref=\"32\"/>" + Tag("highway", "footway") + Tag("footway", "sidewalk") + "</way>";
+            var gen = Build(StreetXml(way).Replace("<way id=\"10\">", walk + "<way id=\"10\">"), false, Crown(25, 2.5, 12));
+            var on = gen.GetType().GetMethod("OnMargin", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsTrue((bool)on.Invoke(gen, new object[] { new System.Numerics.Vector2(25f, 6f) }), "the asphalt runs on past the crown");
+            var t = Trees(gen).Single();
+            Assert.That(t.z, Is.InRange(7.8f, 9.3f), $"{t}: behind the kerb, before the pavement");
+        }
+
+        [Test]
         public void NoCrownGrowsThroughABridge()
         {
             // the bridge runs from x = 100 to 160 m, its deck 4 m (with a pavement 6.5 m) to each side
