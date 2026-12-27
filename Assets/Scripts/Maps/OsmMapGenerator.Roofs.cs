@@ -76,6 +76,7 @@ public partial class OsmMapGenerator
     /// </summary>
     bool PitchedRoof(OsmWay w, List<V2> poly, ref float wallTop, float wallBottom, MeshBuilder facade, MeshBuilder[] tileRoofs)
     {
+        if (w.Courtyards > 0) return false;   // (the roof shapes below know no footprint with a hole)
         var shape = w.Tag("roof:shape");
         bool tagged = shape != null;
         var kind = w.Tag("building");
