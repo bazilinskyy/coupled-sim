@@ -88,6 +88,11 @@ public enum AvatarType
 // These are used for more than Players (AI cars have these as well)
 public class PlayerAvatar : MonoBehaviour
 {
+    /// <summary>The how manieth avatar made this is (InOrder: agents looked at in the order they were made).</summary>
+    [System.NonSerialized] public int Order;
+    static int _made;
+    void Awake() => Order = ++_made;
+
     [Header("Controls")]
     public ModeElements VRModeElements;
     public ModeElements FlatModeElements;

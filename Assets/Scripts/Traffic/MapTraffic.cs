@@ -321,7 +321,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         // the participants' cars carry the country's plates too, as every car around them does (the models' own are blank)
         var plates = NumberPlates.For(OsmMap.Current.Info);
         if (plates != null)
-            foreach (var a in FindObjectsByType<PlayerAvatar>())
+            foreach (var a in InOrder.All<PlayerAvatar>())
                 if (a != null && a.Type == AvatarType.Driver && !a.name.StartsWith("Map ") && a.transform.Find("Number plate rear") == null && a.transform.Find("Number plate front") == null)
                     NumberPlates.Fit(a.gameObject, "participant " + a.name, plates, new System.Random(Seed * 7919 + 101), a.transform.rotation);
 
@@ -429,7 +429,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         RoadSpeedLimits.Build(gen.Roads);
         RoadLanes.Build(gen.Roads);
         BusStops.Build(gen.BusStopPoints);
-        JunctionPriority.Build(gen.Roads, FindObjectsByType<TrafficSign>());
+        JunctionPriority.Build(gen.Roads, InOrder.All<TrafficSign>());
         foreach (var r in Routes) r.GetRoutePoint(0f);   // (the circuit works out its length on first use)
         // (the lanes as they are driven, a point a metre: the circuits round their corners)
         var driven = Routes.Select(r => { var l = new List<Vector3>(); for (float d = 0f; d < r.OpenLength; d += 1f) l.Add(r.GetRoutePosition(d)); return l; }).ToList();
@@ -471,7 +471,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         yield return new WaitForSeconds(_firstCall >= 0f ? _firstCall : 60f + 180f * R());
         while (EmergencyCalls)
         {
-            var players = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+            var players = InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
             float Dist(TrafficCar c) => players.Count == 0 ? 0f : players.Min(q => Vector3.Distance(q, c.transform.position));
             var ready = Cars.Where(c => c != null && c.isActiveAndEnabled && c.EmergencyVehicle && !c.OnCall).ToList();
             var inRange = ready.Where(c => { float d = Dist(c); return d >= 100f && d <= 600f; }).ToList();
@@ -688,7 +688,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             : _syncSystem.Prefabs.Where(p => p != null && !p.name.Contains("Bicycle") && !p.name.Contains("Scooter") && !p.name.Contains("Moped") && (BusShare > 0f || !p.name.Contains("Bus"))).ToArray();
         if (prefabs.Length == 0) { Debug.LogWarning("MapTraffic: no car prefabs"); yield break; }
         var rng = new System.Random(Seed);
-        var players = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+        var players = InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
         // a realistic mix: mostly cars, some vans, few trucks, an occasional bus
         float Base(AICar p) { var n = p.name.ToLowerInvariant(); return n.Contains("truck") || n.Contains("daf") ? 0.5f : n.Contains("van") || n.Contains("delivery") ? 1.2f : n.Contains("ambulance") || n.Contains("police") || n.Contains("taxi") ? 0.6f : 3f; }
         // (buses BusShare of all the vehicles, shared among the bus models)
@@ -890,7 +890,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         Physics.SyncTransforms();
         var rng = new System.Random(Seed + 29);
         // (the participants: not the map's own traffic, "Map traffic ...", "Map cyclist ...")
-        var players = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+        var players = InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
         if (players.Count == 0) players.Add(Vector3.zero);
         float Near(Vector3 q) => NearParticipants(q, players);
         bool Walkable(Vector3 q) { var g = SeenGround(q); return g != Ground.Road && g != Ground.Cycle && g != Ground.None; }
@@ -1461,7 +1461,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         return false;
     }
 
-    static List<Transform> Participants() => FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform).ToList();
+    static List<Transform> Participants() => InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform).ToList();
 
     IEnumerator SpawnCyclists()
     {
@@ -1473,7 +1473,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         float perKm = CyclistsPerKm;   // (the country's cycling in it already: ApplyDensities)
         bool lht = OsmMap.Current.Info.LeftHandTraffic;
         var rng = new System.Random(Seed + 11);
-        var players = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+        var players = InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
         if (players.Count == 0) players.Add(Vector3.zero);
         float Near(Vector3 q) => NearParticipants(q, players);
         // each route's stretch for cyclists: the one nearest the participants without a road over 60 km/h
@@ -1683,7 +1683,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     List<List<Vector3>> LocalRoutes(List<List<Vector3>> lanes, List<CoupledSim.Maps.MapRoutes.RoadLine> lines, bool lht)
     {
         var result = new List<List<Vector3>>();
-        var participants = FindObjectsByType<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
+        var participants = InOrder.All<PlayerAvatar>().Where(a => !a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null).Select(a => a.transform.position).ToList();
         if (participants.Count == 0 || lines == null) return result;
         // the lanes' points every 2 m with their headings, in 6 m cells
         var cells = new Dictionary<long, List<(Vector3 p, Vector3 d)>>();
@@ -3137,7 +3137,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// (the signs have no colliders: their posts, where they stand).</summary>
     public static bool FixedNear(Vector3 p, float clearance, float postClearance)
     {
-        if (_signPosts == null) _signPosts = FindObjectsByType<TrafficSign>(FindObjectsSortMode.None).Select(t => t.transform.position).ToList();
+        if (_signPosts == null) _signPosts = InOrder.All<TrafficSign>().Select(t => t.transform.position).ToList();
         foreach (var sp in _signPosts) { float dx = sp.x - p.x, dz = sp.z - p.z; if (dx * dx + dz * dz < postClearance * postClearance && Mathf.Abs(sp.y - p.y) < 2f) return true; }
         int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.4f, p + Vector3.up * 1.6f, clearance, _near, ~0, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
@@ -3438,6 +3438,11 @@ public class MapRouteRecycler : MonoBehaviour
     /// <summary>Cyclists moved back near the participants so far (-debugTraffic's summary).</summary>
     public static int KeptNear;
     float _nextKeep = -1f;
+    System.Random _rng;
+    /// <summary>A random number between two, from the vehicle's own draws, seeded by its name: UnityEngine.Random, which is
+    /// seeded by the clock and shared with the sounds, put a cyclist at another place of its route in every run, and two runs
+    /// of one drive in Auckland parted there at t=2.7 s.</summary>
+    float Draw(float from, float to) => Mathf.Lerp(from, to, (float)(_rng ??= new System.Random(Mathf.Abs(name.GetHashCode()))).NextDouble());
     static readonly List<Transform> _participants = new List<Transform>();
     static float _participantsAt = -10f;
 
@@ -3447,7 +3452,7 @@ public class MapRouteRecycler : MonoBehaviour
         {
             _participantsAt = Time.time;
             _participants.Clear();
-            foreach (var a in FindObjectsByType<PlayerAvatar>())
+            foreach (var a in InOrder.All<PlayerAvatar>())
                 if (!a.name.StartsWith("Map ") && a.GetComponent<AIPedestrian>() == null) _participants.Add(a.transform);
         }
         float b = float.MaxValue; who = null;
@@ -3471,7 +3476,7 @@ public class MapRouteRecycler : MonoBehaviour
         if (Vector3.Dot(v, rel) <= 0f) return;   // (riding towards them: on its way)
         // (the places of its route from a random point on, so the cyclists moved do not all come to the same one)
         float span = c.OpenLength - 70f; if (span < 20f) return;
-        float offset = UnityEngine.Random.Range(0f, span);
+        float offset = Draw(0f, span);
         for (float k = 0f; k < span; k += 10f)
         {
             float d = 4f + Mathf.Repeat(offset + k, span);
@@ -3590,7 +3595,7 @@ public class MapRouteRecycler : MonoBehaviour
         if (Recycle && Time.time >= _nextMoveOn && _tc != null && _tc.StandoffFor > 12f) { _nextMoveOn = Time.time + 3f; if (TakeAnotherWay(c)) return; }
         if (KeepNear && Recycle && Time.time >= _nextKeep)
         {
-            _nextKeep = Time.time + UnityEngine.Random.Range(2f, 3f);
+            _nextKeep = Time.time + Draw(2f, 3f);
             KeepNearParticipants(c);
         }
         // at the end of its route (TrafficCar stops there; a circuit's closing piece back to the start, straight across the

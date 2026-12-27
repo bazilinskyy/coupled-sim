@@ -358,7 +358,7 @@ public class AnimalAgent : MonoBehaviour
         if (_peopleFrame == Time.frameCount) return _people;
         _peopleFrame = Time.frameCount;
         _people.Clear();
-        foreach (var a in FindObjectsByType<PlayerAvatar>())
+        foreach (var a in InOrder.All<PlayerAvatar>())
             if (a.Type == AvatarType.Pedestrian && a.gameObject.activeInHierarchy) _people.Add(a.transform);
         return _people;
     }

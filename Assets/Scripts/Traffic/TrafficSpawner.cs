@@ -43,7 +43,7 @@ public class TrafficSpawner : CarSpawnerBase
         yield return null; // let player avatars spawn first
         var rng = new System.Random(Seed);
         var players = new List<Vector3>();
-        foreach (var a in FindObjectsByType<PlayerAvatar>()) players.Add(a.transform.position);
+        foreach (var a in InOrder.All<PlayerAvatar>()) players.Add(a.transform.position);
 
         var spawnPoint = new GameObject(name + " spawn point").transform;
         foreach (var lane in Lanes)
@@ -89,7 +89,7 @@ public class TrafficSpawner : CarSpawnerBase
         // collision-avoidance supervisor so they do not drive into the traffic.
         while (true)
         {
-            foreach (var car in FindObjectsByType<AICar>())
+            foreach (var car in InOrder.All<AICar>())
             {
                 if (car.enabled && !car.ExternalSpeedControl && car.GetComponent<TrafficCar>() == null && car.TryGetComponent<WaypointProgressTracker>(out var tracker) && tracker.Circuit != null)
                 {

@@ -262,7 +262,7 @@ public class JunctionDemand
         if (now - _listAt > 1f || now < _listAt)
         {
             _listAt = now;
-            _avatars = Object.FindObjectsByType<PlayerAvatar>(FindObjectsSortMode.None);
+            _avatars = InOrder.All<PlayerAvatar>();
         }
         _seen.Clear();
         _now.Clear();

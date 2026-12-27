@@ -372,13 +372,13 @@ public class TrafficCar : MonoBehaviour
         {
             _nextAvatarScan = now + 0.25f;
             _avatarObjects.Clear();
-            _avatarObjects.AddRange(FindObjectsByType<PlayerAvatar>(FindObjectsSortMode.None));
+            _avatarObjects.AddRange(InOrder.All<PlayerAvatar>());
         }
         if (now >= _nextLightScan)
         {
             _nextLightScan = now + 2f;
             _lights.Clear();
-            _lights.AddRange(FindObjectsByType<CarTrafficLight>(FindObjectsSortMode.None));
+            _lights.AddRange(InOrder.All<CarTrafficLight>());
         }
 
         _cars.Clear();
@@ -726,7 +726,7 @@ public class TrafficCar : MonoBehaviour
     /// <summary>-debugTraffic: this vehicle is the participant's autopilot or within <paramref name="r"/> m of it.</summary>
     bool NearAutopilot(float r)
     {
-        if (Time.time - _autopilotsAt > 5f) { _autopilotsAt = Time.time; _autopilots = FindObjectsByType<AutomatedDriving>().Select(a => a.transform).ToArray(); }
+        if (Time.time - _autopilotsAt > 5f) { _autopilotsAt = Time.time; _autopilots = InOrder.All<AutomatedDriving>().Select(a => a.transform).ToArray(); }
         foreach (var a in _autopilots) if (a != null && (a.position - transform.position).sqrMagnitude < r * r) return true;
         return false;
     }
@@ -2847,7 +2847,7 @@ public class TrafficCar : MonoBehaviour
             sb.Append($"; {kind} {t.name} {st} at {Vector3.Dot(d, fwd):F0} m ahead, {Vector3.Dot(d, Vector3.Cross(Vector3.up, fwd)):F1} m right, facing {facing:F2}");
         }
         foreach (var l in _lights) if (l != null) Add(l.transform, l.Arrow != CarTrafficLight.TurnArrow.None ? "arrow" : "car", l.State);
-        foreach (var l in FindObjectsByType<PedestrianTrafficLight>(FindObjectsSortMode.None)) if (l != null) Add(l.transform, "pedestrian", l.State);
+        foreach (var l in InOrder.All<PedestrianTrafficLight>()) if (l != null) Add(l.transform, "pedestrian", l.State);
         // oncoming vehicles within 30 m ahead: how far over they are, and the angle between their heading and their motion
         foreach (var c in _cars)
         {

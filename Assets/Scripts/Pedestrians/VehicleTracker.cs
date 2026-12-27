@@ -68,7 +68,7 @@ public class VehicleTracker : MonoBehaviour
 
     void Rescan()
     {
-        foreach (var avatar in FindObjectsByType<PlayerAvatar>())
+        foreach (var avatar in InOrder.All<PlayerAvatar>())
         {
             if (avatar.Type != AvatarType.Driver || _vehicles.ContainsKey(avatar)) continue;
             var t = avatar.transform;
