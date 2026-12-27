@@ -16,7 +16,7 @@ namespace CoupledSim.Tests
     public class RepeatableDriveTests
     {
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
-        static readonly string[] Folders = { "Traffic", "TwoWheelers", "AIPedestrians", "TrafficLights", "Animals" };
+        static readonly string[] Folders = { "Traffic", "TwoWheelers", "AIPedestrians", "Pedestrians", "TrafficLights", "Animals" };
         static Type Game(string name) => Type.GetType(name + ", Assembly-CSharp", true);
 
         [Test]
