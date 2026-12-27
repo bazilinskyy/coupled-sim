@@ -1901,7 +1901,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// that runs along the same lane there and goes on (<see cref="CarryOn"/>). Most routes near the participants go some
     /// 500 m (LocalRoutes) and the car starts part of the way along one: of the benchmark's 40 drives, 24 started with under
     /// 500 m left (45 s at 40 km/h), and in three the car stood at its route's end, in the middle of a street, for the
-    /// rest of the drive. Where none of them goes on (in Luang Prabang the street leaves the map with no turn before it) it
+    /// rest of the drive. Where none of them goes on, it takes a way through the streets themselves (<see cref="WaysOn"/>).
+    /// Where there is none either (in Luang Prabang the street leaves the map with no turn before it) it
     /// stops. A destination (RouteToDestination) is an end.
     /// </summary>
     IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker)
@@ -1921,6 +1922,12 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             // 19 m on)
             float From() => tracker.ProgressDistance + (car.Speed < 1f ? 3f : 20f);
             var on = CarryOn(way, From(), lines, out int which, out float joinAt);
+            if (on == null && _lines != null)
+            {
+                // (none of the routes goes on: a way through the streets themselves, with the traffic routes' corrections)
+                foreach (var l in WaysOn(way, _lines, OsmMap.Current.Info.LeftHandTraffic)) lines.Add(CorrectLane(l));
+                on = CarryOn(way, From(), lines, out which, out joinAt);
+            }
             if (on == null)
             {
                 Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on and no way goes on from it");
@@ -1934,9 +1941,36 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             route.name = $"{now.name.Split(" and on")[0]} and on {++changes}";
             route.GetRoutePoint(0f);
             car.ChangeRoute(route);
-            Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on: it goes on along {routes[which].name} from {joinAt - tracker.ProgressDistance:F0} m ahead, {route.OpenLength - tracker.ProgressDistance:F0} m to drive");
+            Debug.Log($"MapTraffic: the autopilot's {now.name} ends {now.OpenLength - tracker.ProgressDistance:F0} m on: it goes on along {(which < routes.Count ? routes[which].name : "the streets")} from {joinAt - tracker.ProgressDistance:F0} m ahead, {route.OpenLength - tracker.ProgressDistance:F0} m to drive");
             yield return null;
         }
+    }
+
+    /// <summary>
+    /// Lanes through the street network that go on where a way ends, for a car whose route ends in the middle of a street
+    /// that itself goes on: the quickest ways from 60 m before its end to places 600 m on, straight ahead first and then to
+    /// either side, each up to where it turns back. A route can end like that because it was cut where the way to its own
+    /// goal turned back (LocalRoutes): of the benchmark's drives, one in Eindhoven and one in Delft stood at such an end
+    /// for the last 30 s and more.
+    /// </summary>
+    public static List<List<Vector3>> WaysOn(List<Vector3> way, IList<CoupledSim.Maps.MapRoutes.RoadLine> roads, bool lht)
+    {
+        var result = new List<List<Vector3>>();
+        if (way == null || way.Count < 3 || roads == null) return result;
+        static System.Numerics.Vector3 N(Vector3 v) => new System.Numerics.Vector3(v.x, v.y, v.z);
+        int from = way.Count - 1;
+        for (float back = 0f; from > 1 && back < 60f; from--) back += Vector3.Distance(way[from], way[from - 1]);
+        var end = way[way.Count - 1]; var ahead = Flat(end - way[way.Count - 2]).normalized;
+        foreach (float turn in new[] { 0f, 60f, -60f, 120f, -120f })
+        {
+            var path = CoupledSim.Maps.MapRoutes.ShortestPath(roads, N(way[from]), N(Flat(way[from + 1] - way[from])), N(end + Quaternion.Euler(0f, turn, 0f) * ahead * 600f), lht);
+            if (path.Count < 2) continue;
+            var lane = path.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
+            int cut = TurnsBackAt(lane);
+            if (cut >= 0) lane.RemoveRange(cut + 1, lane.Count - cut - 1);
+            if (lane.Count > 1) result.Add(lane);
+        }
+        return result;
     }
 
     /// <summary>
