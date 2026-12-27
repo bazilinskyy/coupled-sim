@@ -1214,7 +1214,12 @@ public class EnvironmentController : MonoBehaviour, IExperimentModifier
                 if (m == null || !IsLeaves(m.name) || !m.HasProperty("_BaseColor")) continue;
                 r.GetPropertyBlock(mpb, i);
                 if (autumn <= 0f) mpb.Clear();
-                else mpb.SetColor("_BaseColor", m.GetColor("_BaseColor") * Color.Lerp(Color.white, shade, autumn));
+                else
+                {
+                    // (from the tree's own green to the shade's autumn colour, which is the models' leaf colour times the shade)
+                    var green = m.GetColor("_BaseColor");
+                    mpb.SetColor("_BaseColor", Color.Lerp(green, shade == Color.white ? green : shade, autumn));
+                }
                 r.SetPropertyBlock(mpb, i);
             }
         }

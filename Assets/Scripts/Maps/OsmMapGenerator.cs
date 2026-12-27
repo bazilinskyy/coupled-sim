@@ -2054,7 +2054,8 @@ public partial class OsmMapGenerator
             PavingSurface(paving, 1.5f);
             MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
             GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.58f, 0.55f, 0.5f));
-            GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
+            // (the lawn to the verges of real dashcam frames: yellower and duller than the texture's green)
+            GroundPhoto(grass, "lawn", 4f, new Color(1.07f, 0.86f, 1.28f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
         var wallKinds = WallKinds(_photoWalls);
@@ -3224,6 +3225,7 @@ public partial class OsmMapGenerator
             // a trunk that the road's width (estimated from OpenStreetMap) puts in the carriageway stands just beside it,
             // on the verge or pavement, as street trees do
             int treesMoved = 0, treesOffCyclePaths = 0;
+            Physics.SyncTransforms();   // (BehindKerb looks for walls)
             V2 OffCarriageway(V2 q)
             {
                 if (InCarriageway(q, 0.4f, 0.9f, out var edge)) { treesMoved++; q = edge; }
@@ -3262,8 +3264,9 @@ public partial class OsmMapGenerator
                         if (crown > 0f) sx = Mathf.Clamp(crown / PrefabCrownWidth(_assets.Trees[pick], treeHeight * 0.75f) * vary, s * 0.5f, s * 1.5f);
                         go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(sx, s, sx));
                         if (crown > 0f) treesWithCrown++;
+                        EarthOfAPit(go, BroadleafReach(sx)); BehindKerb(go, BroadleafReach(sx));
                     }
-                    TreeLods(go);
+                    TreeLods(go, kind);
                     TreeTransforms.Add(go.transform);
                     if (kind == "evergreen") EvergreenTrees.Add(go.transform);
                     n++;
@@ -3294,7 +3297,8 @@ public partial class OsmMapGenerator
                 float oh = ParseMetres(n.Tag("height"), okind == "palm" ? 9f : 12f);
                 var tree = okind == "deciduous" || okind == "evergreen" ? UnityEngine.Object.Instantiate(_assets.Trees[pick], P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props)
                                                 : MakeTree(okind, P(p, 0.1f), Mathf.Clamp(oh, 3f, 35f), yaw, props, (int)(n.Id % 3));
-                TreeLods(tree);
+                if (okind == "deciduous" || okind == "evergreen") { EarthOfAPit(tree, BroadleafReach(1f)); BehindKerb(tree, BroadleafReach(1f)); }
+                TreeLods(tree, okind);
                 TreeTransforms.Add(tree.transform);
                 if (okind == "evergreen") EvergreenTrees.Add(tree.transform);
             }
@@ -3309,6 +3313,7 @@ public partial class OsmMapGenerator
             if (RowTrees + CanopyTrees + RuleTrees > 0) Debug.Log($"OsmMap: {CanopyTrees} trees from the canopy height map, {RowTrees} in OpenStreetMap's tree rows, {RuleTrees} planted along streets by rule");
             if (EvergreenTrees.Count > 0) Debug.Log($"OsmMap: {EvergreenTrees.Count} broadleaved trees evergreen (in leaf through the winter) by their species or leaf_cycle");
             if (treesMoved > 0) Debug.Log($"OsmMap: {treesMoved} trees moved out of the carriageway to its edge");
+            if (TreesBehindKerb > 0) Debug.Log($"OsmMap: {TreesBehindKerb} mapped trees moved back so that their trunk clears the kerb");
             if (treesOffCyclePaths > 0) Debug.Log($"OsmMap: {treesOffCyclePaths} trees moved off cycle paths to their side");
         }
         PostsOutOfCarriageway(root);

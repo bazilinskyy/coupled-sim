@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using V2 = System.Numerics.Vector2;
 
@@ -141,6 +142,26 @@ public partial class OsmMapGenerator
         }
     }
 
+    const float GrassCutoff = 0.4f;
+
+    /// <summary>Scales the alpha of each smaller mip level so that the share of its texels above <paramref name="cutoff"/>
+    /// is that of the full size (the caller applies the texture).</summary>
+    public static void KeepCoverage(Texture2D tex, float cutoff)
+    {
+        float Share(Color32[] p) { int n = 0; foreach (var c in p) if (c.a > cutoff * 255f) n++; return n / (float)p.Length; }
+        float full = Share(tex.GetPixels32(0));
+        for (int level = 1; level < tex.mipmapCount; level++)
+        {
+            var mp = tex.GetPixels32(level);
+            // (the alpha that the wanted share of the texels is above goes to the cut-off)
+            var alphas = mp.Select(c => (int)c.a).OrderByDescending(a => a).ToArray();
+            int at = alphas[Mathf.Clamp(Mathf.RoundToInt(full * alphas.Length) - 1, 0, alphas.Length - 1)];
+            float k = (cutoff * 255f + 1f) / Mathf.Max(1, at);
+            for (int i = 0; i < mp.Length; i++) mp[i].a = (byte)Mathf.Min(255, Mathf.CeilToInt(mp[i].a * k));
+            tex.SetPixels32(mp, level);
+        }
+    }
+
     Material GrassBladeMaterial()
     {
         if (_mats.TryGetValue("Grass blades", out var m)) return m;
@@ -152,14 +173,19 @@ public partial class OsmMapGenerator
         {
             float x0 = (float)rng.NextDouble() * 512f, bend = ((float)rng.NextDouble() - 0.5f) * 30f;
             float height = 60f + (float)rng.NextDouble() * 66f, width = 2.5f + (float)rng.NextDouble() * 2.5f;
-            // (each quarter of the texture is one tuft's face: blades stay inside their quarter)
+            // (each quarter of the texture is one tuft's face: blades stay inside their quarter, long in its middle and
+            // short at its sides, so that from afar a tuft is a low mound and not a box)
             float q0 = Mathf.Floor(x0 / 128f) * 128f + 6f, q1 = q0 + 116f;
-            var g = new Color(0.20f + 0.12f * (float)rng.NextDouble(), 0.34f + 0.16f * (float)rng.NextDouble(), 0.10f + 0.06f * (float)rng.NextDouble());
+            float aside = Mathf.Abs(x0 - (q0 + q1) / 2f) / 64f;
+            height *= 1f - 0.85f * aside * aside;
+            // (the lawn's own colour, blade by blade a little off it: greener ones stood out as dark ribbons)
+            float tone = 0.85f + 0.3f * (float)rng.NextDouble(), dry = (float)rng.NextDouble();
+            var g = new Color(0.31f + 0.07f * dry, 0.375f, 0.19f + 0.04f * dry) * tone;
             for (int y = 0; y < (int)height; y++)
             {
                 float t = y / height;
                 float cx = Mathf.Clamp(x0 + bend * t * t, q0, q1), hw = width * (1f - t) * 0.5f + 0.4f;
-                var col = Color.Lerp(g * 0.55f, g * 1.15f, t);
+                var col = Color.Lerp(g * 0.8f, g * 1.1f, t);
                 for (int x = Mathf.FloorToInt(cx - hw); x <= Mathf.CeilToInt(cx + hw); x++)
                 {
                     if (x < 0 || x >= 512) continue;
@@ -170,18 +196,15 @@ public partial class OsmMapGenerator
                 }
             }
         }
+        // (between the blades the blades' colour, not black: the smaller levels mix it in, and tufts further off went dark)
+        for (int i = 0; i < px.Length; i++) if (px[i].a == 0) px[i] = new Color32(84, 92, 51, 0);
         tex.SetPixels32(px); tex.Apply(true);
-        // the smaller mip levels average the thin blades' alpha away (they would vanish a few metres off): kept up
-        for (int level = 1; level < tex.mipmapCount; level++)
-        {
-            var mp = tex.GetPixels32(level);
-            float k = 1f + 0.9f * level;
-            for (int i = 0; i < mp.Length; i++) mp[i].a = (byte)Mathf.Min(255, mp[i].a * k);
-            tex.SetPixels32(mp, level);
-        }
+        // the smaller mip levels: as much of the tuft kept as the full size shows (averaged, the thin blades vanish a few
+        // metres off; with their alpha simply raised, the gaps filled and every tuft became a solid box)
+        KeepCoverage(tex, GrassCutoff);
         tex.Apply(false);
         m = Mat("Grass blades", Color.white, 0.05f, tex);
-        m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", 0.4f); m.EnableKeyword("_ALPHATEST_ON");
+        m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", GrassCutoff); m.EnableKeyword("_ALPHATEST_ON");
         m.SetFloat("_Cull", 0f);   // both sides
         m.SetOverrideTag("RenderType", "TransparentCutout");
         m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;

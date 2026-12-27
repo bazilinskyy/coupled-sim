@@ -169,6 +169,84 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TheRootsStayAtTheTrunk()
+        {
+            var assets = TypeNamed("MapAssets").GetProperty("Instance").GetValue(null);
+            var slim = TypeNamed("OsmMapGenerator").GetMethod("SlimFoot");
+            foreach (var prefab in (GameObject[])assets.GetType().GetField("Trees").GetValue(assets))
+            {
+                var full = prefab.GetComponentsInChildren<MeshFilter>(true).Select(f => f.sharedMesh).First(m => m != null && m.subMeshCount == 2 && m.vertexCount > 6000);
+                var foot = (Mesh)slim.Invoke(null, new object[] { full, 0 });
+                float Reach(Mesh m) => m.GetTriangles(0).Distinct().Select(i => m.vertices[i]).Where(p => p.y < 2.5f).Max(p => new Vector2(p.x, p.z).magnitude);
+                Assert.Less(Reach(foot), 0.8f, $"{prefab.name}: the roots within what TrunkReach allows them (they were {Reach(full):F1} m out)");
+                Assert.AreEqual(full.bounds.max.y, foot.bounds.max.y, 0.01f);
+                UnityEngine.Object.DestroyImmediate(foot);
+            }
+        }
+
+        [Test]
+        public void AMappedTreeAtTheKerbStandsBehindIt()
+        {
+            // a single tree of OpenStreetMap 0.6 m behind the kerb (its trunk is 1 m thick), and one in a garden
+            var mapped = Node(41, -20, 4.6, Tag("natural", "tree") + Tag("leaf_cycle", "deciduous")) + Node(42, 30, 40, Tag("natural", "tree") + Tag("leaf_cycle", "deciduous"));
+            var gen = Build(StreetXml().Replace("<way id=\"10\">", mapped + "<way id=\"10\">"), false);
+            var trees = TreeObjects(gen).ToList();
+            Assert.AreEqual(2, trees.Count);
+            var kerb = trees.Single(t => t.position.z < 20f);
+            Assert.That(kerb.position.z, Is.InRange(5.3f, 6f), "0.7 m between the kerb and its trunk");
+            var earth = kerb.Find("Ground");
+            if (earth != null) Assert.Greater(kerb.position.z - earth.lossyScale.x / 2f, 4f, "its earth not over the kerb");
+            Assert.AreEqual(40f, trees.Single(t => t.position.z > 20f).position.z, 0.1f, "the other stays as mapped");
+        }
+
+        [Test]
+        public void OneWideCrownIsNotAWoodOfTrunks()
+        {
+            // the canopy map's points in a garden: a crown of 20 m seen as a point every 5 m; and low trees 5 m apart
+            string tall = "", low = "";
+            for (int x = 0; x < 4; x++) for (int z = 0; z < 4; z++) { tall += Crown(25 + x * 5, 40 + z * 5, 19 + x * 0.1); low += Crown(-80 + x * 5, 40 + z * 5, 7); }
+            var gen = Build(StreetXml(), false, tall + low);
+            var trees = Trees(gen);
+            var high = trees.Where(t => t.x > 0).ToList();
+            Assert.That(high.Count, Is.InRange(2, 8), "of 16 points of tall crowns");
+            for (int i = 0; i < high.Count; i++) for (int k = i + 1; k < high.Count; k++) Assert.Greater(Vector3.Distance(high[i], high[k]), 6.5f);
+            Assert.AreEqual(16, trees.Count(t => t.x < 0), "small trees stand as close as the map has them");
+        }
+
+        [Test]
+        public void LeavesHaveTheColourOfTheirKind()
+        {
+            Color Leaves(object gen)
+            {
+                var mats = TreeObjects(gen).SelectMany(t => t.GetComponentsInChildren<MeshRenderer>()).SelectMany(r => r.sharedMaterials).Where(m => m != null && m.name.Contains("leaves")).Distinct().ToList();
+                Assert.Greater(mats.Count, 1, "not every tree the same shade");
+                return mats.Aggregate(Color.clear, (sum, m) => sum + m.GetColor("_BaseColor") / mats.Count);
+            }
+            var europe = Leaves(Build(StreetXml(), true)); BuiltMap.Free(ref _root);
+            var tropics = Leaves(Build(StreetXml(), true, country: "Kenya"));
+            Assert.Less(tropics.g, europe.g * 0.95f, "evergreens are darker");
+            foreach (var c in new[] { europe, tropics }) Assert.Greater(c.b, c.g * 1.1f, "less saturated than the models' yellow-green");
+        }
+        static IEnumerable<Transform> TreeObjects(object gen) => ((IEnumerable)gen.GetType().GetField("TreeTransforms").GetValue(gen)).Cast<Transform>().Where(t => t != null);
+
+        [Test]
+        public void GrassKeepsItsGapsFurtherOff()
+        {
+            // thin blades, each column its own alpha and height (even stripes would average to one alpha, which no
+            // cut-off can split)
+            var rng = new System.Random(5);
+            var blades = Enumerable.Range(0, 64).Select(_ => (alpha: rng.Next(3) == 0 ? rng.Next(110, 256) : 0, height: rng.Next(10, 64))).ToArray();
+            var tex = new Texture2D(64, 64, TextureFormat.RGBA32, true);
+            tex.SetPixels32(Enumerable.Range(0, 64 * 64).Select(i => new Color32(80, 90, 50, (byte)(i / 64 < blades[i % 64].height ? blades[i % 64].alpha : 0))).ToArray());
+            tex.Apply(true);
+            float Share(int level) => tex.GetPixels32(level).Count(c => c.a > 0.4f * 255f) / (float)tex.GetPixels32(level).Length;
+            float full = Share(0);
+            TypeNamed("OsmMapGenerator").GetMethod("KeepCoverage").Invoke(null, new object[] { tex, 0.4f });
+            for (int level = 1; level < 4; level++) Assert.AreEqual(full, Share(level), 0.1f, $"mip level {level}");
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+
+        [Test]
         public void TreesFitTheClimate()
         {
             var kind = TypeNamed("OsmMapGenerator").GetMethod("ClimateTree");
