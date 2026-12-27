@@ -161,7 +161,7 @@ public partial class OsmMapGenerator
 
     /// <summary>A detail texture for flat roofs (multiplied by two over the photo: 0.5 is no change): gravel grains
     /// of a few millimetres to a few centimetres, and faint blotches of bitumen.</summary>
-    static Texture2D RoofGrain() => Tex("roof_grain_detail", 256, (x, y, r) =>
+    static Texture2D RoofGrain() => DetailTex("roof_grain_detail", 256, (x, y, r) =>
     {
         float g = 0.5f + ((float)r.NextDouble() - 0.5f) * 0.22f;
         // (blotches: a smooth pattern over the tile, seamless)
@@ -204,11 +204,17 @@ public partial class OsmMapGenerator
         return m;
     }
 
-    static Texture2D Tex(string name, int size, Func<int, int, System.Random, Color> pixel)
+    static Texture2D Tex(string name, int size, Func<int, int, System.Random, Color> pixel) => Tex(name, size, false, pixel);
+
+    /// <summary>A detail map (multiplied by two over a surface: 0.5 is no change). It holds factors, not colours, so it is
+    /// read as stored: as an sRGB texture its 0.5 is 0.21 in linear light, and the surface lies at 43% of its colour.</summary>
+    static Texture2D DetailTex(string name, int size, Func<int, int, System.Random, Color> pixel) => Tex(name, size, true, pixel);
+
+    static Texture2D Tex(string name, int size, bool linear, Func<int, int, System.Random, Color> pixel)
     {
         if (_textures.TryGetValue(name, out var t) && t != null) return t;
         var rng = new System.Random(name.GetHashCode());
-        t = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = name, wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
+        t = new Texture2D(size, size, TextureFormat.RGBA32, true, linear) { name = name, wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
         var px = new Color[size * size];
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) px[y * size + x] = pixel(x, y, rng);
         t.SetPixels(px);
@@ -2007,7 +2013,8 @@ public partial class OsmMapGenerator
             GroundPhoto(asphalt, "asphalt", 4f, new Color(0.78f, 0.78f, 0.85f)); GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
             GroundPhoto(red, "cycle_red", 4f, Color.white);
             GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.75f, 1.8f, 1.9f));
-            GroundPhoto(paving, "paving", 1.5f, new Color(1.0f, 1.1f, 1.25f));
+            // (as bright as the asphalt beside it, as in dashcam frames of real cities: measured per surface over the road's)
+            GroundPhoto(paving, "paving", 1.5f, new Color(0.7f, 0.77f, 0.87f));
             MacroVariation(paving, 1.8f); MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
             GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.68f, 0.66f, 0.62f));
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
@@ -2257,7 +2264,7 @@ public partial class OsmMapGenerator
                     // up close: real paving (the photo of concrete tiles in grey, Resources/paving_detail), 1.8 m a tile; the
                     // aerial photo gives the colour
                     var pavingDetail = _noPhotoWalls ? null : Resources.Load<Texture2D>("paving_detail");
-                    groundMat.SetTexture("_DetailAlbedoMap", pavingDetail != null ? pavingDetail : Tex("ground_detail", 256, (x, y, r) =>
+                    groundMat.SetTexture("_DetailAlbedoMap", pavingDetail != null ? pavingDetail : DetailTex("ground_detail", 256, (x, y, r) =>
                     {
                         float v = 0.5f + ((float)r.NextDouble() - 0.5f) * 0.16f;
                         if (r.NextDouble() < 0.004) v -= 0.12f;   // grit
@@ -2275,7 +2282,7 @@ public partial class OsmMapGenerator
                 // classes' borders (the photo itself, blurred, with its cars and shadows, looked smeared at eye level)
                 var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
                 if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                { GroundPhoto(paved, "paving", 4f, new Color(0.95f, 1.03f, 1.15f)); MacroVariation(paved, 1.8f); }
+                { GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f)); MacroVariation(paved, 1.8f); }
                 Emit(world, "Ground", ground, paved, true);
                 if (Aerial.Classes != null)
                 {
@@ -2296,7 +2303,7 @@ public partial class OsmMapGenerator
         {
             var paved = Mat("Ground", Color.white, 0.12f, pavingTex);
             if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-                GroundPhoto(paved, "paving", 4f, new Color(0.95f, 1.03f, 1.15f));
+                GroundPhoto(paved, "paving", 4f, new Color(0.67f, 0.72f, 0.8f));
             Emit(world, "Ground", ground, paved, true);
         }
 
@@ -4219,7 +4226,7 @@ public partial class OsmMapGenerator
 
     /// <summary>A seamless 256 x 256 field of large-scale wear: tone that drifts by a few percent, darker stains and
     /// lighter worn patches (multiplied by two over a surface: 0.5 is no change).</summary>
-    static Texture2D MacroTex() => Tex("surface_macro_variation", 256, (x, y, r) =>
+    static Texture2D MacroTex() => DetailTex("surface_macro_variation", 256, (x, y, r) =>
     {
         float u = 2f * Mathf.PI * x / 256f, v = 2f * Mathf.PI * y / 256f, g = 0.5f;
         // (integer frequencies on the torus: it repeats without a seam)
