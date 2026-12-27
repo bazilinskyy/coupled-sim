@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Realism images: compares rendered dashcam-like frames of each city map with real dashcam frames of the same city,
 and gives every map numbers that should fall as the simulator gets more realistic (feature distance, class mix) or move
-towards the real ones (sense of place, told apart, low-level look), and what is in the street: people and vehicles as
-an object detector counts them.
+towards the real ones (sense of place, told apart, low-level look), what is in the street: people and vehicles as
+an object detector counts them, and how its trees and grass look: their brightness, saturation and hue.
 
     ~/realism-bench/.venv/bin/python realism_images.py --real DIR --sim DIR --out DIR [--previous report.json]
         [--device cuda|cpu] [--maps Eindhoven,NewYork] [--batch 8]
@@ -31,7 +31,7 @@ DETECT_SIZE = (640, 640)        # width, height, as it was trained (the picture 
 DETECT_SCORE = 0.5              # a box counts from this confidence
 MAX_BOXES = 100                 # kept per frame, the surest first
 STATS_WIDTH = 480
-CACHE_VERSION = "3"             # raise when a model, a size or a per-frame measure changes
+CACHE_VERSION = "4"             # raise when a model, a size or a per-frame measure changes
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 MIN_FREE_GB = 3                 # less free video memory than this: use the processor
 PRESENT = 0.005                 # a frame "has" people or vehicles above this pixel share
@@ -46,6 +46,11 @@ STATS = ("luminance", "contrast", "colourfulness", "saturation", "edge_density")
 KINDS = (("persons", ("person",)), ("bicycles", ("bicycle",)), ("motorcycles", ("motorcycle", "motorbike")),
          ("cars", ("car",)), ("buses", ("bus",)), ("trucks", ("truck",)))
 KIND_NAMES = [n for n, _ in KINDS]
+# the plants whose look is measured, by their Cityscapes class (its "terrain" is grass and bare earth), and what of them
+PLANTS = (("trees", 8), ("grass", 9))
+PLANT_LOOK = ("brightness", "saturation", "hue", "brightness_spread", "saturation_spread", "hue_spread")
+PLANTS_SEEN = 0.01              # a frame says how a plant looks above this pixel share
+FULL_OF_PLANTS = 0.40           # vegetation "fills" a frame above this pixel share
 # how near a road user is, by the height of its box as a share of the compared picture's: a standing person some
 # 40 m or more away is "far" (under 8%), within some 15 m "near" (20% and more)
 SIZES = (("far", 0.0), ("middle", 0.08), ("near", 0.20))
@@ -177,6 +182,55 @@ def image_stats(rgb):
     return [float(v) for v in (y.mean(), y.std(), colour, sat, edges)]
 
 
+def mean_hue(hues, weights):
+    """The mean of hues in degrees, round the circle (350 and 10 give 0, not 180), and their spread in degrees (the
+    circular standard deviation). None for both when nothing has a hue."""
+    total = float(np.sum(weights))
+    if total <= 0:
+        return None, None
+    a = np.radians(hues)
+    x, y = float((np.cos(a) * weights).sum()) / total, float((np.sin(a) * weights).sum()) / total
+    length = min(max(np.hypot(x, y), 1e-12), 1.0)
+    return float(np.degrees(np.arctan2(y, x)) % 360), float(np.degrees(np.sqrt(-2 * np.log(length))))
+
+
+def plant_look(rgb, classes):
+    """A PLANTS x PLANT_LOOK array for an H x W x 3 uint8 image and its H x W classes: the mean brightness (luminance,
+    0..1), HSV saturation and hue (degrees; each pixel weighs as much as it has colour) of the pixels of each plant, and
+    their spreads. A plant below PLANTS_SEEN of the picture has only nan."""
+    out = np.full((len(PLANTS), len(PLANT_LOOK)), np.nan)
+    for k, (_, c) in enumerate(PLANTS):
+        here = classes == c
+        if here.mean() < PLANTS_SEEN:
+            continue
+        x = rgb[here].astype(np.float64) / 255
+        r, g, b = x.T
+        top, chroma = x.max(1), x.max(1) - x.min(1)
+        light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        sat = chroma / np.maximum(top, 1 / 255)
+        d = np.maximum(chroma, 1e-9)
+        hue = 60 * np.where(top == r, ((g - b) / d) % 6, np.where(top == g, (b - r) / d + 2, (r - g) / d + 4))
+        h, spread = mean_hue(hue, chroma)
+        out[k] = (light.mean(), sat.mean(), np.nan if h is None else h,
+                  light.std(), sat.std(), np.nan if spread is None else spread)
+    return out
+
+
+def plants_of(looks):
+    """{plant: {PLANT_LOOK: mean over the frames that show it, "frames": their share}} of an N x PLANTS x PLANT_LOOK
+    array of plant_look()s."""
+    out = {}
+    for k, (name, _) in enumerate(PLANTS):
+        rows = looks[:, k]
+        e = {n: mean_or_none(rows[:, i]) for i, n in enumerate(PLANT_LOOK)}
+        hues = rows[:, PLANT_LOOK.index("hue")]
+        hues = hues[~np.isnan(hues)]
+        e["hue"] = mean_hue(hues, np.ones(len(hues)))[0]
+        e["frames"] = float((~np.isnan(rows[:, 0])).mean())
+        out[name] = e
+    return out
+
+
 # ---- frames to numbers (models) ----
 
 def list_frames(root):
@@ -242,7 +296,7 @@ class Models:
         self.detect = AutoModelForObjectDetection.from_pretrained(DETECT_MODEL).to(device).eval()
 
     def run(self, images):
-        """Embeddings (unit length), 19 class shares, STATS and boxes (box_array) of a batch of PIL images."""
+        """Embeddings (unit length), 19 class shares, STATS, boxes (box_array) and plant_look of a batch of PIL images."""
         from PIL import Image
         torch = self.torch
         images = [view(im) for im in images]
@@ -256,6 +310,8 @@ class Models:
             emb = torch.nn.functional.normalize(emb.float(), dim=1).cpu().numpy()
             classes = self.segment(pixel_values=tensor(SEGMENT_SIZE)).logits.argmax(1)  # at a quarter of the size
             shares = np.stack([torch.bincount(c.flatten(), minlength=19).cpu().numpy() / c.numel() for c in classes])
+        classes = classes.cpu().numpy()
+        plants = [plant_look(np.asarray(im.resize(c.shape[::-1], Image.BOX)), c) for im, c in zip(images, classes)]
         small = (STATS_WIDTH, STATS_WIDTH * 9 // 16)
         stats = np.array([image_stats(np.asarray(im.resize(small, Image.LANCZOS))) for im in images])
         a = np.stack([np.asarray(im.resize(DETECT_SIZE, Image.BICUBIC), np.float32) for im in images]) / 255
@@ -267,7 +323,7 @@ class Models:
         boxes = [box_array([(label[int(c)], float(p), float(b[1]), float(b[3]))
                             for c, p, b in zip(f["labels"], f["scores"], f["boxes"])], im.height)
                  for f, im in zip(found, images)]
-        return emb, shares, stats, boxes
+        return emb, shares, stats, boxes, plants
 
 
 def run_in_parts(run, images, no_room, before_halving=None):
@@ -287,13 +343,13 @@ def run_in_parts(run, images, no_room, before_halving=None):
 
 
 def per_frame(paths, cache_file, device, batch):
-    """{path: (embedding, class shares, stats, boxes)}, from the cache where the file has not changed. A frame that cannot be
+    """{path: (embedding, class shares, stats, boxes, plants)}, from the cache where the file has not changed. A frame that cannot be
     read (broken, or removed since it was listed) is left out, so one bad file does not cost a night's run."""
     cache = {}
     if cache_file.exists():
         z = np.load(cache_file, allow_pickle=False)
-        if "boxes" in z:    # (a cache from before the boxes: everything in it is computed again)
-            cache = {str(k): v for k, v in zip(z["keys"], zip(z["emb"], z["shares"], z["stats"], z["boxes"]))}
+        if "plants" in z:   # (a cache from before the plants: everything in it is computed again)
+            cache = {str(k): v for k, v in zip(z["keys"], zip(z["emb"], z["shares"], z["stats"], z["boxes"], z["plants"]))}
     keys = {}
     for p in paths:
         try:
@@ -315,7 +371,7 @@ def per_frame(paths, cache_file, device, batch):
         tmp = cache_file.with_name(cache_file.stem + ".tmp.npz")
         np.savez(tmp, keys=np.array(live), emb=np.stack([cache[k][0] for k in live]),
                  shares=np.stack([cache[k][1] for k in live]), stats=np.stack([cache[k][2] for k in live]),
-                 boxes=np.stack([cache[k][3] for k in live]))
+                 boxes=np.stack([cache[k][3] for k in live]), plants=np.stack([cache[k][4] for k in live]))
         os.replace(tmp, cache_file)
 
     if todo:
@@ -366,17 +422,30 @@ def mean_or_none(v):
     return float(v.mean()) if len(v) else None
 
 
-def look(shares, stats, boxes):
+def look(shares, stats, boxes, plants):
     """Mean group shares, share of frames with people and with vehicles, mean STATS, and of the road users of a set of
-    frames the mean count per frame of each kind, the share of frames with one, and the mean count of each size."""
+    frames the mean count per frame of each kind, the share of frames with one, and the mean count of each size;
+    how the trees and the grass look (plants_of) and the share of frames that vegetation fills."""
     g = group_shares(shares)
     kinds, sizes = street_counts(boxes)
     return {"count": dict(zip(KIND_NAMES, kinds.mean(0).tolist())),
             "seen": dict(zip(KIND_NAMES, (kinds > 0).mean(0).tolist())),
             "size": dict(zip(SIZE_NAMES, sizes.mean(0).tolist())),
             "shares": dict(zip(GROUP_NAMES, g.mean(0).tolist())),
+            "plants": plants_of(plants),
+            "full_of_plants": {"frames": float((g[:, GROUP_NAMES.index("vegetation")] > FULL_OF_PLANTS).mean())},
             "present": {n: float((g[:, GROUP_NAMES.index(n)] > PRESENT).mean()) for n in ("people", "vehicles")},
             "stats": dict(zip(STATS, stats.mean(0).tolist()))}
+
+
+def pooled_plants(parts):
+    """The mean of several maps' plants_of(), each map that shows a plant counting the same."""
+    out = {}
+    for name, _ in PLANTS:
+        of = lambda n: [p[name][n] for p in parts if p[name][n] is not None]
+        out[name] = {n: float(np.mean(of(n))) if of(n) else None for n in PLANT_LOOK + ("frames",)}
+        out[name]["hue"] = mean_hue(np.array(of("hue")), np.ones(len(of("hue"))))[0]
+    return out
 
 
 def add_differences(entry):
@@ -419,8 +488,8 @@ def compare(real_files, sim_files, maps, data):
             e[name + "_ceiling"] = float((ceil < r).mean()) if len(ceil) else None
         e["p_real"] = None if p_real[1] is None else mean_or_none(p_real[1][at:at + len(sim_files[m])])
         at += len(sim_files[m])
-        e["real"] = look(take(real_files[m], 1), take(real_files[m], 2), take(real_files[m], 3))
-        e["sim"] = look(take(sim_files[m], 1), take(sim_files[m], 2), take(sim_files[m], 3))
+        e["real"] = look(take(real_files[m], 1), take(real_files[m], 2), take(real_files[m], 3), take(real_files[m], 4))
+        e["sim"] = look(take(sim_files[m], 1), take(sim_files[m], 2), take(sim_files[m], 3), take(sim_files[m], 4))
         add_differences(e)
         report["maps"][m] = e
 
@@ -444,7 +513,9 @@ def compare(real_files, sim_files, maps, data):
     # every map counts the same here, however many frames it has
     for side in ("real", "sim"):
         parts = [report["maps"][m][side] for m in maps]
-        pooled[side] = {k: {n: float(np.mean([p[k][n] for p in parts])) for n in parts[0][k]} for k in parts[0]}
+        pooled[side] = {k: {n: float(np.mean([p[k][n] for p in parts])) for n in parts[0][k]} for k in parts[0]
+                        if k != "plants"}
+        pooled[side]["plants"] = pooled_plants([p["plants"] for p in parts])
     add_differences(pooled)
     report["pooled"] = pooled
     return report
@@ -510,6 +581,41 @@ def street_table(report, previous, order):
     return lines
 
 
+def plants_table(report, previous, order):
+    """The lines of report.md on how the vegetation looks."""
+    old = (previous or {}).get("maps", {})
+
+    def row(name, e, b):
+        r, s, was = e["real"], e["sim"], b.get("sim", {})
+        cells = []
+        for plant, _ in PLANTS:
+            now, before = s["plants"][plant], was.get("plants", {}).get(plant, {})
+            for n, digits in (("brightness", 2), ("saturation", 2), ("hue", 0)):
+                cells.append("%s / %s" % (fmt(now[n], before.get(n), digits), fmt(r["plants"][plant][n], None, digits)))
+            if plant == "trees":
+                cells.append("%s / %s" % tuple(" ".join(fmt(p[n], None, d) for n, d in (
+                    ("brightness_spread", 2), ("saturation_spread", 2), ("hue_spread", 0)))
+                    for p in (now, r["plants"][plant])))
+        cells.append("%s / %s" % (fmt(s["shares"]["vegetation"], was.get("shares", {}).get("vegetation"), 0, True),
+                                  fmt(r["shares"]["vegetation"], None, 0, True)))
+        cells.append("%s / %s" % (fmt(s["full_of_plants"]["frames"], was.get("full_of_plants", {}).get("frames"), 0, True),
+                                  fmt(r["full_of_plants"]["frames"], None, 0, True)))
+        return "| %s | %s |" % (name, " | ".join(cells))
+
+    lines = ["## How the vegetation looks", "",
+             "Pixels labelled as trees and shrubs, and as grass and bare earth, rendered / real.", "",
+             "| map | trees: brightness | saturation | hue | spread of the three | grass: brightness | saturation | hue |"
+             " share of the view | frames over %.0f%% |" % (100 * FULL_OF_PLANTS), "|---" * 10 + "|"]
+    lines += [row(m, report["maps"][m], old.get(m, {})) for m in order]
+    lines += [row("**all maps**", report["pooled"], (previous or {}).get("pooled", {})), "",
+              "- Brightness (luminance) and saturation from 0 to 1; hue in degrees (60 yellow, 120 green, 180 cyan): means"
+              " over the frames in which the plant covers at least %.0f%%. Spread: the standard deviation among one frame's"
+              " pixels." % (100 * PLANTS_SEEN),
+              "- Share of the view: trees and grass together. The last column: frames of which they fill more than"
+              " %.0f%%." % (100 * FULL_OF_PLANTS), ""]
+    return lines
+
+
 def markdown(report, previous):
     old = (previous or {}).get("maps", {})
     pooled, was = report["pooled"], (previous or {}).get("pooled", {})
@@ -549,6 +655,7 @@ def markdown(report, previous):
               "- Mix distance: how different the share of road, sky, buildings and so on is (0 = the same, 1 = nothing"
               " in common). Detail ratio: edges in rendered over real frames (1 is best, below 1 = too smooth).", ""]
     lines += street_table(report, previous, order)
+    lines += plants_table(report, previous, order)
     return "\n".join(lines)
 
 
@@ -641,6 +748,26 @@ def selftest():
         check("a batch too large for the card is halved until it fits",
               run_in_parts(two_at_most, [1, 2, 3, 4, 5], MemoryError) == ([2, 4, 6, 8, 10], ["1", "2", "3", "4", "5"])
               and asked == [5, 2, 3, 1, 2])
+        h, spread = mean_hue(np.array([350.0, 10.0]), np.ones(2))
+        check("hues are averaged round the circle", min(h, 360 - h) < 1e-6 and 9 < spread < 11
+              and mean_hue(np.array([120.0]), np.zeros(1)) == (None, None))
+        # the left half trees of pure green, the right a dull yellow field, a strip of sky too thin to matter
+        scene, label = np.zeros((100, 100, 3), np.uint8), np.full((100, 100), 8)
+        scene[:, :50], scene[:, 50:], label[:, 50:] = (0, 255, 0), (128, 128, 64), 9
+        p = plant_look(scene, label)
+        check("trees and grass each with their own colour",
+              np.allclose(p[0], (0.7152, 1, 120, 0, 0, 0), atol=1e-4) and np.allclose(p[1, 1:3], (0.5, 60), atol=1e-4))
+        label[:, 50:] = 10
+        label[0, 50:60] = 9
+        p = plant_look(scene, label)
+        check("a plant hardly in the picture says nothing", np.isnan(p[1]).all() and not np.isnan(p[0]).any())
+        few = plants_of(np.stack([p, np.full_like(p, np.nan)]))
+        check("the look of plants over frames", abs(few["trees"]["hue"] - 120) < 1e-6 and few["trees"]["frames"] == 0.5
+              and few["grass"]["hue"] is None and few["grass"]["frames"] == 0
+              and pooled_plants([few, few])["grass"]["brightness"] is None)
+        none = np.zeros((2, MAX_BOXES, 3)) - 1
+        full = look(np.eye(19)[[8, 0]], np.zeros((2, len(STATS))), none, np.stack([p, p]))
+        check("frames that vegetation fills", full["full_of_plants"]["frames"] == 0.5)
         sg, sc = image_stats(grey), image_stats(colour)
         check("grey has no colour, contrast or edges", max(abs(v) for v in sg[1:]) < 1e-9)
         check("coloured noise has all three", sc[2] > 20 and sc[3] > 0.2 and sc[4] > 0.1)
