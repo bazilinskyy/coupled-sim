@@ -153,6 +153,7 @@ public partial class OsmMapGenerator
                     if (side < 0) (a, b, c, d) = (d, c, b, a);
                     // (a bend's inside, where the strip folds over itself, faces down: left out)
                     if ((b.X - a.X) * (d.Y - a.Y) - (b.Y - a.Y) * (d.X - a.X) > 0f) continue;
+                    NoteMargin(new List<V2> { a, b, c, d });
                     _margins.Quad(P(a, 0.013f), P(b, 0.013f), P(c, 0.013f), P(d, 0.013f), new Vector2(a.X, a.Y) / 4f, new Vector2(b.X, b.Y) / 4f, new Vector2(c.X, c.Y) / 4f, new Vector2(d.X, d.Y) / 4f);
                 }
                 if (!measured[i] || !measured[i + 1]) continue;
@@ -174,6 +175,22 @@ public partial class OsmMapGenerator
             }
         }
     }
+
+    /// <summary>The margins' pieces by the 10 m cells they touch.</summary>
+    readonly Dictionary<(int, int), List<List<V2>>> _marginCells = new Dictionary<(int, int), List<List<V2>>>();
+
+    void NoteMargin(List<V2> piece)
+    {
+        foreach (var key in piece.Select(Cell).Distinct())
+        {
+            if (!_marginCells.TryGetValue(key, out var l)) _marginCells[key] = l = new List<List<V2>>();
+            l.Add(piece);
+        }
+    }
+
+    /// <summary>Whether a place is asphalt between a road and a pavement: it has no collider, so a ray finds the lawn
+    /// under it, and tufts of grass stood on the asphalt.</summary>
+    bool OnMargin(V2 p) => _marginCells.TryGetValue(Cell(p), out var l) && l.Any(q => Geometry2D.PointInPolygon(p, q));
 
     /// <summary>Square metres of asphalt between roads and mapped pavements.</summary>
     public float MarginArea { get; private set; }

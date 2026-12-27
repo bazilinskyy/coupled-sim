@@ -3257,6 +3257,7 @@ public partial class OsmMapGenerator
         Physics.SyncTransforms();
         EmitGrassBlades(world, _grassMeshes, q =>
         {
+            if (OnMargin(q)) return true;
             if (!Physics.Raycast(new Vector3(q.X, 20f, q.Y), Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore)) return true;
             var n = hit.collider.name;
             return !(n == "Green areas" || n == "BGT green areas" || n == "Ground open land");
