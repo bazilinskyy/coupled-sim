@@ -2796,7 +2796,7 @@ public partial class OsmMapGenerator
         if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
         if (SurfaceEndsCut > 0) Debug.Log($"OsmMap: {SurfaceEndsCut} ends of roads' surfaces cut back to the edge of the road of another surface they end on");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
-        if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
+        if (Verges + StreetsInBusinessDistricts > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements; {StreetsInBusinessDistricts} streets keep their pavements in a business district");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
         foreach (var (whole, wide) in groundWalks)

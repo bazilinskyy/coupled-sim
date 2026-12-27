@@ -162,13 +162,49 @@ public partial class OsmMapGenerator
     };
 
     /// <summary>A street's pavements: the mapped sidewalk tag, else both sides on residential to primary streets ("verge"
-    /// on residential, unclassified and tertiary streets in <see cref="KerblessStreets"/>), else none.</summary>
+    /// on residential, unclassified and tertiary streets in <see cref="KerblessStreets"/>, but not in a business
+    /// district: <see cref="InBusinessDistrict"/>), else none.</summary>
     string SidewalkOf(OsmWay w, string hw)
     {
         var t = w.Tag("sidewalk") ?? w.Tag("sidewalk:both");
         if (t != null) return t;
-        if ((hw == "residential" || hw == "unclassified" || hw == "tertiary") && KerblessStreets(_map.Country)) return "verge";
+        if ((hw == "residential" || hw == "unclassified" || hw == "tertiary") && KerblessStreets(_map.Country) && !InBusinessDistrict(w)) return "verge";
         return hw == "residential" || hw == "tertiary" || hw == "secondary" || hw == "primary" || hw == "unclassified" ? "both" : "no";
+    }
+
+    /// <summary>Streets of <see cref="KerblessStreets"/> that keep their pavements because they run through a business district.</summary>
+    public int StreetsInBusinessDistricts;
+
+    List<(List<V2> ring, V2 min, V2 max)> _districts;
+    Dictionary<long, bool> _inDistrict;
+
+    /// <summary>
+    /// Whether a street runs through a business district: at least half of its nodes lie in an area that OpenStreetMap
+    /// maps as landuse=commercial or retail. Such streets have kerbs and paved pavements also in the countries of
+    /// <see cref="KerblessStreets"/>: Nairobi's map is its Central Business District, mapped as one commercial area, and
+    /// every minor street there had a strip of bare earth between its asphalt and the paving in front of the shops.
+    /// </summary>
+    bool InBusinessDistrict(OsmWay w)
+    {
+        if (_districts == null)
+        {
+            _districts = new List<(List<V2>, V2, V2)>(); _inDistrict = new Dictionary<long, bool>();
+            foreach (var a in _data.Ways)
+            {
+                var use = a.Tag("landuse");
+                if ((use != "commercial" && use != "retail") || !a.IsClosed) continue;
+                var ring = a.NodeIds.Where(_pos.ContainsKey).Select(id => _pos[id]).ToList();
+                if (ring.Count < 4) continue;
+                _districts.Add((ring, new V2(ring.Min(q => q.X), ring.Min(q => q.Y)), new V2(ring.Max(q => q.X), ring.Max(q => q.Y))));
+            }
+        }
+        if (_districts.Count == 0) return false;
+        if (_inDistrict.TryGetValue(w.Id, out bool known)) return known;
+        var pts = w.NodeIds.Where(_pos.ContainsKey).Select(id => _pos[id]).ToList();
+        int inside = pts.Count(q => _districts.Any(d => q.X >= d.min.X && q.X <= d.max.X && q.Y >= d.min.Y && q.Y <= d.max.Y && Geometry2D.PointInPolygon(q, d.ring)));
+        bool yes = pts.Count > 0 && inside * 2 >= pts.Count;
+        if (yes) StreetsInBusinessDistricts++;
+        return _inDistrict[w.Id] = yes;
     }
 
     /// <summary>
