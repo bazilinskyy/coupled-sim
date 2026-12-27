@@ -193,8 +193,8 @@ namespace CoupledSim.Tests
             var gen = Build(StreetXml(), false, tall + low);
             var trees = Trees(gen);
             var high = trees.Where(t => t.x > 0).ToList();
-            Assert.That(high.Count, Is.InRange(2, 6), "of 16 points of tall crowns");
-            for (int i = 0; i < high.Count; i++) for (int k = i + 1; k < high.Count; k++) Assert.Greater(Vector3.Distance(high[i], high[k]), 7f);
+            Assert.That(high.Count, Is.InRange(2, 8), "of 16 points of tall crowns");
+            for (int i = 0; i < high.Count; i++) for (int k = i + 1; k < high.Count; k++) Assert.Greater(Vector3.Distance(high[i], high[k]), 6.5f);
             Assert.AreEqual(16, trees.Count(t => t.x < 0), "small trees stand as close as the map has them");
         }
 
@@ -209,8 +209,8 @@ namespace CoupledSim.Tests
             }
             var europe = Leaves(Build(StreetXml(), true)); BuiltMap.Free(ref _root);
             var tropics = Leaves(Build(StreetXml(), true, country: "Kenya"));
-            Assert.Less(tropics.g, europe.g * 0.9f, "evergreens are darker");
-            foreach (var c in new[] { europe, tropics }) Assert.Greater(c.b, c.g * 1.2f, "less saturated than the models' yellow-green");
+            Assert.Less(tropics.g, europe.g * 0.95f, "evergreens are darker");
+            foreach (var c in new[] { europe, tropics }) Assert.Greater(c.b, c.g * 1.1f, "less saturated than the models' yellow-green");
         }
         static IEnumerable<Transform> TreeObjects(object gen) => ((IEnumerable)gen.GetType().GetField("TreeTransforms").GetValue(gen)).Cast<Transform>().Where(t => t != null);
 

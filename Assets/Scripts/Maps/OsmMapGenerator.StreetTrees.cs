@@ -256,12 +256,11 @@ public partial class OsmMapGenerator
     float BroadCrown(string kind) => kind == "evergreen" && Math.Abs(_map.Latitude) < 20.0 ? 1.3f : 1f;
 
     /// <summary>
-    /// How far apart two trees of the canopy map stand (m), from the crown of the one planted. The map gives the tallest
-    /// point of every 5 m square under trees, so one wide crown comes as several "trees": each drawn with its whole crown,
-    /// a street under old trees became a wood of trunks. Within <see cref="CrownShare"/> of a crown's width there is one.
+    /// How far apart two trees of the canopy map stand (m), for a tree of a height. The map gives the tallest point of
+    /// every 5 m square under trees, so one wide crown comes as several "trees": each drawn with its whole crown, a street
+    /// under old trees became a wood of trunks. Within 0.4 times its height (half the width of a usual crown) there is one.
     /// </summary>
-    public static float CanopySpacing(float crownReach) => Mathf.Clamp(CrownShare * 2f * crownReach, 3.5f, 10f);
-    const float CrownShare = 0.5f;
+    public static float CanopySpacing(float height) => Mathf.Clamp(0.4f * height, 3.5f, 10f);
 
     /// <summary>The canopy height map's crowns as trees (data): their places and heights; the kind from the climate.</summary>
     void PlaceCanopyTrees(List<MapExtras.Record> crowns, int room, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
@@ -275,7 +274,7 @@ public partial class OsmMapGenerator
             var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(at, 3));
             if (kind == "palm" && height > 18f) kind = "evergreen";
             // (a crown over the road belongs to a tree beside it)
-            if (!TreePlace(at, kind, height, CanopySpacing(CrownReach(kind, height, BroadCrown(kind))), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
+            if (!TreePlace(at, kind, height, CanopySpacing(height), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
             PlantTree(kind, p, height, broad, props);
             CanopyTrees++;
         }
@@ -428,7 +427,7 @@ public partial class OsmMapGenerator
     /// than the models' vivid yellow-green. The evergreen broadleaves of warm places (figs, mangoes, camphors) are darker
     /// than the deciduous trees of Europe and North America: brightness 0.30 against 0.38 in those frames.
     /// </summary>
-    public static Color LeafTint(bool evergreen) => evergreen ? new Color(0.70f, 0.74f, 1.04f) : new Color(0.875f, 0.93f, 1.29f);
+    public static Color LeafTint(bool evergreen) => evergreen ? new Color(0.74f, 0.74f, 0.89f) : new Color(0.92f, 0.92f, 1.10f);
 
     // a tree's own shade: as the models, yellower, deeper green, duller
     static readonly Color[] LeafShades = { Color.white, new Color(1.10f, 1.03f, 0.95f), new Color(0.86f, 0.93f, 0.95f), new Color(0.97f, 0.92f, 1.08f) };

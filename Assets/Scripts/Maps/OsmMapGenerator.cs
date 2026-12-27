@@ -2055,7 +2055,7 @@ public partial class OsmMapGenerator
             MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
             GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.58f, 0.55f, 0.5f));
             // (the lawn to the verges of real dashcam frames: yellower and duller than the texture's green)
-            GroundPhoto(grass, "lawn", 4f, new Color(1.14f, 0.91f, 1.38f));
+            GroundPhoto(grass, "lawn", 4f, new Color(1.07f, 0.86f, 1.28f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
         var wallKinds = WallKinds(_photoWalls);
