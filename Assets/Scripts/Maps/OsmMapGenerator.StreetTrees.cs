@@ -317,8 +317,8 @@ public partial class OsmMapGenerator
                     var (c, dir) = Geometry2D.PointAt(line, d);
                     var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(line[0], 3));   // (one kind along a street)
                     float tall = 8f + 3f * PlaceRoll(c, 4 + side), trunk = TrunkReach(kind, tall, BroadCrown(kind));
-                    var p = c + new V2(dir.Y, -dir.X) * side;
-                    p = c + p * (width / 2f + Math.Max(0f, MarginAt(c, dir, p, width)) + KerbToTrunk + trunk);   // (behind the kerb of a pavement mapped beside the road)
+                    var n = new V2(dir.Y, -dir.X) * side;
+                    var p = c + n * (width / 2f + Math.Max(0f, MarginAt(c, dir, n, width)) + KerbToTrunk + trunk);   // (behind the kerb of a pavement mapped beside the road)
                     if (PlaceRoll(p, 5) < 0.12f || !TreeCanStand(p, trunk, CrownReach(kind, tall, BroadCrown(kind)), 7f, JunctionClear, roadWays, parked) || WallWithin(p, 1.6f)) continue;
                     var t = PlantTree(kind, p, tall, BroadCrown(kind), props);
                     RuleTreeTransforms.Add(t); RuleTrees++;
