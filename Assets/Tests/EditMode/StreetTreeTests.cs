@@ -169,6 +169,66 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void TheRootsStayAtTheTrunk()
+        {
+            var assets = TypeNamed("MapAssets").GetProperty("Instance").GetValue(null);
+            var slim = TypeNamed("OsmMapGenerator").GetMethod("SlimFoot");
+            foreach (var prefab in (GameObject[])assets.GetType().GetField("Trees").GetValue(assets))
+            {
+                var full = prefab.GetComponentsInChildren<MeshFilter>(true).Select(f => f.sharedMesh).First(m => m != null && m.subMeshCount == 2 && m.vertexCount > 6000);
+                var foot = (Mesh)slim.Invoke(null, new object[] { full, 0 });
+                float Reach(Mesh m) => m.GetTriangles(0).Distinct().Select(i => m.vertices[i]).Where(p => p.y < 2.5f).Max(p => new Vector2(p.x, p.z).magnitude);
+                Assert.Less(Reach(foot), 0.8f, $"{prefab.name}: the roots within what TrunkReach allows them (they were {Reach(full):F1} m out)");
+                Assert.AreEqual(full.bounds.max.y, foot.bounds.max.y, 0.01f);
+                UnityEngine.Object.DestroyImmediate(foot);
+            }
+        }
+
+        [Test]
+        public void OneWideCrownIsNotAWoodOfTrunks()
+        {
+            // the canopy map's points in a garden: a crown of 20 m seen as a point every 5 m; and low trees 5 m apart
+            string tall = "", low = "";
+            for (int x = 0; x < 4; x++) for (int z = 0; z < 4; z++) { tall += Crown(25 + x * 5, 40 + z * 5, 19 + x * 0.1); low += Crown(-80 + x * 5, 40 + z * 5, 7); }
+            var gen = Build(StreetXml(), false, tall + low);
+            var trees = Trees(gen);
+            var high = trees.Where(t => t.x > 0).ToList();
+            Assert.That(high.Count, Is.InRange(2, 6), "of 16 points of tall crowns");
+            for (int i = 0; i < high.Count; i++) for (int k = i + 1; k < high.Count; k++) Assert.Greater(Vector3.Distance(high[i], high[k]), 7f);
+            Assert.AreEqual(16, trees.Count(t => t.x < 0), "small trees stand as close as the map has them");
+        }
+
+        [Test]
+        public void LeavesHaveTheColourOfTheirKind()
+        {
+            Color Leaves(object gen)
+            {
+                var mats = TreeObjects(gen).SelectMany(t => t.GetComponentsInChildren<MeshRenderer>()).SelectMany(r => r.sharedMaterials).Where(m => m != null && m.name.Contains("leaves")).Distinct().ToList();
+                Assert.Greater(mats.Count, 1, "not every tree the same shade");
+                return mats.Aggregate(Color.clear, (sum, m) => sum + m.GetColor("_BaseColor") / mats.Count);
+            }
+            var europe = Leaves(Build(StreetXml(), true)); BuiltMap.Free(ref _root);
+            var tropics = Leaves(Build(StreetXml(), true, country: "Kenya"));
+            Assert.Less(tropics.g, europe.g * 0.9f, "evergreens are darker");
+            foreach (var c in new[] { europe, tropics }) Assert.Greater(c.b, c.g * 1.2f, "less saturated than the models' yellow-green");
+        }
+        static IEnumerable<Transform> TreeObjects(object gen) => ((IEnumerable)gen.GetType().GetField("TreeTransforms").GetValue(gen)).Cast<Transform>().Where(t => t != null);
+
+        [Test]
+        public void GrassKeepsItsGapsFurtherOff()
+        {
+            // thin blades: a quarter of the columns full
+            var tex = new Texture2D(64, 64, TextureFormat.RGBA32, true);
+            tex.SetPixels32(Enumerable.Range(0, 64 * 64).Select(i => new Color32(80, 90, 50, (byte)(i % 64 % 8 < 2 && i / 64 < 20 + i % 64 / 2 ? 255 : 0))).ToArray());
+            tex.Apply(true);
+            float Share(int level) => tex.GetPixels32(level).Count(c => c.a > 0.4f * 255f) / (float)tex.GetPixels32(level).Length;
+            float full = Share(0);
+            TypeNamed("OsmMapGenerator").GetMethod("KeepCoverage").Invoke(null, new object[] { tex, 0.4f });
+            for (int level = 1; level < 4; level++) Assert.AreEqual(full, Share(level), 0.1f, $"mip level {level}");
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+
+        [Test]
         public void TreesFitTheClimate()
         {
             var kind = TypeNamed("OsmMapGenerator").GetMethod("ClimateTree");

@@ -172,8 +172,9 @@ public partial class OsmMapGenerator
 
     /// <summary>A tree of a kind (<see cref="TreeKind"/>) on the map, <paramref name="height"/> m tall, its crown
     /// <paramref name="broad"/> times as wide as the model's shape makes it.</summary>
-    /// <summary>Between the kerb and a trunk (m): the mirrors of a car along the kerb pass it.</summary>
-    const float KerbToTrunk = 0.45f;
+    /// <summary>Between the kerb and a trunk (m): the mirrors of a car along the kerb pass it, and a car's camera does not
+    /// have the bark in its face.</summary>
+    const float KerbToTrunk = 0.7f;
 
     /// <summary>Beyond the half width of the roads at a junction (m): cars that turn swing out over the corners.</summary>
     const float JunctionClear = 5f;
@@ -183,7 +184,7 @@ public partial class OsmMapGenerator
     {
         if (kind == "palm" || kind == "conifer") return 0.35f;
         var c = _assets.Trees[0].GetComponent<CapsuleCollider>();
-        float r = c != null ? c.radius + 0.3f : 0.8f;   // (the roots flare out beyond the collider)
+        float r = c != null ? c.radius + 0.3f : 0.8f;   // (the roots flare out beyond the collider: SlimFoot)
         return r * BroadleafScale(height) * broad;
     }
 
@@ -199,7 +200,8 @@ public partial class OsmMapGenerator
     bool TreePlace(V2 at, string kind, float height, float apart, float corner, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, out V2 p, out float broad)
     {
         p = at; broad = 1f;
-        foreach (var b in new[] { BroadCrown(kind), 0.6f })
+        // (each tree a little broader or narrower than the next: the models are four)
+        foreach (var b in new[] { BroadCrown(kind) * (0.85f + 0.3f * PlaceRoll(at, 6)), 0.6f })
         {
             broad = b;
             float trunk = TrunkReach(kind, height, b);
@@ -215,7 +217,8 @@ public partial class OsmMapGenerator
     {
         if (!OnMargin(p) || !InCarriageway(p, WidestMargin + 1f, 0f, out var edge) || V2.DistanceSquared(p, edge) < 1e-4f) return p;
         var outward = V2.Normalize(p - edge);
-        for (float d = 0f; d <= WidestMargin; d += 0.1f) if (!OnMargin(p + outward * (d - trunk)) && !OnMargin(p + outward * d)) return p + outward * d;
+        float clear = trunk + KerbToTrunk;
+        for (float d = 0f; d <= WidestMargin + clear; d += 0.1f) if (!OnMargin(p + outward * (d - clear)) && !OnMargin(p + outward * d)) return p + outward * d;
         return p;
     }
 
@@ -241,29 +244,38 @@ public partial class OsmMapGenerator
                 earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
             }
         }
-        TreeLods(go);
+        TreeLods(go, kind);
         TreeTransforms.Add(go.transform);
         if (kind == "evergreen") EvergreenTrees.Add(go.transform);
         if (_treeSpots != null) Put(_treeSpots, TreeCell(p, 10f), p);
         return go.transform;
     }
 
-    // the crowns of the tropics' broad street trees (rain trees, flame trees, mangoes) are nearly as wide as the tree is tall
-    float BroadCrown(string kind) => kind == "evergreen" && Math.Abs(_map.Latitude) < 23.6 ? 1.3f : 1f;
+    // the crowns of the tropics' broad street trees (rain trees, flame trees, mangoes) are nearly as wide as the tree is
+    // tall; not at the tropics' edge (São Paulo, 23.5° south and 760 m up)
+    float BroadCrown(string kind) => kind == "evergreen" && Math.Abs(_map.Latitude) < 20.0 ? 1.3f : 1f;
+
+    /// <summary>
+    /// How far apart two trees of the canopy map stand (m), from the crown of the one planted. The map gives the tallest
+    /// point of every 5 m square under trees, so one wide crown comes as several "trees": each drawn with its whole crown,
+    /// a street under old trees became a wood of trunks. Within <see cref="CrownShare"/> of a crown's width there is one.
+    /// </summary>
+    public static float CanopySpacing(float crownReach) => Mathf.Clamp(CrownShare * 2f * crownReach, 3.5f, 10f);
+    const float CrownShare = 0.5f;
 
     /// <summary>The canopy height map's crowns as trees (data): their places and heights; the kind from the climate.</summary>
     void PlaceCanopyTrees(List<MapExtras.Record> crowns, int room, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
     {
-        foreach (var r in crowns)
+        // (the tallest first: a wide crown stands for the lower points of its own that the map has round it)
+        foreach (var r in crowns.Take(Math.Max(0, room)).OrderByDescending(c => c.Float("height", 10f)).ThenBy(c => c.X).ThenBy(c => c.Z))
         {
-            if (CanopyTrees >= room) break;
             var at = new V2(r.X, r.Z);
             if (!Inside(at)) continue;
             float height = r.Float("height", 10f) * (0.92f + 0.16f * PlaceRoll(at, 4));
             var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(at, 3));
             if (kind == "palm" && height > 18f) kind = "evergreen";
             // (a crown over the road belongs to a tree beside it)
-            if (!TreePlace(at, kind, height, 3.5f, JunctionClear, roadWays, parked, out var p, out var broad)) continue;
+            if (!TreePlace(at, kind, height, CanopySpacing(CrownReach(kind, height, BroadCrown(kind))), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
             PlantTree(kind, p, height, broad, props);
             CanopyTrees++;
         }
@@ -367,18 +379,25 @@ public partial class OsmMapGenerator
     /// A broadleaf tree's levels of detail: the model has some 15,000 triangles (6,000 leaf cards), drawn whole at every
     /// distance. From some 50 m on it is drawn with a quarter of its leaf cards, each twice as wide, and from 150 m on with
     /// one in fourteen, so its crown stays as full; culled where it is 2% of the picture's height, as before. Palms and
-    /// conifers (some 3,000 triangles) are drawn whole.
+    /// conifers (some 3,000 triangles) are drawn whole. The broadleaf trees also get the foot of a street tree
+    /// (<see cref="SlimFoot"/>) and the leaf colour of their kind (<see cref="LeafTint"/>) here.
     /// </summary>
-    void TreeLods(GameObject go)
+    void TreeLods(GameObject go, string kind)
     {
         MeshFilter tree = null;
         foreach (var f in go.GetComponentsInChildren<MeshFilter>(true))
             if (f.sharedMesh != null && f.sharedMesh.isReadable && f.sharedMesh.subMeshCount == 2 && f.sharedMesh.vertexCount > 6000) { tree = f; break; }
         var r = tree != null ? tree.GetComponent<MeshRenderer>() : null;
         if (r == null || r.sharedMaterials.Length < 2) { CullWhenSmall(go, 0.02f); return; }
+        int leaves = r.sharedMaterials[0] != null && r.sharedMaterials[0].name.IndexOf("leaves", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1;
+        if (!_slimTrees.TryGetValue(tree.sharedMesh, out var slim) || slim == null)
+            _slimTrees[tree.sharedMesh] = slim = SlimFoot(tree.sharedMesh, 1 - leaves);
+        tree.sharedMesh = slim;
+        var mats = r.sharedMaterials;
+        mats[leaves] = LeafMaterial(mats[leaves], kind, (int)(PlaceRoll(new V2(go.transform.position.x, go.transform.position.z), 7) * LeafShades.Length));
+        r.sharedMaterials = mats;
         if (!_lightTrees.TryGetValue(tree.sharedMesh, out var light) || light.Any(m => m == null))
         {
-            int leaves = r.sharedMaterials[0] != null && r.sharedMaterials[0].name.IndexOf("leaves", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1;
             _lightTrees[tree.sharedMesh] = light = new[] { LightTree(tree.sharedMesh, leaves, 4, 1.9f, 9), LightTree(tree.sharedMesh, leaves, 14, 3.3f, 3) };
         }
         if (!go.TryGetComponent<LODGroup>(out var lod)) lod = go.AddComponent<LODGroup>();
@@ -397,6 +416,59 @@ public partial class OsmMapGenerator
         lod.SetLODs(levels);
         lod.RecalculateBounds();
     }
+
+    // ---- the broadleaf models as street trees
+
+    static readonly Dictionary<Mesh, Mesh> _slimTrees = new Dictionary<Mesh, Mesh>();
+    static readonly Dictionary<(Material, bool, int), Material> _leafMats = new Dictionary<(Material, bool, int), Material>();
+
+    /// <summary>
+    /// What the models' leaf colour is multiplied by (sRGB): measured against the pixels of trees in real dashcam frames of
+    /// the 20 cities (Tools/realism_images.py, "How the vegetation looks"), in which leaves are less saturated and darker
+    /// than the models' vivid yellow-green. The evergreen broadleaves of warm places (figs, mangoes, camphors) are darker
+    /// than the deciduous trees of Europe and North America: brightness 0.30 against 0.38 in those frames.
+    /// </summary>
+    public static Color LeafTint(bool evergreen) => evergreen ? new Color(0.70f, 0.74f, 1.04f) : new Color(0.875f, 0.93f, 1.29f);
+
+    // a tree's own shade: as the models, yellower, deeper green, duller
+    static readonly Color[] LeafShades = { Color.white, new Color(1.10f, 1.03f, 0.95f), new Color(0.86f, 0.93f, 0.95f), new Color(0.97f, 0.92f, 1.08f) };
+
+    /// <summary>A leaf material in the colour of a kind of tree and one of the shades trees differ by; its name still says
+    /// that it is leaves, by which EnvironmentController finds those that turn and fall.</summary>
+    static Material LeafMaterial(Material model, string kind, int shade)
+    {
+        if (model == null) return null;
+        shade = Mathf.Clamp(shade, 0, LeafShades.Length - 1);
+        var key = (model, kind == "evergreen", shade);
+        if (_leafMats.TryGetValue(key, out var m) && m != null) return m;
+        var c = LeafTint(key.Item2) * LeafShades[shade]; c.a = 1f;
+        m = new Material(model) { name = $"{model.name} {(key.Item2 ? "evergreen" : "deciduous")} {shade}", hideFlags = HideFlags.DontUnloadUnusedAsset };
+        m.SetColor("_BaseColor", c);
+        return _leafMats[key] = m;
+    }
+
+    /// <summary>
+    /// A tree's mesh without its spread of roots: the models are trees of a wood, their roots up to 2.3 m from the middle of
+    /// a trunk 1 m thick, and behind a kerb those lay over it on the road. Below 2.5 m whatever of the trunk is further out
+    /// than <see cref="FootRadius"/> is drawn in to a slight flare.
+    /// </summary>
+    public static Mesh SlimFoot(Mesh full, int barkSubMesh)
+    {
+        var m = UnityEngine.Object.Instantiate(full);
+        m.name = full.name; m.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        var v = m.vertices;
+        foreach (int i in m.GetTriangles(barkSubMesh).Distinct())
+        {
+            float out2 = v[i].x * v[i].x + v[i].z * v[i].z;
+            if (v[i].y > 2.5f || out2 <= FootRadius * FootRadius) continue;
+            float reach = Mathf.Sqrt(out2), to = FootRadius + (reach - FootRadius) * 0.12f;
+            v[i] = new Vector3(v[i].x * to / reach, v[i].y, v[i].z * to / reach);
+        }
+        m.SetVertices(v);
+        m.RecalculateBounds();
+        return m;
+    }
+    const float FootRadius = 0.55f;
 
     /// <summary>A tree's mesh with one in <paramref name="keepOneIn"/> of its leaf cards, each <paramref name="grow"/> times
     /// as large about its middle, and the <paramref name="limbs"/> largest parts of its trunk and branches.</summary>

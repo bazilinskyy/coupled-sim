@@ -2054,7 +2054,8 @@ public partial class OsmMapGenerator
             PavingSurface(paving, 1.5f);
             MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
             GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.58f, 0.55f, 0.5f));
-            GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
+            // (the lawn to the verges of real dashcam frames: yellower and duller than the texture's green)
+            GroundPhoto(grass, "lawn", 4f, new Color(1.14f, 0.91f, 1.38f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
         var wallKinds = WallKinds(_photoWalls);
@@ -3263,7 +3264,7 @@ public partial class OsmMapGenerator
                         go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(sx, s, sx));
                         if (crown > 0f) treesWithCrown++;
                     }
-                    TreeLods(go);
+                    TreeLods(go, kind);
                     TreeTransforms.Add(go.transform);
                     if (kind == "evergreen") EvergreenTrees.Add(go.transform);
                     n++;
@@ -3294,7 +3295,7 @@ public partial class OsmMapGenerator
                 float oh = ParseMetres(n.Tag("height"), okind == "palm" ? 9f : 12f);
                 var tree = okind == "deciduous" || okind == "evergreen" ? UnityEngine.Object.Instantiate(_assets.Trees[pick], P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props)
                                                 : MakeTree(okind, P(p, 0.1f), Mathf.Clamp(oh, 3f, 35f), yaw, props, (int)(n.Id % 3));
-                TreeLods(tree);
+                TreeLods(tree, okind);
                 TreeTransforms.Add(tree.transform);
                 if (okind == "evergreen") EvergreenTrees.Add(tree.transform);
             }

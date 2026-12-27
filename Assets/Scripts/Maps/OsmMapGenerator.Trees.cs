@@ -61,7 +61,7 @@ public partial class OsmMapGenerator
             return new Color(0.48f, 0.42f, 0.34f) * ring * (0.85f + 0.15f * (float)r.NextDouble());
         }));
         _frondMat = Mat("Palm fronds", Color.white, 0.15f, Tex("fronds", 64, (x, y, r) =>
-            new Color(0.25f, 0.4f, 0.16f) * (0.8f + 0.25f * (float)r.NextDouble())));
+            new Color(0.25f, 0.33f, 0.18f) * (0.8f + 0.25f * (float)r.NextDouble())));
     }
 
     /// <summary>A conifer or palm standing at <paramref name="pos"/>, <paramref name="height"/> metres tall.</summary>
