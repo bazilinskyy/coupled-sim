@@ -180,6 +180,11 @@ same 20 cities, from CROWD. Three tools:
     the same, 1 nothing in common). A rider counts as a person and the vehicle under them as a motorcycle or bicycle,
     and the detector misses more in a blurred or dim frame, which real ones more often are: read a small difference
     with care.
+  - **How the vegetation looks**, in a third table: the brightness, saturation and hue of the pixels labelled as trees
+    and shrubs, and as grass and bare earth, rendered and real, each frame counting once; for the trees also how much
+    the three differ within a frame; and the share of frames in which vegetation fills more than 40% of the picture.
+    It says whether a change in the scores after a change to the trees comes from the colour of the leaves or from how
+    much of the view they take.
 
 **By night** the same is done with `--time night` (real frames of videos CROWD marks as night) and `--light night`
 (the same drives at 22:00, under a clear sky and in light rain in turn). A night street is dark, so a frame counts as
