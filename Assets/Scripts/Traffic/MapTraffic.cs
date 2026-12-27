@@ -1902,7 +1902,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// 500 m (LocalRoutes) and the car starts part of the way along one: of the benchmark's 40 drives, 24 started with under
     /// 500 m left (45 s at 40 km/h), and in three the car stood at its route's end, in the middle of a street, for the
     /// rest of the drive. Where none of them goes on, it takes a way through the streets themselves (<see cref="WaysOn"/>).
-    /// Where there is none either (in Luang Prabang the street leaves the map with no turn before it) it
+    /// Where there is none either (in Delft a one-way street along a canal leaves the map with no turn before it) it
     /// stops. A destination (RouteToDestination) is an end.
     /// </summary>
     IEnumerator CarryOnAtRouteEnd(WaypointProgressTracker tracker)
