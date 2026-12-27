@@ -55,7 +55,7 @@ public class RepeatLog : MonoBehaviour
         _second = (int)Time.time;
         Checksum cars = default, riders = default, own = default, walkers = default, animals = default, heads = default;
         if (_all != null) _all.WriteLine(string.Format(Ci, "frame {0} t={1:R} dt={2:R} fixed={3:R} random {4}", Time.frameCount, Time.time, Time.deltaTime, Time.fixedTime, RandomState()));
-        foreach (var a in FindObjectsByType<PlayerAvatar>())
+        foreach (var a in InOrder.All<PlayerAvatar>())
         {
             if (a == null || a.GetComponent<AIPedestrian>() != null) continue;
             a.TryGetComponent<TrafficCar>(out var tc);
@@ -69,8 +69,8 @@ public class RepeatLog : MonoBehaviour
         }
         foreach (var p in AIPedestrian.Active) if (p != null) { walkers.Add(p.name, p.transform.position, 0f); Write("walker", p.name, p.transform.position, 0f, ""); }
         foreach (var n in AnimalAgent.All) if (n != null) { animals.Add(n.name, n.transform.position, 0f); Write("animal", n.name, n.transform.position, 0f, ""); }
-        foreach (var l in FindObjectsByType<CarTrafficLight>()) { heads.Add("car", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
-        foreach (var l in FindObjectsByType<PedestrianTrafficLight>()) { heads.Add("ped", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
+        foreach (var l in InOrder.All<CarTrafficLight>()) { heads.Add("car", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
+        foreach (var l in InOrder.All<PedestrianTrafficLight>()) { heads.Add("ped", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
         if (line)
             Debug.Log(string.Format(Ci, "RepeatLog: t={0:F3} frame {1} physics {2:F3} own {3} cars {4} riders {5} walkers {6} animals {7} signals {8}",
                 Time.time, Time.frameCount, Time.fixedTime, own, cars, riders, walkers, animals, heads));

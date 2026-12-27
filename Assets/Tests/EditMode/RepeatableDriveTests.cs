@@ -16,6 +16,7 @@ namespace CoupledSim.Tests
     public class RepeatableDriveTests
     {
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+        static readonly string[] Folders = { "Traffic", "TwoWheelers", "AIPedestrians", "TrafficLights", "Animals" };
         static Type Game(string name) => Type.GetType(name + ", Assembly-CSharp", true);
 
         [Test]
@@ -43,7 +44,7 @@ namespace CoupledSim.Tests
         public void NothingThatMovesAnAgentDrawsFromUnitysRandomNumbers()
         {
             var shared = new Regex(@"(^|[^.\w])(UnityEngine\.)?Random\.(value|Range|insideUnit|onUnitSphere|rotation)|new (System\.)?Random\(\)");
-            foreach (var folder in new[] { "Traffic", "TwoWheelers", "AIPedestrians", "TrafficLights", "Animals" })
+            foreach (var folder in Folders)
                 foreach (var file in Directory.GetFiles(Path.Combine(Application.dataPath, "Scripts", folder), "*.cs", SearchOption.AllDirectories))
                 {
                     if (Path.GetFileName(file) == "EmergencyBeacons.cs") continue;   // (when a beacon flashes and its siren's start)
@@ -51,6 +52,42 @@ namespace CoupledSim.Tests
                     for (int i = 0; i < lines.Length; i++)
                         Assert.IsFalse(!lines[i].TrimStart().StartsWith("//") && shared.IsMatch(lines[i]), $"{Path.GetFileName(file)}:{i + 1}: {lines[i].Trim()}");
                 }
+        }
+
+        /// <summary>The scene's objects come in the same order whatever order Unity gives them in.</summary>
+        [Test]
+        public void ObjectsAreLookedAtInTheSameOrder()
+        {
+            var avatar = Game("PlayerAvatar");
+            var made = Enumerable.Range(0, 6).Select(i => new GameObject("walker " + (5 - i))).ToArray();
+            try
+            {
+                Array Agents(int[] order)
+                {
+                    var all = Array.CreateInstance(avatar, order.Length);
+                    for (int i = 0; i < order.Length; i++) all.SetValue(made[order[i]].GetComponent(avatar), i);
+                    return all;
+                }
+                for (int i = 0; i < made.Length; i++)
+                {
+                    avatar.GetField("Order").SetValue(made[i].AddComponent(avatar), i < 3 ? i + 1 : 9);
+                    made[i].transform.position = new Vector3(10f - i, 0f, 0f);
+                }
+                string Names(Array all) => string.Join(",", ((Array)Game("InOrder").GetMethod("Sort", Any).MakeGenericMethod(avatar).Invoke(null, new object[] { all })).Cast<Component>().Select(c => c.name));
+                // (the first three in the order they were made, the others, made at once here, by where they stand)
+                Assert.AreEqual("walker 5,walker 4,walker 3,walker 0,walker 1,walker 2", Names(Agents(new[] { 0, 1, 2, 3, 4, 5 })));
+                Assert.AreEqual(Names(Agents(new[] { 0, 1, 2, 3, 4, 5 })), Names(Agents(new[] { 4, 2, 5, 0, 3, 1 })));
+            }
+            finally { foreach (var g in made) UnityEngine.Object.DestroyImmediate(g); }
+        }
+
+        [Test]
+        public void WhatMovesAgentsLooksForObjectsInOrder()
+        {
+            foreach (var folder in Folders)
+                foreach (var file in Directory.GetFiles(Path.Combine(Application.dataPath, "Scripts", folder), "*.cs", SearchOption.AllDirectories))
+                    if (Path.GetFileName(file) != "InOrder.cs")
+                        Assert.IsFalse(Regex.IsMatch(File.ReadAllText(file), @"FindObjectsByType|FindObjectsOfType"), Path.GetFileName(file) + ": use InOrder.All");
         }
 
         [Test]
