@@ -235,6 +235,7 @@ public partial class OsmMapGenerator
         Glass,    // glass curtain wall with mullions and dark spandrels (offices, towers)
         Church,   // masonry with tall pointed windows on one floor in four, in every other bay (churches and their towers)
         House,    // a house's: a window of two casements in three bays of four, the fourth plain wall (low plain buildings)
+        Balcony,  // flats: a recessed balcony over two bays of four, a window and a small one with an air conditioner (StreetLook)
     }
 
     /// <summary>Bays per side of a façade texture: it holds 4 x 4 window bays (3 m by one floor of 3 m each),
@@ -280,6 +281,7 @@ public partial class OsmMapGenerator
         {
             case WindowStyle.Church: return Lancet(u, v, bay, floor);
             case WindowStyle.House: return HouseWindow(bay) && u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f;
+            case WindowStyle.Balcony: return BalconyPart(u, v, bay, floor) == 1;
             case WindowStyle.Tall: return u > 0.34f && u < 0.66f && v > 0.18f && v < 0.88f;
             case WindowStyle.Ribbon: return v > 0.4f && v < 0.8f && u > 0.03f && u < 0.97f;
             case WindowStyle.Pair: return (Mathf.Abs(u - 0.28f) < 0.15f || Mathf.Abs(u - 0.72f) < 0.15f) && v > 0.32f && v < 0.84f;
@@ -325,6 +327,19 @@ public partial class OsmMapGenerator
                 if (u > 0.32f && u < 0.68f && v > 0.32f && v < 0.78f) return Mathf.Abs(u - 0.5f) < f ? bar : glass;
                 if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frameD;
                 if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return sill;
+                break;
+            case WindowStyle.Balcony:
+                switch (BalconyPart(u, v, bay, floor))
+                {
+                    case 1: return bay % FacadeBays < 2 ? -0.2f : glass;
+                    case 2: return bay % FacadeBays < 2 ? -0.17f : frameD;
+                    case 3: return 0.05f;
+                    case 4: return 0.03f;
+                    case 5: return -0.18f;
+                    case 6: return 0.02f;
+                    case 7: return 0.1f;
+                    case 8: return sill;
+                }
                 break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return 0.03f;   // mullions stand out of the glass
@@ -641,6 +656,19 @@ public partial class OsmMapGenerator
                 if (u > 0.3f && u < 0.7f && v > 0.3f && v < 0.8f) return frame;
                 if (u > 0.29f && u < 0.71f && v > 0.26f && v < 0.3f) return new Color(0.62f, 0.61f, 0.58f);
                 break;
+            case WindowStyle.Balcony:
+                switch (BalconyPart(u, v, bay, floor))
+                {
+                    case 1: return Glass(v) * (bay % FacadeBays < 2 ? 0.7f : 1f);   // (in the balcony's shade)
+                    case 2: return Color.Lerp(frame, new Color(0.8f, 0.8f, 0.78f), 0.6f);
+                    case 3: return Noise(new Color(0.7f, 0.69f, 0.66f), r, 0.05f);
+                    case 4: return Noise(Color.Lerp(wall, Color.white, 0.18f), r, 0.04f);
+                    case 5: return Noise(wall * (0.62f - 0.22f * v), r, 0.04f);     // darker towards the slab above
+                    case 6: return new Color(0.2f, 0.2f, 0.21f);
+                    case 7: return Noise(new Color(0.78f, 0.78f, 0.75f) * (y % 14 < 3 ? 0.75f : 1f), r, 0.04f);
+                    case 8: return new Color(0.62f, 0.61f, 0.58f);
+                }
+                break;
             case WindowStyle.Glass:
                 if (u < 0.02f || u > 0.98f || Mathf.Abs(u - 0.5f) < 0.008f) return frame;     // mullions
                 if (v < 0.2f) return v < 0.02f || v > 0.18f ? frame : Noise(Color.Lerp(wall, new Color(0.15f, 0.17f, 0.2f), 0.7f), r, 0.04f); // spandrel
@@ -693,9 +721,6 @@ public partial class OsmMapGenerator
             GroundPart(x % BayPx / (float)BayPx, x / BayPx, y / (float)BayPx, style) == 0 ? Color.white : new Color(1f, 1f, 1f, 0f));
 
     /// <summary>The window style of a building: from its construction year (3D BAG), height and OSM type.</summary>
-    /// <summary>Whether the map's country builds sash windows (Classic, Tall); elsewhere pairs and ribbons instead.</summary>
-    bool _sashWindows = true;
-
     public static WindowStyle StyleFor(int year, float height, string type, uint seed)
     {
         bool office = type == "office" || type == "commercial" || type == "retail" || type == "hotel" || type == "university";
@@ -2026,20 +2051,7 @@ public partial class OsmMapGenerator
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
-        var wallKinds = new (string name, Color wall, Color frame, bool brick)[]
-        {
-            ("red brick", _photoWalls ? new Color(0.6f, 0.38f, 0.29f) : new Color(0.52f, 0.23f, 0.17f), new Color(0.93f, 0.93f, 0.9f), true),
-            ("dark brick", _photoWalls ? new Color(0.5f, 0.32f, 0.26f) : new Color(0.33f, 0.18f, 0.14f), new Color(0.9f, 0.9f, 0.88f), true),
-            ("yellow brick", _photoWalls ? new Color(0.72f, 0.58f, 0.42f) : new Color(0.7f, 0.58f, 0.38f), new Color(0.15f, 0.25f, 0.2f), true),
-            ("plaster", new Color(0.86f, 0.84f, 0.79f), new Color(0.2f, 0.22f, 0.25f), false),
-            ("concrete", new Color(0.6f, 0.6f, 0.58f), new Color(0.25f, 0.27f, 0.3f), false),
-            // the plasters of other regions (WallPalette): ochre, whitewash, terracotta, pale blue-grey, pale yellow
-            ("ochre plaster", new Color(0.84f, 0.66f, 0.45f), new Color(0.3f, 0.22f, 0.15f), false),
-            ("white plaster", new Color(0.95f, 0.94f, 0.91f), new Color(0.25f, 0.3f, 0.35f), false),
-            ("terracotta plaster", new Color(0.8f, 0.52f, 0.4f), new Color(0.92f, 0.9f, 0.85f), false),
-            ("blue plaster", new Color(0.7f, 0.77f, 0.82f), new Color(0.93f, 0.93f, 0.9f), false),
-            ("yellow plaster", new Color(0.9f, 0.82f, 0.58f), new Color(0.93f, 0.93f, 0.9f), false),
-        };
+        var wallKinds = WallKinds(_photoWalls);
         int styles = Styles;
         var facades = new Material[wallKinds.Length * styles];
         _facadeMat = k =>
@@ -2098,13 +2110,9 @@ public partial class OsmMapGenerator
         };
         // wall kinds by region: brick-heavy in the Netherlands, Belgium and the UK; some brick in North America, Australia,
         // New Zealand and South Africa; plaster and concrete elsewhere (São Paulo and Tokyo had Dutch red-brick townhouses,
-        // one building in three)
-        string country = _map.Country ?? "";
-        int[] palette = WallPalette(country);
+        // one building in three); the regions' table is in OsmMapGenerator.Regions.cs
+        int[] palette = Look.Walls;
         _wallColours = wallKinds.Select(k => k.wall).ToArray();
-        // (and sash windows only where they are built: in Japan, Latin America, South-East Asia and Africa pairs and ribbons)
-        _sashWindows = !(country == "Japan" || country == "Brazil" || country == "Peru" || country == "Uruguay" || country == "Vietnam"
-            || country == "Laos" || country == "Egypt" || country == "Kenya");
 
         // the national large-scale topography's surfaces (the Netherlands: BGT), drawn further down; known first, as with
         // them the roads' lines are not drawn and the ground between the surfaces is not the aerial photo
@@ -3007,8 +3015,7 @@ public partial class OsmMapGenerator
             float height = BuildingHeight(w);
             float minHeight = ParseMetres(w.Tag("min_height"), 0f);
             if (Geometry2D.SignedArea(poly) < 0) poly.Reverse();
-            var style = StyleFor(0, height, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
-            if (!_sashWindows && (style == WindowStyle.Classic || style == WindowStyle.Tall)) style = w.Id % 2 == 0 ? WindowStyle.Pair : WindowStyle.Ribbon;
+            var style = WindowsFor(Look, 0, height, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
             int kindO = MappedWallKind(w) ?? palette[(int)(Math.Abs(w.Id) % palette.Length)];
             var mb = buildingMbs[kindO * Styles + (int)style];
             var gsBase = GroundStyleFor(style, w.Tag("building"));
@@ -5471,9 +5478,9 @@ public partial class OsmMapGenerator
             var osmType = osmB?.Tag("building");
             var landmark = LandmarkFacade(osmB);
             NoteLandmarkBuilding(osmB, b);   // (a landmark's crown, balcony or roof: its walls' line and top; a roof it replaces taken out)
-            var style = StyleFor(b.Year, top, church ? "church" : osmType, (uint)(bi * 2246822519u));
+            var style = WindowsFor(Look, b.Year, top, church ? "church" : osmType, (uint)(bi * 2246822519u));
             int kind = b.Year > 0 && b.Year < 1940 ? palette[pi % 3] : palette[pi];
-            if (style == WindowStyle.Glass && kind < 3) kind = 3 + bi % 2;   // glass walls: plaster or concrete frames
+            if (style == WindowStyle.Glass && IsBrick(kind)) kind = 3 + bi % 2;   // glass walls: plaster or concrete frames
             // (universities, offices and hospitals after the war: concrete and plaster with glass, not a brick house's
             // façade: the TU/e's campus came out in red brick with sash windows)
             bool institutional = osmType == "university" || osmType == "office" || osmType == "college" || osmType == "hospital" || osmType == "commercial" || osmType == "school";
