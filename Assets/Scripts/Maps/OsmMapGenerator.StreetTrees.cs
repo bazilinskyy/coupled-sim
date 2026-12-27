@@ -258,9 +258,10 @@ public partial class OsmMapGenerator
     /// <summary>
     /// How far apart two trees of the canopy map stand (m), for a tree of a height. The map gives the tallest point of
     /// every 5 m square under trees, so one wide crown comes as several "trees": each drawn with its whole crown, a street
-    /// under old trees became a wood of trunks. Within 0.4 times its height (half the width of a usual crown) there is one.
+    /// under old trees became a wood of trunks. Within 0.4 times its height (half the width of a usual crown) there is one;
+    /// in the lowland tropics 0.3: their real streets show more green than the maps (Luang Prabang 31% of the view).
     /// </summary>
-    public static float CanopySpacing(float height) => Mathf.Clamp(0.4f * height, 3.5f, 10f);
+    public static float CanopySpacing(float height, double latitude) => Mathf.Clamp((Math.Abs(latitude) < 20.0 ? 0.3f : 0.4f) * height, 3.5f, 10f);
 
     /// <summary>The canopy height map's crowns as trees (data): their places and heights; the kind from the climate.</summary>
     void PlaceCanopyTrees(List<MapExtras.Record> crowns, int room, List<(OsmWay way, List<V2> line, float width)> roadWays, HashSet<Transform> parked, Transform props)
@@ -274,7 +275,7 @@ public partial class OsmMapGenerator
             var kind = ClimateTree(_map.Country, _map.Latitude, PlaceRoll(at, 3));
             if (kind == "palm" && height > 18f) kind = "evergreen";
             // (a crown over the road belongs to a tree beside it)
-            if (!TreePlace(at, kind, height, CanopySpacing(height), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
+            if (!TreePlace(at, kind, height, CanopySpacing(height, _map.Latitude), JunctionClear, roadWays, parked, out var p, out var broad)) continue;
             PlantTree(kind, p, height, broad, props);
             CanopyTrees++;
         }

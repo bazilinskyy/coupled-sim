@@ -217,9 +217,12 @@ namespace CoupledSim.Tests
         [Test]
         public void GrassKeepsItsGapsFurtherOff()
         {
-            // thin blades: a quarter of the columns full
+            // thin blades, each column its own alpha and height (even stripes would average to one alpha, which no
+            // cut-off can split)
+            var rng = new System.Random(5);
+            var blades = Enumerable.Range(0, 64).Select(_ => (alpha: rng.Next(3) == 0 ? rng.Next(110, 256) : 0, height: rng.Next(10, 64))).ToArray();
             var tex = new Texture2D(64, 64, TextureFormat.RGBA32, true);
-            tex.SetPixels32(Enumerable.Range(0, 64 * 64).Select(i => new Color32(80, 90, 50, (byte)(i % 64 % 8 < 2 && i / 64 < 20 + i % 64 / 2 ? 255 : 0))).ToArray());
+            tex.SetPixels32(Enumerable.Range(0, 64 * 64).Select(i => new Color32(80, 90, 50, (byte)(i / 64 < blades[i % 64].height ? blades[i % 64].alpha : 0))).ToArray());
             tex.Apply(true);
             float Share(int level) => tex.GetPixels32(level).Count(c => c.a > 0.4f * 255f) / (float)tex.GetPixels32(level).Length;
             float full = Share(0);
