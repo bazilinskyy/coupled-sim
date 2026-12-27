@@ -740,20 +740,23 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             if (wid < 1.2f || wid > 3.2f) wid = 1.9f;
             return halfWidth[prefab] = wid / 2f;
         }
+        BuildOncomingIndex(Routes.Select(LanePoints).ToList());
+        float RoomToOncoming(WaypointCircuit route) => RoomBesideOncoming(LanePoints(route));
         var room = new Dictionary<WaypointCircuit, float>();
         float RoomBesideLane(WaypointCircuit route)
         {
             // the half width (m) a vehicle on it can have and keep 0.15 m from everything fixed along it: 0.9 m and the
             // clearance found clear at every point (2 m apart), of 0.9, 0.75, 0.55 and 0.4 m
+            // (and what the oncoming lane leaves it)
             if (room.TryGetValue(route, out var r)) return r;
-            float len = route.OpenLength;
+            float len = route.OpenLength, passing = RoomToOncoming(route);
             foreach (var c in new[] { 0.9f, 0.75f, 0.55f })
             {
                 bool clear = true;
                 for (float s = 0f; s < len && clear; s += 2f) { var rp = route.GetRoutePoint(s); clear = !FixedBeside(rp.position, Flat(rp.direction), c); }
-                if (clear) return room[route] = 0.9f + c - 0.15f;
+                if (clear) return room[route] = Mathf.Min(passing, 0.9f + c - 0.15f);
             }
-            return room[route] = 0.9f + 0.4f - 0.15f;
+            return room[route] = Mathf.Min(passing, 0.9f + 0.4f - 0.15f);
         }
         int keptOff = 0, keptNarrow = 0, moved = 0, busesPlaced = 0;
         // (a truck or bus that cannot drive the route it was drawn for is owed to the next route it can drive, so their
@@ -859,8 +862,9 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
             count++;
         }
         Destroy(spawn.gameObject);
+        _oncoming = null;
         if (keptOff > 0 || busesPlaced > 0) Debug.Log($"MapTraffic: {keptOff} trucks or buses swapped for vehicles that turn tighter (their routes bend tighter than they can), {moved} of them placed on other routes instead{(owed.Count > 0 ? $", {owed.Count} on none" : "")}; {busesPlaced} buses in all");
-        if (keptNarrow > 0) Debug.Log($"MapTraffic: {keptNarrow} wide vehicles swapped for narrower ones (their routes pass parked cars, posts or walls too near for their width)");
+        if (keptNarrow > 0) Debug.Log($"MapTraffic: {keptNarrow} wide vehicles swapped for narrower ones (their routes pass parked cars, posts, walls or the oncoming lane too near for their width)");
         Debug.Log($"MapTraffic: {count} cars{(places.Count > MaxCars && placed.Count > 0 ? $" (of {places.Count} places at {CarsPerKm} per km: those within {Mathf.Sqrt(placed.Max(Near)):F0} m of the participants{(_wayAhead.Count > 0 ? " and of the autopilot's way ahead" : "")})" : "")}");
         yield return SpawnCyclists();
         yield return SpawnPedestrians();
@@ -2390,6 +2394,33 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// two cars of 2 m pass each other with 0.6 m between them.</summary>
     const float OncomingApart = 2.6f;
     static float SpreadMax;
+
+    /// <summary>A route's points (m), 2 m apart, up to its end (not the circuit's closing piece back to its start).</summary>
+    static List<Vector3> LanePoints(WaypointCircuit route)
+    {
+        var points = new List<Vector3>();
+        for (float s = 0f; s < route.OpenLength; s += 2f) points.Add(route.GetRoutePosition(s));
+        return points;
+    }
+
+    /// <summary>
+    /// The half width (m) a vehicle on this lane can have and still pass a car of 1.9 m in the oncoming lane, 5 cm between
+    /// them, everywhere along it. Oncoming lanes less than 1.9 m apart do not count: no two cars pass there, they take turns.
+    /// In Ho Chi Minh City a lorry of 2.95 m turned into a street with its lanes 2.2 m apart: it and the car coming the
+    /// other way stood nose to nose for the rest of the drive, and the queue behind them too.
+    /// </summary>
+    static float RoomBesideOncoming(List<Vector3> lane)
+    {
+        float room = float.PositiveInfinity;
+        for (int i = 0; i + 1 < lane.Count; i++)
+        {
+            var d = lane[i + 1] - lane[i]; d.y = 0f;
+            if (d.sqrMagnitude < 1e-6f) continue;
+            float apart = OncomingDist(lane[i], d);
+            if (apart >= 1.9f) room = Mathf.Min(room, apart - 0.95f - 0.05f);
+        }
+        return room;
+    }
 
     /// <summary>The nearest oncoming lane's line from a lane point (as <see cref="OncomingDist"/>): its distance, and the
     /// point on it.</summary>

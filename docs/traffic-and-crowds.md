@@ -88,7 +88,8 @@ themselves.
 ## Who they are
 
 - **Vehicles:** mostly cars, with vans, lorries, taxis, the odd ambulance or police car, and buses by `busShare`. Lorries
-  and buses keep to routes whose bends and street widths they fit; on other routes a smaller vehicle takes their place.
+  and buses keep to routes whose bends and street widths they fit, with room to pass a car in the oncoming lane; on
+  other routes a smaller vehicle takes their place.
 - **Cyclists:** city cyclists on the cycle path or near the kerb at about 16 km/h. Race cyclists ride at about 32 km/h on
   the carriageway up to 50 km/h, and on the cycle path in the Netherlands, Belgium and Denmark, where it is compulsory.
   Every bicycle prefab with "Bicycle" in its name is used, so more rider variants can be added as prefabs.
