@@ -117,7 +117,7 @@ namespace CoupledSim.Tests
         [Test]
         public void TurnsOffBeforeAStreetThatEndsInTheMap()
         {
-            // (Delft: the Oude Delft ends in the map's data 97 m past the route's end; a side street 150 m before it)
+            // (the street itself ends 97 m past the route's end; a side street 150 m before it)
             var ahead = Street((0, 0), (100, 0), (200, 0), (300, 0), (347, 0));
             var side = Street((100, 0), (100, -300), (100, -700));
             var way = Lane(ahead, 250f);

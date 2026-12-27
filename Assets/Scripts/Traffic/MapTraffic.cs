@@ -1955,8 +1955,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// Lanes through the street network that go on where a way ends, for a car whose route ends in the middle of a street
     /// that itself goes on, or could have turned off before it: the quickest ways from <paramref name="back"/> m before its
     /// end to places up to 600 m from there, straight ahead and to either side, each up to where it turns back. A route can end
-    /// like that because it was cut where the way to its own goal turned back (LocalRoutes): of the benchmark's drives, one
-    /// in Eindhoven and one in Delft stood at such an end for the last 30 s and more.
+    /// like that because it was cut where the way to its own goal turned back (LocalRoutes): one of the benchmark's
+    /// drives in Eindhoven stood at such an end for its last 30 s, before a bridge over which the street goes on.
     /// </summary>
     public static List<List<Vector3>> WaysOn(List<Vector3> way, float back, IList<CoupledSim.Maps.MapRoutes.RoadLine> roads, bool lht)
     {
