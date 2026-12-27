@@ -121,6 +121,14 @@ ceiling. `-debugCollisions` logs every contact between moving agents, and with f
 lines; a vehicle's box for fixed objects is pitched with it, so on a steep road the ground beside it does not count.
 `-debugTraffic` says every second what the participant's car stands for, down the queue to its head
 (`participant's queue` lines), and every 10 s which pedestrians stand in a carriageway.
+An unattended drive (`SmokeTest.Run` with `-autopilot`) goes on by a tenth of a second of game time every frame, from its
+first frame on, however fast the machine renders, so that a busy machine gives the same drive as an idle one
+(`-realTime` leaves the step to the clock, to measure the frame rate). A video keeps its own step while it is made. A
+session with a participant, or with several, runs in real time as ever.
+`-debugRepeat` shows whether two runs of a drive are the same: every second of game time a `RepeatLog:` line with the
+number of vehicles, riders, walkers, animals and signal heads and a checksum of their places (to a mm), speeds and
+lights. The first line that differs says when the runs part, and which of these part first.
+`-debugRepeat FILE` also writes every one of them to that file each frame.
 `-debugLaneAt x,z` (or `x,y,z`, with the ground's height there on a hilly map) logs the lane points, the ground seen
 and the surfaces under a line across there.
 

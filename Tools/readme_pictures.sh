@@ -177,8 +177,8 @@ R graphics_overview                           smoke  gfx-ein-night    4 Eindhove
 # highway_a270.jpg: the A270 near Eindhoven on autopilot
 R highway_a270                                smoke  hw-a270          4 Eindhoven 10:30 "PartlyCloudy;start=51.4603,5.5592,71;destination=51.4741,5.6235" 0 g70 "chase;rel:-4,1.0,-1,-25,0;rel:0,120,-160,0,35;front;rel:-3,1.8,6,155,4;rel:4,1.5,-6,20,3" $CAR -autopilot -smokeUntilKmh 90
 # highway_hudson_us36.jpg: the Hudson Parkway (New York) and US-36 (Boulder) on autopilot
-R highway_hudson_us36                         smoke  hw-hudson        4 NewYork   11:00 "Clear;start=40.770077,-73.994505,27;destination=40.811126,-73.966834" 0 70 "chase;front" $CAR -autopilot -smokeUntilKmh 70
-R highway_hudson_us36                         smoke  hw-us36          4 Boulder   10:30 "Clear;start=39.980965,-105.222687,118;destination=39.962811,-105.178607" 0 70 "chase" $CAR -autopilot -smokeUntilKmh 90
+R highway_hudson_us36                         smoke  hw-hudson        4 NewYork   11:00 "Clear;start=40.770077,-73.994505,27;destination=40.811126,-73.966834" 0 g70 "chase;front" $CAR -autopilot -smokeUntilKmh 70
+R highway_hudson_us36                         smoke  hw-us36          4 Boulder   10:30 "Clear;start=39.980965,-105.222687,118;destination=39.962811,-105.178607" 0 g70 "chase" $CAR -autopilot -smokeUntilKmh 90
 # incar_displays.jpg (with take_over_request.jpg): HUD and centre screen in the automated car, and a take-over request (the town)
 R incar_displays                              smoke  disp-b           0 -         11:00 "Clear;animals=0;automation=TrafficModel;avSpeed=30" 1 10 "chase" -hud HudSpeed -centreScreen CentreScreen
 R incar_displays,take_over_request            smoke  tor-b            0 -         11:00 "Clear;animals=0;automation=TrafficModel;avSpeed=30;takeOverAt=10" 1 12 "chase" -hud HudSpeed -centreScreen CentreScreen
@@ -211,7 +211,7 @@ R real_world_data                             smoke  rwd-ein-top      4 Eindhove
 R real_world_data                             smoke  rwd-wellington   4 Wellington 11:00 Clear 0 5 "rel:-40,120,-250,0,20,60"
 R real_world_data                             smoke  rwd-delft-night  4 Delft     23:00 Clear 0 6 "rel:-2,1.7,-6,25,-3,60" $CAR
 # replay.jpg: a 60 s drive in Delft on autopilot, replayed: from behind and the driver's view
-R replay                                      replay replay           4 Delft     11:00 Clear 0 60 "chase" $CAR -autopilot 40
+R replay                                      replay replay           4 Delft     11:00 Clear 0 g60 "chase" $CAR -autopilot 40
 # response_panel.jpg: the response button and slider in Montreal
 R response_panel                              smoke  response-montreal 4 Montreal 11:00 Clear 0 6 "chase" $CAR -response button,slider
 # right_hand_drive.jpg: London, outside and the driver's view

@@ -132,7 +132,7 @@ public partial class OsmMapGenerator
             poly.RemoveAt(poly.Count - 1);
             float a = Math.Abs(Geometry2D.SignedArea(poly));
             if (poly.All(p => Out(p) <= 0f)) area += a;
-            if (poly.Count > 12 || a < 45f || a > 1200f || ParseMetres(w.Tag("min_height"), 0f) > 0.5f || !OutskirtsKind(w.Tag("building"))) continue;
+            if (w.Courtyards > 0 || poly.Count > 12 || a < 45f || a > 1200f || ParseMetres(w.Tag("min_height"), 0f) > 0.5f || !OutskirtsKind(w.Tag("building"))) continue;
             int best = 0; for (int i = 1; i < poly.Count; i++) if (V2.Distance(poly[i], poly[(i + 1) % poly.Count]) > V2.Distance(poly[best], poly[(best + 1) % poly.Count])) best = i;
             var u = V2.Normalize(poly[(best + 1) % poly.Count] - poly[best]); var v = new V2(-u.Y, u.X);
             var turned = poly.Select(p => new V2(V2.Dot(p, u), V2.Dot(p, v))).ToList();

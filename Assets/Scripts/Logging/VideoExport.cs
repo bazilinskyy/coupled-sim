@@ -123,6 +123,7 @@ public class VideoExport : MonoBehaviour
         }
         // rain and snow fall around the first video camera (a grid: around the main camera)
         if (shots.Count > 0 && shots[0].Grid == null) EnvironmentController.PrecipitationAnchor = shots[0].Cam.transform;
+        int step = Time.captureFramerate;   // (an unattended drive's own fixed step: UnattendedStep)
         Time.captureFramerate = Fps;
         // the physics in step with the frames: a whole number of physics steps per frame (at 30 fps two of 1/60 s), not
         // 50 Hz's 2, 2, 1, 2, 2, 1 steps, with which every vehicle moved a third less in every third frame and judders at
@@ -206,7 +207,7 @@ public class VideoExport : MonoBehaviour
             }
         }
         debug?.Dispose();
-        Time.captureFramerate = 0;
+        Time.captureFramerate = step;
         EnvironmentController.ViewerOverride = null;
         if (_fixedBefore > 0f) { Time.fixedDeltaTime = _fixedBefore; _fixedBefore = 0f; }
         Soundscape.ListenerAvatar = null;
@@ -260,7 +261,7 @@ public class VideoExport : MonoBehaviour
 
     void OnDestroy()
     {
-        if (Busy) Time.captureFramerate = 0;
+        if (Busy) Time.captureFramerate = UnattendedStep.Fps;
         if (_fixedBefore > 0f) { Time.fixedDeltaTime = _fixedBefore; _fixedBefore = 0f; }
         Busy = false;
         if (_audioStarted) { AudioRenderer.Stop(); _audioStarted = false; }

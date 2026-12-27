@@ -210,7 +210,7 @@ public class ParticipantAutopilot : MonoBehaviour
     /// </summary>
     float RedLightAhead()
     {
-        if (Time.time >= _nextLightScan) { _nextLightScan = Time.time + 2f; _lights.Clear(); _lights.AddRange(FindObjectsByType<CarTrafficLight>()); }
+        if (Time.time >= _nextLightScan) { _nextLightScan = Time.time + 2f; _lights.Clear(); _lights.AddRange(InOrder.All<CarTrafficLight>()); }
         if (_lights.Count == 0) return float.MaxValue;
         int step = _back ? -1 : 1;
         var prev = transform.position; float along = 0f;

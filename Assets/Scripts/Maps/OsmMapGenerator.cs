@@ -114,6 +114,9 @@ public partial class OsmMapGenerator
     /// roads stay as invisible driving surfaces, and the generated pavements, cycle paths and kerbs are left out.</summary>
     public bool TopographyGround { get; private set; }
 
+    /// <summary>What the map's relations gave: blocks with courtyards (<see cref="CoupledSim.Maps.BuildingRelations"/>).</summary>
+    public BuildingRelations.Result RelationBuildings { get; private set; }
+
     public OsmMapGenerator(MapInfo map, OsmData data, MapAssets assets)
     {
         _map = map;
@@ -139,6 +142,14 @@ public partial class OsmMapGenerator
             }
         }
         catch (Exception e) { Debug.LogWarning("OsmMap: area file: " + e.Message); Area = null; }
+        // buildings mapped as relations (a block round a courtyard); not where real 3D buildings stand for all of the map's
+        if (Area != null || string.IsNullOrEmpty(map.Name) || !System.IO.File.Exists(Bag3dBuildings.PathFor(map.Name)))
+        {
+            RelationBuildings = BuildingRelations.AddTo(data);
+            var r = RelationBuildings;
+            if (r.Added + r.Parts + r.Completed + r.Unclosed > 0)
+                Debug.Log($"OsmMap: {r.Added} buildings and {r.Parts} parts of buildings from relations, {r.Completed} mapped ones completed by theirs, with {r.Courtyards} courtyards ({r.CourtyardsMissing} built over: not in the data or not reached); {r.Unclosed} relations left out, their outline does not close");
+        }
     }
 
     // ------------------------------------------------------------------ materials and textures
@@ -1182,12 +1193,25 @@ public partial class OsmMapGenerator
         }
     }
 
-    /// <summary>Cars park along this side of the road (-1 left, 1 right, as seen along the way) on the carriageway.</summary>
-    static bool StreetParking(OsmWay w, int side)
-    {
-        var tag = w.Tag("parking:both") ?? w.Tag(side < 0 ? "parking:left" : "parking:right") ?? w.Tag("parking:lane:both") ?? w.Tag(side < 0 ? "parking:lane:left" : "parking:lane:right");
-        return !(tag == null || tag == "no" || tag == "separate" || tag == "no_parking" || tag == "no_stopping" || tag == "fire_lane");
-    }
+    static string ParkingTag(OsmWay w, int side) =>
+        w.Tag("parking:both") ?? w.Tag(side < 0 ? "parking:left" : "parking:right") ?? w.Tag("parking:lane:both") ?? w.Tag(side < 0 ? "parking:lane:left" : "parking:lane:right");
+
+    /// <summary>Cars park along this side of the road (-1 left, 1 right, as seen along the way): on the carriageway or beside it.</summary>
+    static bool StreetParking(OsmWay w, int side) => ParksAlong(ParkingTag(w, side));
+
+    /// <summary>Whether a parking tag's value (parking:left, parking:both, parking:lane:right, ...) says cars park there.</summary>
+    public static bool ParksAlong(string tag) => !(tag == null || tag == "no" || tag == "separate" || tag == "no_parking" || tag == "no_stopping" || tag == "fire_lane");
+
+    /// <summary>
+    /// Whether a parking tag's value puts the cars beside the carriageway, not on it: in bays (street_side), on the pavement
+    /// (on_kerb) or on the shoulder. The traffic then keeps the whole carriageway. (Read as parking on the road, the bays
+    /// along Delft's canals moved the lane of a street 3.9 m wide a metre towards the houses: a car drove with its wheels
+    /// on the doorsteps' paving, 2 m from the walls, and the parked cars stood half in the carriageway.)
+    /// </summary>
+    public static bool ParksBesideRoad(string tag) => tag == "street_side" || tag == "on_kerb" || tag == "shoulder";
+
+    /// <summary>Cars park along this side on the carriageway itself: the traffic's lanes run beside them.</summary>
+    static bool ParkingOnRoad(OsmWay w, int side) { var tag = ParkingTag(w, side); return ParksAlong(tag) && !ParksBesideRoad(tag); }
 
     static bool IsOneWay(OsmWay w) => OneWayDir(w) != 0;
     static bool IsCycleway(OsmWay w) => w.Tag("highway") == "cycleway" || (w.Tag("highway") == "path" && w.Tag("bicycle") == "designated");
@@ -1825,7 +1849,7 @@ public partial class OsmMapGenerator
     /// was a sheet of asphalt floating over the motorway. The parapet stops 4 m short of the road or path joining the
     /// bridge at a node (beyond half its width), or a junction just past its end, and runs on to the ends of the bridge.
     /// </summary>
-    void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer)
+    void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer, bool footDeck = false)
     {
         if (Terrain == null || line.Count < 2) return;
         // where along the line other ways join (an end node only when a third way meets there: two are the bridge going on)
@@ -1856,6 +1880,7 @@ public partial class OsmMapGenerator
         // through the road and its pavement in triangles, as at the end of Everton Terrace's bridge in Wellington)
         float top = _onRoadsDeck.Contains(w) ? -0.15f : 0f;
         const float parapet = 1.0f, uv = 4f;
+        float paveUv = footDeck ? 1.5f : 4f;   // (paving slabs at the pavements' size)
         void Both(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
         {
             mb.Quad(a, b, c, d, new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v1), new Vector2(u1, v0));
@@ -1897,7 +1922,7 @@ public partial class OsmMapGenerator
             V2 il0 = innerL[i], il1 = innerL[i + 1], ir0 = innerR[i], ir1 = innerR[i + 1];
             mb.Quad(P(l0, top), P(l1, top), P(il1, top), P(il0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
             mb.Quad(P(ir0, top), P(ir1, top), P(r1, top), P(r0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
-            paved.Quad(P(il0, top), P(il1, top), P(ir1, top), P(ir0, top), new Vector2(il0.X, il0.Y) / 4f, new Vector2(il1.X, il1.Y) / 4f, new Vector2(ir1.X, ir1.Y) / 4f, new Vector2(ir0.X, ir0.Y) / 4f);
+            paved.Quad(P(il0, top), P(il1, top), P(ir1, top), P(ir0, top), new Vector2(il0.X, il0.Y) / paveUv, new Vector2(il1.X, il1.Y) / paveUv, new Vector2(ir1.X, ir1.Y) / paveUv, new Vector2(ir0.X, ir0.Y) / paveUv);
             mb.Quad(new Vector3(l0.X, d0, l0.Y), new Vector3(r0.X, d0, r0.Y), new Vector3(r1.X, d1, r1.Y), new Vector3(l1.X, d1, l1.Y),
                 new Vector2(0, u0), new Vector2(2f * edge / uv, u0), new Vector2(2f * edge / uv, u1), new Vector2(0, u1));
             Both(new Vector3(l0.X, d0, l0.Y), P(l0, top), P(l1, top), new Vector3(l1.X, d1, l1.Y), u0, u1, 0f, 0.25f);
@@ -1911,7 +1936,35 @@ public partial class OsmMapGenerator
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);
             }
         }
+        // a footbridge's deck is joined where another way of the same deck goes on or branches off from its end: a round
+        // piece of slab (each way is a ribbon with square ends: where two met at an angle, a wedge was open on the outside
+        // of the bend and their corners stuck out). As wide as the narrower of this deck and the widest that joins it:
+        // the wedge is no larger, and a wide deck gets no round end past the footbridge that leaves it. The piece lies
+        // within the slab (its underside 8 cm above the ribbons', its paving 1 cm over theirs), or its rim showed as a
+        // ring on the deck's underside and the ribbons' concrete edges crossed it
+        if (!footDeck) return;
+        foreach (bool first in new[] { true, false })
+        {
+            long id = first ? ids[0] : ids[ids.Count - 1];
+            var others = WaysAt(id).Where(x => x != w && (x.Tag("bridge") ?? "no") != "no" && IsFootway(x) && DeckLevel(x) == layer).ToList();
+            if (others.Count == 0) continue;
+            float r = Math.Min(edge, others.Max(x => RoadWidth(x) + (PavedDeck(x) ? 2f * 2.5f : 0f)) / 2f + 0.4f);
+            var c = _pos[id]; float d = -depth[first ? 0 : depth.Count - 1] + 0.08f, up = top + 0.01f;
+            const int n = 20;
+            for (int k = 0; k < n; k++)
+            {
+                float a0 = 2f * Mathf.PI * k / n, a1 = 2f * Mathf.PI * (k + 1) / n;
+                V2 p0 = c + new V2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, p1 = c + new V2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+                paved.Tri(P(c, up), P(p1, up), P(p0, up), new Vector2(c.X, c.Y) / paveUv, new Vector2(p1.X, p1.Y) / paveUv, new Vector2(p0.X, p0.Y) / paveUv);
+                mb.Tri(new Vector3(c.X, d, c.Y), new Vector3(p0.X, d, p0.Y), new Vector3(p1.X, d, p1.Y), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(r / uv, 0f));
+                Both(new Vector3(p0.X, d, p0.Y), P(p0, up), P(p1, up), new Vector3(p1.X, d, p1.Y), k * r / (3f * uv), (k + 1) * r / (3f * uv), 0f, 0.25f);
+            }
+            DeckJoints++;
+        }
     }
+
+    /// <summary>Ends of footbridges' decks joined to the next way of the same deck by a round piece of slab.</summary>
+    public int DeckJoints;
 
     // (a building passage is at street level: its layer, often -1, only says it runs under the building)
     static int Layer(OsmWay w) => w.Tag("tunnel") == "building_passage" ? 0 : int.TryParse(w.Tag("layer"), out var l) ? l : 0;
@@ -2576,7 +2629,11 @@ public partial class OsmMapGenerator
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             // (a footbridge's or cycle bridge's slab stays concrete all over)
-            if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : Get(decksAll), w, line, deckWidth, bi);
+            // (a footbridge with a deck of its own: the deck's top is its paving, across its width, and where its ways meet
+            // the deck is joined. Bare concrete with a strip of paving 1.8 m wide down its middle, in ribbons with square ends,
+            // were the pedestrian decks of Shibuya station, one of them 24 m wide)
+            bool footDeck = bi > 0 && IsFootway(w) && !_onRoadsDeck.Contains(w);
+            if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : footDeck ? Get(walksAll) : Get(decksAll), w, line, deckWidth, bi, footDeck);
             if (bi > 0 && CarRoads.Contains(hw)) SlabsBeyondEnds(Get(deckTopsAll), w);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             // (a road lowered under a bridge: its own surface and markings stay at its middle's height where the slope up to
@@ -2592,7 +2649,8 @@ public partial class OsmMapGenerator
                 int owDir = OneWayDir(w);
                 var roadLine = mapped.Select(p => P(p, 0.02f + lift)).ToList();
                 if (owDir < 0) roadLine.Reverse();
-                bool parkL = ParkedAlong(w, -1), parkR = ParkedAlong(w, 1);
+                // (cars in bays or on the pavement beside the road leave the carriageway to the traffic)
+                bool parkL = ParkedAlong(w, -1) && !ParksBesideRoad(ParkingTag(w, -1)), parkR = ParkedAlong(w, 1) && !ParksBesideRoad(ParkingTag(w, 1));
                 BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
@@ -2636,6 +2694,8 @@ public partial class OsmMapGenerator
                 }
                 Geometry2D.Strip(line, width, 0, left, right);
                 var surface = SurfaceOf(w);
+                // (its surface stops at the edge of a road of another surface that it ends on)
+                if (bi == 0 && !onBridge) SurfaceEndsAtRoadEdge(w, surface, left, right);
                 if (surface == RoadSurface.Asphalt)
                 {
                     LaneCounts(w, width, out int lanesOut, out int lanesBack);
@@ -2763,6 +2823,7 @@ public partial class OsmMapGenerator
                     {
                         // (on the ground: laid once all the asphalt beside the roads is known, up to its kerb)
                         if (bi == 0 && lift == 0f) { groundWalks.Add((part, hw == "pedestrian" ? 4f : 1.8f)); continue; }
+                        if (footDeck) continue;   // (the deck's top is the paving)
                         Geometry2D.Strip(part, hw == "pedestrian" ? 4f : 1.8f, 0, left, right);
                         walks.Strip(left, right, 0.05f + lift, 1.5f);
                     }
@@ -2781,10 +2842,12 @@ public partial class OsmMapGenerator
             }
         }
         if (ParapetsLeftOut > 0) Debug.Log($"OsmMap: {ParapetsLeftOut} pieces of parapet left out between carriageways side by side on a bridge");
+        if (SurfaceEndsCut > 0) Debug.Log($"OsmMap: {SurfaceEndsCut} ends of roads' surfaces cut back to the edge of the road of another surface they end on");
         if (TopoShifted > 0) Debug.Log($"OsmMap: {TopoShifted} one-way roads moved sideways onto the topography's carriageway");
-        if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
+        if (Verges + StreetsInBusinessDistricts > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements; {StreetsInBusinessDistricts} streets keep their pavements in a business district");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
+        if (DeckJoints > 0) Debug.Log($"OsmMap: {DeckJoints} ends of footbridges' decks joined to the deck's next way");
         foreach (var (whole, wide) in groundWalks)
             foreach (var part in OffMargins(whole))
             {
@@ -2992,10 +3055,12 @@ public partial class OsmMapGenerator
             // (a pitched roof: the walls up to its eaves)
             bool pitched = minHeight < 0.5f && PitchedRoof(w, poly, ref height, minHeight, mb, tileRoofs);
             float split = minHeight < 0.5f && height > GroundFloorHeight + 1.5f ? GroundFloorHeight : minHeight;
+            var cuts = w.Courtyards > 0 ? BuildingRelations.Cuts(poly) : null;   // (no walls there: the ring's way to a courtyard)
             float u = 3f * (Math.Abs(w.Id) % FacadeBays);   // (a façade does not begin with the same bay on every building)
             for (int i = 0; i < poly.Count; i++)
             {
                 var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                if (cuts != null && cuts[i]) continue;
                 float len = V2.Distance(a, b);
                 var gs = NearShop((a + b) / 2f, shopPoints) ? GroundStyle.Shop : gsBase;
                 // facing out of the building (the polygon is counter-clockwise: the outside is to the right of a->b)
@@ -3014,7 +3079,7 @@ public partial class OsmMapGenerator
             }
             if (!pitched)
             {
-                if (height > 6f) Cornice(cornices, poly, height);
+                if (height > 6f) Cornice(cornices, poly, height, cuts);
                 roofs.Polygon(poly, height, 5f);
             }
             BuildingCount++;
@@ -3119,6 +3184,7 @@ public partial class OsmMapGenerator
                 // (one on a raised bridge: beside its carriageway, on its deck, not on the ground under it)
                 bool raised = OnRaisedBridge(p, null, roadWays, out int deck, out var near, out _, out float bridgeWidth, out float past);
                 float dist;
+                if (!raised && ThroughDeck(p, lampHeight)) { LampsUnderDecks++; continue; }
                 if (raised) { p = BesideRoad(p, near, bridgeWidth, past, 0f, 0.4f); dist = V2.Distance(p, near); }
                 else { p = PoleOffCarriageway(p); (near, dist) = NearestRoad(p, roadWays); }
                 float yaw = dist < 40f ? Mathf.Atan2(near.X - p.X, near.Y - p.Y) * Mathf.Rad2Deg : 0f;
@@ -3134,6 +3200,9 @@ public partial class OsmMapGenerator
             RealDataCredits.Add($"{n} street lights: {lampCredit}");
             lamps.Clear();
         }
+        // (none on the ground under a raised deck that is lower than the lamp: its post went up through the deck)
+        LampsUnderDecks += lamps.RemoveAll(l => l.deck == 0 && ThroughDeck(new V2(l.p.x, l.p.z), Look.LampHeight));
+        if (LampsUnderDecks > 0) Debug.Log($"OsmMap: {LampsUnderDecks} street lamps left out under raised decks lower than the lamps");
         if (_assets != null && _assets.StreetLamp != null)
             foreach (var (p0, yaw, deck, chain) in lamps)
             {
@@ -5175,10 +5244,14 @@ public partial class OsmMapGenerator
             }
             else if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
             {
-                var line = Line(w);
-                if (line.Count < 2 || !line.Any(Inside)) continue;
+                var whole = Line(w);
+                if (whole.Count < 2 || !whole.Any(Inside)) continue;
                 // (the mapped height where there is one)
                 float mapped = ParseMetres(w.Tag("height"), 0f);
+                // (not in a carriageway as drawn: at its edge)
+                bool onGround = Layer(w) == 0 && w.Tag("tunnel") == null && (w.Tag("bridge") ?? "no") == "no";
+                var pieces = onGround ? BarrierOffCarriageways(whole, barrier == "hedge" ? 0.45f : barrier == "fence" ? 0.03f : 0.15f) : new List<List<V2>> { whole };
+                foreach (var line in pieces)
                 for (int i = 0; i + 1 < line.Count; i++)
                 {
                     var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
@@ -5287,14 +5360,24 @@ public partial class OsmMapGenerator
                     var line = Line(w); if (line.Count < 2 || !line.Any(Inside)) continue;
                     float width = RoadWidth(w), total = Geometry2D.Length(line);
                     // on the road where the lanes still fit beside the cars, else half on or on the kerb (MapRoutes.ParkDepth)
-                    float depth = CoupledSim.Maps.MapRoutes.ParkDepth(width, IsOneWay(w), (StreetParking(w, -1) ? 1 : 0) + (StreetParking(w, 1) ? 1 : 0));
+                    float depth = CoupledSim.Maps.MapRoutes.ParkDepth(width, IsOneWay(w), (ParkingOnRoad(w, -1) ? 1 : 0) + (ParkingOnRoad(w, 1) ? 1 : 0));
+                    // (in bays, on the pavement or on the shoulder: beside the carriageway, none of it taken)
+                    bool beside = ParksBesideRoad(ParkingTag(w, side));
                     for (float d = 8f; d < total - 8f; d += 6.5f)
                     {
                         if (rng.NextDouble() > 0.6) continue;
                         var (pt, dir) = Geometry2D.PointAt(line, d);
                         var n = new V2(dir.Y, -dir.X) * side;
                         float past = AsphaltTo(line, d, side, width);   // (to the kerb of a pavement mapped beside the road)
-                        Car(pt + n * (width / 2f + (past > 0f ? past - 1f : 1.1f - depth)), Yaw(dir));
+                        float from = width / 2f + (past > 0f ? past - 1f : 1.1f - depth);
+                        if (beside)
+                        {
+                            from = Math.Max(from, width / 2f + 1.1f);
+                            // (where the national topography draws the ground, in the bay it has there; no bay, no car)
+                            if (TopographyGround && _topoCells != null && !BayBeside(pt, n, width, out from)) { BaysNotFound++; continue; }
+                            CarsInBays++;
+                        }
+                        Car(pt + n * from, Yaw(dir));
                     }
                 }
             }
@@ -5326,6 +5409,7 @@ public partial class OsmMapGenerator
                 var go = Place(assets.ParkedMopeds[(int)(ParkRoll(m.p, 6) * assets.ParkedMopeds.Length)], m.p, m.yaw, "Parked moped");
                 if (go != null) { _parkedMopeds.Add(go); ParkedMopedCount++; }
             }
+        if (CarsInBays + BaysNotFound > 0) Debug.Log($"OsmMap: {CarsInBays} cars parked beside the carriageway where OpenStreetMap puts them there (in bays, on the pavement or the shoulder), {BaysNotFound} places left empty (the topography has no bay there)");
         if (RuleParkedCars + ParkedMopedCount > 0) Debug.Log($"OsmMap: {RuleParkedCars} cars and {ParkedMopedCount} mopeds parked by rule along {_ruleParking.Count(k => k.Value.left || k.Value.right)} streets whose parking OpenStreetMap does not give ({ParkedLeftOutOfTurns} places left free for vehicles turning)");
         if (assets != null && assets.ParkedBicycles != null && assets.ParkedBicycles.Length > 0)
             foreach (var b in bikes.OrderBy(b => b.p.Length()).Take(MaxParkedBicycles))
@@ -5335,6 +5419,7 @@ public partial class OsmMapGenerator
         Emit(props, "Bollards", bollards, metal, true);
         Emit(props, "Bicycle racks", racks, metal, false);
         Emit(props, "Hedges", hedges, green, true);
+        if (BarrierPointsMoved + BarrierPiecesLeftOut > 0) Debug.Log($"OsmMap: walls, fences and hedges mapped in a carriageway as drawn: {BarrierPointsMoved} points moved to its edge, {BarrierPiecesLeftOut} pieces across a road left out");
         Emit(props, "Walls", walls, brickWall, true);
         Gantries(props, noisePosts, metal);
         MotorwayFurniture(props, noisePosts);
@@ -5733,13 +5818,13 @@ public partial class OsmMapGenerator
     }
 
     /// <summary>A stone cornice along the top of a flat-roofed wall: 25 cm out, 40 cm tall.</summary>
-    static void Cornice(MeshBuilder mb, List<V2> poly, float top)
+    static void Cornice(MeshBuilder mb, List<V2> poly, float top, bool[] leaveOut = null)
     {
         // poly is counter-clockwise (positive area): the outside of an edge a->b is to its right
         for (int i = 0; i < poly.Count; i++)
         {
             var a = poly[i]; var b = poly[(i + 1) % poly.Count];
-            CorniceEdge(mb, a, b, top);
+            if (leaveOut == null || !leaveOut[i]) CorniceEdge(mb, a, b, top);
         }
     }
 
@@ -5965,6 +6050,109 @@ public partial class OsmMapGenerator
             case "gravel": case "fine_gravel": case "unpaved": case "compacted": case "dirt": case "ground": case "pebblestone": return RoadSurface.Gravel;
             default: return RoadSurface.Asphalt;
         }
+    }
+
+    /// <summary>Ends of roads' surfaces cut back to the edge of the road of another surface they end on.</summary>
+    public int SurfaceEndsCut;
+
+    /// <summary>
+    /// A road's own surface stops at the edge of a road of another surface that goes through the junction it ends on. Each
+    /// road is a strip along its line as far as the junction's node, which lies on the other road's middle: a side street
+    /// of setts lay over half the asphalt road it met, and as the two surfaces are at the same height and each follows the
+    /// terrain with its own triangles, they showed through each other along a saw-tooth line (Luang Prabang's market
+    /// street). The edges <paramref name="left"/> and <paramref name="right"/> of the strip are cut where they leave the
+    /// other road's carriageway. Where two surfaces cross, the wider road keeps its own (asphalt, if they are as wide).
+    /// </summary>
+    void SurfaceEndsAtRoadEdge(OsmWay w, RoadSurface surface, List<V2> left, List<V2> right)
+    {
+        if (left.Count < 2 || left.Count != right.Count || w.IsClosed) return;
+        var ids = w.NodeIds.Where(_pos.ContainsKey).ToList();
+        if (ids.Count < 2) return;
+        foreach (bool start in new[] { true, false })
+        {
+            long node = start ? ids[0] : ids[ids.Count - 1];
+            if (!SurfaceThrough(w, node, surface, out var along, out float half)) continue;
+            if (CutEnd(left, right, start, _pos[node], along, half)) SurfaceEndsCut++;
+        }
+    }
+
+    /// <summary>
+    /// Whether a road of another surface goes through the junction at an end of <paramref name="w"/> and keeps its surface
+    /// there: two arms or more of that surface meet at the node, and it is wider than <paramref name="w"/>'s own surface's
+    /// roads there or these have a single arm (a side street). Gives the direction it runs in and half its width.
+    /// </summary>
+    bool SurfaceThrough(OsmWay w, long node, RoadSurface surface, out V2 along, out float half)
+    {
+        along = default; half = 0f;
+        var arms = new List<(RoadSurface surface, V2 dir, float width)>();
+        foreach (var x in WaysAt(node))
+        {
+            if (!CarRoads.Contains(x.Tag("highway") ?? "") || Layer(x) != 0 || x.Tag("tunnel") == "yes" || IsBridge(x)) continue;
+            var xs = SurfaceOf(x); float xw = RoadWidth(x);
+            var ids = x.NodeIds.Where(_pos.ContainsKey).ToList();
+            for (int k = 0; k < ids.Count; k++)
+            {
+                if (ids[k] != node) continue;
+                foreach (int n in new[] { k - 1, k + 1 })
+                {
+                    if (n < 0 || n >= ids.Count) continue;
+                    var d = _pos[ids[n]] - _pos[node];
+                    if (d.LengthSquared() > 0.01f) arms.Add((xs, V2.Normalize(d), xw));
+                }
+            }
+        }
+        // (a surface's rank where two cross: the wider road's, then asphalt's)
+        float Rank(RoadSurface s) => arms.Where(a => a.surface == s).Max(a => a.width) + (s == RoadSurface.Asphalt ? 0.01f : 0f);
+        int own = arms.Count(a => a.surface == surface);
+        var through = arms.Where(a => a.surface != surface).GroupBy(a => a.surface).Where(g => g.Count() >= 2)
+            .OrderByDescending(g => Rank(g.Key)).Select(g => g.ToList()).FirstOrDefault();
+        if (through == null || (own >= 2 && Rank(surface) >= Rank(through[0].surface))) return false;
+        // (it runs from its one arm to the arm most nearly opposite)
+        var a0 = through.OrderByDescending(a => a.width).First();
+        var a1 = through.Where(a => a.dir != a0.dir).OrderBy(a => V2.Dot(a.dir, a0.dir)).FirstOrDefault();
+        var run = a0.dir - a1.dir;
+        if (a1.dir == default || run.LengthSquared() < 0.01f) return false;
+        along = V2.Normalize(run); half = through.Max(a => a.width) / 2f;
+        return true;
+    }
+
+    /// <summary>
+    /// Cuts the end of a strip (its two edges, point for point) where it lies within <paramref name="half"/> metres of the
+    /// line through <paramref name="node"/> along <paramref name="along"/>, on the side the strip goes off to: each edge
+    /// then begins where it leaves that band, so the end follows the band's edge also where the strip meets it at an
+    /// angle. Nothing is cut when an edge does not leave the band within its first 12 points. Returns whether it cut.
+    /// </summary>
+    public static bool CutEnd(List<V2> left, List<V2> right, bool start, V2 node, V2 along, float half)
+    {
+        int n = left.Count;
+        if (n < 2 || right.Count != n) return false;
+        int At(int k) => start ? k : n - 1 - k;
+        // (metres from the line, counted towards the side the strip leaves on)
+        float towards = Geometry2D.Cross((left[At(1)] + right[At(1)]) / 2f - node, along);
+        if (Math.Abs(towards) < 0.1f) return false;
+        float Off(V2 q) => Geometry2D.Cross(q - node, along) * Math.Sign(towards);
+        // where an edge leaves the band (and the first of its own points beyond that); false: it begins outside the band
+        // (its first point stays), or does not leave it
+        bool Leaves(List<V2> e, out V2 at, out int next, out bool outside)
+        {
+            at = e[At(0)]; next = 1; outside = Off(at) >= half;
+            if (outside) return false;
+            for (int k = 0; k + 1 < n && k < 12; k++)
+            {
+                V2 p = e[At(k)], q = e[At(k + 1)]; float dp = Off(p), dq = Off(q);
+                if (dq >= half) { at = V2.Lerp(p, q, (half - dp) / (dq - dp)); next = k + 1; return true; }
+            }
+            return false;
+        }
+        bool cutL = Leaves(left, out var l0, out int nl, out bool outL), cutR = Leaves(right, out var r0, out int nr, out bool outR);
+        if ((!cutL && !outL) || (!cutR && !outR) || (!cutL && !cutR)) return false;
+        int keep = Math.Max(nl, nr);   // the first pair of points kept after the cut
+        // (a point that lies on the band's edge itself is the cut's own)
+        while (keep < n && V2.DistanceSquared(left[At(keep)], l0) < 1e-6f && V2.DistanceSquared(right[At(keep)], r0) < 1e-6f) keep++;
+        if (keep >= n) return false;
+        if (start) { left.RemoveRange(0, keep); right.RemoveRange(0, keep); left.Insert(0, l0); right.Insert(0, r0); }
+        else { left.RemoveRange(n - keep, keep); right.RemoveRange(n - keep, keep); left.Add(l0); right.Add(r0); }
+        return true;
     }
 
     // repair patches and manhole covers on asphalt roads, and puddles that show in the rain

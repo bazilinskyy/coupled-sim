@@ -75,7 +75,7 @@ public class CollisionAudit : MonoBehaviour
     void Collect(float dt)
     {
         _agents.Clear();
-        foreach (var pa in FindObjectsByType<PlayerAvatar>(FindObjectsSortMode.None))
+        foreach (var pa in InOrder.All<PlayerAvatar>())
         {
             if (pa == null || !pa.gameObject.activeInHierarchy || pa.Type == AvatarType.Drone) continue;
             var t = pa.transform;
@@ -89,7 +89,7 @@ public class CollisionAudit : MonoBehaviour
             }
             else Add(t, Kind.Pedestrian, 0.25f, 0.25f, pa.name, dt);
         }
-        foreach (var ped in FindObjectsByType<AIPedestrian>(FindObjectsSortMode.None))
+        foreach (var ped in InOrder.All<AIPedestrian>())
             if (ped != null && ped.isActiveAndEnabled && ped.GetComponent<PlayerAvatar>() == null) Add(ped.transform, Kind.Pedestrian, 0.25f, 0.25f, ped.name, dt);
         foreach (var an in AnimalAgent.All)
             if (an != null && an.Current != AnimalAgent.State.Fly && an.Species != AnimalSpecies.Pigeon) Add(an.transform, Kind.Animal, an.BodyRadius, an.BodyRadius, an.name, dt);

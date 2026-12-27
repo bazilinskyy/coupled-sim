@@ -50,6 +50,7 @@ public static class SmokeTest
     static bool _configured;
     static readonly Dictionary<int, (string name, Vector3 start)> _startPositions = new Dictionary<int, (string, Vector3)>();
     static double _lastSnapshot;
+    static int _lastFrames;
 
     static SmokeTest()
     {
@@ -335,8 +336,10 @@ public static class SmokeTest
         }
         if (elapsed - _lastSnapshot > 5)
         {
-            _lastSnapshot = elapsed;
-            Debug.Log($"SmokeTest: t={elapsed:F0}s scene={SceneManager.GetActiveScene().name} fps={1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):F0}");
+            // (frames counted against the clock: with a fixed step per frame Time's own figures say that step)
+            double fps = (Time.frameCount - _lastFrames) / (elapsed - _lastSnapshot);
+            _lastSnapshot = elapsed; _lastFrames = Time.frameCount;
+            Debug.Log($"SmokeTest: t={elapsed:F0}s scene={SceneManager.GetActiveScene().name} fps={fps:F0}");
             if (AutomatedDriving.Local != null)
                 Debug.Log($"SmokeTest automation: {AutomatedDriving.Local.State}, reaction {AutomatedDriving.Local.LastReactionTime:F2} s, at {AutomatedDriving.Local.transform.position}, heading {AutomatedDriving.Local.transform.eulerAngles.y:F0}");
             foreach (var d in UnityEngine.Object.FindObjectsByType<ScriptedPathDriver>())

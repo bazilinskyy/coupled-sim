@@ -91,6 +91,47 @@ namespace CoupledSim.Tests
             }
         }
 
+        // parking:left=street_side: bays beside the carriageway (the traffic runs along +x, its left is +z)
+        [TestCase("street_side")]
+        [TestCase("on_kerb")]
+        public void CarsInBaysBesideTheRoadLeaveItsLaneInTheMiddle(string where)
+        {
+            var gen = Build(StreetXml(OneWay + Tag("parking:left", where) + Tag("parking:right", "no")));
+            var cars = Parked("Parked car");
+            Assert.Greater(cars.Count, 4);
+            foreach (var c in cars) Assert.AreEqual(3.85f, c.position.z, 0.4f, $"{c.position}: beside the carriageway 5.5 m wide, not on it");
+            Assert.GreaterOrEqual(Count(gen, "CarsInBays"), cars.Count);
+            Assert.IsFalse(Flag(Road(gen), "ParkLeft"), "the traffic keeps the whole carriageway");
+            Assert.IsFalse(Flag(Road(gen), "ParkRight"));
+        }
+
+        [Test]
+        public void CarsParkedOnTheRoadStillMoveItsLane()
+        {
+            var gen = Build(StreetXml(OneWay + Tag("parking:left", "lane") + Tag("parking:right", "no")));
+            var cars = Parked("Parked car");
+            Assert.Greater(cars.Count, 4);
+            foreach (var c in cars) Assert.AreEqual(1.75f, c.position.z, 0.4f, $"{c.position}: on the carriageway, at its kerb");
+            Assert.AreEqual(0, Count(gen, "CarsInBays"));
+            Assert.IsTrue(Flag(Road(gen), "ParkLeft"));
+        }
+
+        [TestCase("lane", true, false)]
+        [TestCase("half_on_kerb", true, false)]
+        [TestCase("yes", true, false)]
+        [TestCase("street_side", true, true)]
+        [TestCase("on_kerb", true, true)]
+        [TestCase("shoulder", true, true)]
+        [TestCase("no", false, false)]
+        [TestCase("separate", false, false)]
+        [TestCase(null, false, false)]
+        public void WhereAParkingTagPutsTheCars(string tag, bool parks, bool beside)
+        {
+            var t = TypeNamed("OsmMapGenerator");
+            Assert.AreEqual(parks, (bool)t.GetMethod("ParksAlong").Invoke(null, new object[] { tag }));
+            Assert.AreEqual(beside, (bool)t.GetMethod("ParksBesideRoad").Invoke(null, new object[] { tag }));
+        }
+
         [TestCase("")]                                              // two-way, 5.5 m: no room beside two lanes
         [TestCase("<tag k=\"oneway\" v=\"yes\"/><tag k=\"cycleway:right\" v=\"lane\"/>")]
         [TestCase("<tag k=\"oneway\" v=\"yes\"/><tag k=\"lanes\" v=\"2\"/>")]   // both lanes are the traffic's
