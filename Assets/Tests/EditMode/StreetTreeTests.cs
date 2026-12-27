@@ -118,6 +118,16 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void NoCrownGrowsThroughABridge()
+        {
+            // the bridge runs from x = 100 to 160 m, its deck 4 m (with a pavement 6.5 m) to each side
+            var gen = Build(StreetXml(), false, Crown(130, 8.5, 14) + Crown(120, -9, 14) + Crown(130, 22, 14));
+            var trees = Trees(gen);
+            Assert.AreEqual(1, trees.Count, "none with its crown in the bridge");
+            Assert.AreEqual(22f, trees[0].z, 0.5f, "the one clear of it stands");
+        }
+
+        [Test]
         public void TheTrunkAndTheEarthOfABigTreeStayBehindTheKerb()
         {
             // the thickest models: 32 m tall, over the street and right behind its kerb
