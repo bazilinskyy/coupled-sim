@@ -44,15 +44,15 @@ public class RoadMarginTests
     [Test]
     public void ARoadWithoutPavementsHasNone() => Assert.IsTrue(Run(Row((25, -1f)), out _).All(v => v < 0f));
 
-    // (a ray from above finds the lawn under the margin, which has no collider: grass stood on the asphalt)
-    [Test]
-    public void AMarginIsKnownToWhatIsPlacedOnTheGround()
+    // A road 6 m wide along x and a mapped pavement 8 m north of its middle, with trees between them
+    static void Street(string trees, Action<Func<float, float, bool>> look)
     {
         Type T(string n) => AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => a.GetTypes()).First(t => t.Name == n);
         const double lat = 40.0155, lon = -105.27, north = 1.0 / 111320, east = 1.0 / 85270;
-        string Node(int id, double x, double z) => FormattableString.Invariant($"<node id=\"{id}\" lat=\"{lat + z * north}\" lon=\"{lon + x * east}\"/>");
+        string Node(int id, double x, double z, string tags = "") => FormattableString.Invariant($"<node id=\"{id}\" lat=\"{lat + z * north}\" lon=\"{lon + x * east}\">") + tags + "</node>";
         var xml = "<osm>" + FormattableString.Invariant($"<bounds minlat=\"{lat - 100 * north}\" minlon=\"{lon - 100 * east}\" maxlat=\"{lat + 100 * north}\" maxlon=\"{lon + 100 * east}\"/>")
             + Node(1, -60, 0) + Node(2, 60, 0) + Node(3, -60, 8) + Node(4, 60, 8)
+            + string.Concat(trees.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Select((t, k) => Node(100 + k, double.Parse(t.Split(',')[0]), double.Parse(t.Split(',')[1]), "<tag k=\"natural\" v=\"tree\"/>")))
             + "<way id=\"10\"><nd ref=\"1\"/><nd ref=\"2\"/><tag k=\"highway\" v=\"residential\"/><tag k=\"width\" v=\"6\"/></way>"
             + "<way id=\"11\"><nd ref=\"3\"/><nd ref=\"4\"/><tag k=\"highway\" v=\"footway\"/><tag k=\"footway\" v=\"sidewalk\"/></way></osm>";
         var info = Activator.CreateInstance(T("MapInfo"));
@@ -62,11 +62,26 @@ public class RoadMarginTests
         try
         {
             gen.GetType().GetMethod("Build").Invoke(gen, new object[] { root.transform });
-            bool On(float x, float z) => (bool)gen.GetType().GetMethod("OnMargin", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gen, new object[] { new System.Numerics.Vector2(x, z) });
-            Assert.IsTrue(On(0f, 5f), "between the road and the pavement");
-            Assert.IsFalse(On(0f, 8f), "on the pavement");
-            Assert.IsFalse(On(0f, -5f), "beside the road's other edge, without a pavement");
+            var on = gen.GetType().GetMethod("OnMargin", BindingFlags.Instance | BindingFlags.NonPublic);
+            look((x, z) => (bool)on.Invoke(gen, new object[] { new System.Numerics.Vector2(x, z) }));
         }
         finally { CoupledSim.Tests.BuiltMap.Free(ref root); }
     }
+
+    // (a ray from above finds the lawn under the margin, which has no collider: grass stood on the asphalt)
+    [Test]
+    public void AMarginIsKnownToWhatIsPlacedOnTheGround() => Street("", on =>
+    {
+        Assert.IsTrue(on(0f, 5f), "between the road and the pavement");
+        Assert.IsFalse(on(0f, 8f), "on the pavement");
+        Assert.IsFalse(on(0f, -5f), "beside the road's other edge, without a pavement");
+    });
+
+    [Test]
+    public void TreesStandBehindTheKerb() => Street("-20,6;-6,6;8,6;22,6", on =>
+    {
+        Assert.IsTrue(on(0f, 4.5f), "asphalt up to the row of trees");
+        Assert.IsFalse(on(0f, 6f), "not between the trees");
+        Assert.IsFalse(on(8f, 6f), "not at a trunk");
+    });
 }

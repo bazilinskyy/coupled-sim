@@ -24,6 +24,10 @@ public partial class OsmMapGenerator
 
     Dictionary<(int, int), List<(V2 p, V2 dir)>> _sidewalkCells;
     List<(List<V2> ring, V2 min, V2 max)> _notPaved;
+    Dictionary<(int, int), List<V2>> _treeCells;
+    /// <summary>The kerb's distance to the middle of a trunk (m), and how far along the road a tree holds it back: trees
+    /// of one row stand up to twice this apart.</summary>
+    const float TrunkToKerb = 0.8f, TreeReach = 8f;
 
     readonly MeshBuilder _margins = new MeshBuilder(), _marginKerbs = new MeshBuilder();
 
@@ -31,6 +35,11 @@ public partial class OsmMapGenerator
     {
         _sidewalkCells = new Dictionary<(int, int), List<(V2, V2)>>();
         _notPaved = new List<(List<V2>, V2, V2)>();
+        _treeCells = new Dictionary<(int, int), List<V2>>();
+        void Tree(V2 p) { if (!_treeCells.TryGetValue(Cell(p), out var l)) _treeCells[Cell(p)] = l = new List<V2>(); l.Add(p); }
+        var register = MapExtras.Load(DataName, "trees", _proj, out _);
+        if (register != null) foreach (var r in register) Tree(new V2(r.X, r.Z));
+        foreach (var n in _data.Nodes.Values) if (n.Tag("natural") == "tree" && _pos.TryGetValue(n.Id, out var q)) Tree(q);
         foreach (var w in _data.Ways)
         {
             if (w.Tag("highway") == "footway" && w.Tag("footway") == "sidewalk" && Layer(w) == 0 && (w.Tag("bridge") ?? "no") == "no" && w.Tag("tunnel") != "yes")
@@ -66,6 +75,23 @@ public partial class OsmMapGenerator
         Aerial != null && Aerial.ClassAt(p.X, p.Y) != AerialPhoto.Paved
         || _notPaved.Any(g => p.X >= g.min.X && p.X <= g.max.X && p.Y >= g.min.Y && p.Y <= g.max.Y && Geometry2D.PointInPolygon(p, g.ring));
 
+    /// <summary>How wide the asphalt beside a road can be before it reaches a row of trees: those stand in the strip behind
+    /// the kerb, not in the asphalt.</summary>
+    float UpToTrees(V2 middle, V2 along, V2 outward, float width)
+    {
+        float most = float.MaxValue; var (cx, cz) = Cell(middle);
+        int reach = (int)Math.Ceiling((width / 2f + WidestMargin + TreeReach) / 10f);
+        for (int x = cx - reach; x <= cx + reach; x++)
+            for (int z = cz - reach; z <= cz + reach; z++)
+                if (_treeCells.TryGetValue((x, z), out var l))
+                    foreach (var p in l)
+                    {
+                        var v = p - middle; float across = V2.Dot(v, outward);
+                        if (across > 0f && Math.Abs(V2.Dot(v, along)) <= TreeReach) most = Math.Min(most, across - width / 2f - TrunkToKerb);
+                    }
+        return most;
+    }
+
     /// <summary>The metres between a road's edge and the pavement mapped along it, at a point of the road's middle, on the
     /// side of <paramref name="outward"/>; -1 where there is none, or a verge between them.</summary>
     float MarginAt(V2 middle, V2 along, V2 outward, float width)
@@ -86,6 +112,7 @@ public partial class OsmMapGenerator
         float gap = best - width / 2f - FootwayHalf;
         if (gap > WidestMargin) return -1f;
         gap = Math.Max(0f, gap);
+        if (gap > 0.5f && (gap = Math.Min(gap, UpToTrees(middle, along, outward, width))) < 0.5f) return -1f;
         return gap > 0.5f && (Unpaved(middle + outward * (width / 2f + gap * 0.5f)) || Unpaved(middle + outward * (width / 2f + gap * 0.85f))) ? -1f : gap;
     }
 
@@ -140,6 +167,9 @@ public partial class OsmMapGenerator
             var gap = EvenMargins(at, measured);
             // (over a hole only where the ground is paved)
             for (int i = 0; i < n; i++) if (!measured[i] && gap[i] > 0f && Unpaved(mid[i] + Out(i) * (width / 2f + gap[i] * 0.6f))) gap[i] = -1f;
+            // (and never past a tree)
+            for (int i = 0; i < n; i++)
+                if (gap[i] > 0.5f && (gap[i] = Math.Min(gap[i], UpToTrees(mid[i], dirs[i], Out(i), width))) < 0.5f) gap[i] = -1f;
             float along = 0f;
             for (int i = 0; i + 1 < n; i++)
             {
