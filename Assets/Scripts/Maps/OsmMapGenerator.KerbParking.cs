@@ -230,6 +230,33 @@ public partial class OsmMapGenerator
         for (int i = places.Count - 1; i >= 0; i--) if (taken.Contains(i)) places.RemoveAt(i);
     }
 
+    /// <summary>Cars parked beside a carriageway (parking tagged street_side, on_kerb or shoulder), and the places left
+    /// empty on a map with the national topography because it has no parking bay there.</summary>
+    public int CarsInBays, BaysNotFound;
+
+    /// <summary>
+    /// The middle of the national topography's parking bay beside a road at a point: how far from the road's line
+    /// (<paramref name="from"/>, m along <paramref name="n"/>) the first stretch of parking surface at least 1.6 m deep has
+    /// its middle, looking from the line out to 5 m past the road's mapped edge. The topography's carriageway is often
+    /// narrower than the width OpenStreetMap's tags give, so the bay may begin inside that width.
+    /// </summary>
+    bool BayBeside(V2 pt, V2 n, float width, out float from)
+    {
+        from = 0f;
+        float start = -1f;
+        for (float o = 0.5f; o <= width / 2f + 5f; o += 0.2f)
+        {
+            bool bay = TopoKindAt(pt + n * o) == "parking";
+            if (bay && start < 0f) start = o;
+            if (!bay && start >= 0f)
+            {
+                if (o - start >= 1.6f) { from = (start + o - 0.2f) / 2f; return true; }
+                start = -1f;
+            }
+        }
+        return false;
+    }
+
     /// <summary>How far past a road's edge the asphalt runs to the kerb of a pavement mapped beside it (<see cref="Margins"/>),
     /// along the place of a parked car (the least of three points): 0 where the road's edge is the kerb.</summary>
     float AsphaltTo(List<V2> line, float d, int side, float width)

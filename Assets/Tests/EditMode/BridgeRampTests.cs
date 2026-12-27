@@ -83,6 +83,31 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void NoLampStandsUnderADeckLowerThanItself()
+        {
+            // a street along x with a lamp every 25 m (at x = -74, -49, -24, 1, 26, 51, 76) and a pedestrian deck 24 m wide
+            // across it at x = 0, as at Shibuya station: the lamp at x = 1 went up through the deck
+            Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -30) + Node(4, 0, 30) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(13, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=24")));
+            int Field(string f) => (int)_gen.GetType().GetField(f).GetValue(_gen);
+            Assert.GreaterOrEqual(Field("LampsUnderDecks"), 1);
+            var lamps = ((IEnumerable<Transform>)_gen.GetType().GetField("LampTransforms").GetValue(_gen)).Select(t => t.position).ToList();
+            Assert.IsFalse(lamps.Any(p => Mathf.Abs(p.x) < 12f), "none under the deck");
+            if (lamps.Count > 0) Assert.GreaterOrEqual(lamps.Count, 5, "the street's other lamps stand");
+        }
+
+        [Test]
+        public void ALampAtABridgeOnTheGroundsLevelStays()
+        {
+            // the same deck without a level: a plank on the ground (a footbridge over a canal), no lamp is left out for it
+            Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, 6) + Node(4, 0, 30) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(13, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "width=24")));
+            Assert.AreEqual(0, (int)_gen.GetType().GetField("LampsUnderDecks").GetValue(_gen));
+        }
+
+        [Test]
         public void APlankWhoseFarEndIsNotMappedLiesOnTheGround()
         {
             // a footbridge over a canal to a garden, and a doorstep: no level, no road under them
@@ -104,6 +129,44 @@ namespace CoupledSim.Tests
             Assert.Less(lift(0f, -59.5f, 1), 1f, "the end on the path");
             Assert.Greater(lift(0f, 19.5f, 1), 3.9f, "the end at the upper floor");
             Assert.Less(lift(15f, 20f, 0), 0.1f, "no ramp under the upper floor's way");
+        }
+
+        [Test]
+        public void AFootbridgesDeckIsPavedAcrossAndJoinedWhereItsWaysMeet()
+        {
+            // two ways of one pedestrian deck 6 m wide over a street, meeting at (0, 20) at an angle of 60 degrees
+            var lift = Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -30) + Node(4, 0, 20) + Node(5, 26, 35) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(12, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=6") +
+                Way(13, new[] { 4, 5 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=6")));
+            var paving = _root.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name.StartsWith("Pavements bridge L"))
+                .SelectMany(f => f.sharedMesh.vertices.Select(v => f.transform.TransformPoint(v))).ToList();
+            Assert.Greater(paving.Count, 0, "the deck's top is paving");
+            // over the street the paving reaches 3.1 m to both sides of the deck's middle (it was a strip 1.8 m wide)
+            var across = paving.Where(v => Mathf.Abs(v.z) < 6f).ToList();
+            Assert.AreEqual(3.1f, across.Max(v => v.x), 0.15f); Assert.AreEqual(-3.1f, across.Min(v => v.x), 0.15f);
+            Assert.Greater(lift(0f, 0f, 1), 3.9f, "up on the deck");
+            Assert.AreEqual(2, (int)_gen.GetType().GetField("DeckJoints").GetValue(_gen), "each way's end at the joint");
+            // on the outside of the bend (north-west of the joint) the slab's edge is round, 3.4 m from the joint
+            var outside = new Vector2(-0.866f, 0.5f);
+            Assert.IsTrue(paving.Any(v => { var d = new Vector2(v.x, v.z - 20f); return Mathf.Abs(d.magnitude - 3.4f) < 0.05f && Vector2.Angle(d, outside) < 12f; }),
+                "no wedge open between the two ways' square ends");
+        }
+
+        [Test]
+        public void AWideDeckGetsNoRoundEndWhereANarrowFootbridgeLeavesIt()
+        {
+            // a deck 20 m wide ends at (0, 20), where a footbridge 4 m wide of the same deck goes on to the north-east
+            Build(Osm(Node(1, -80, 0) + Node(2, 80, 0) + Node(3, 0, -30) + Node(4, 0, 20) + Node(5, 26, 35) +
+                Way(10, new[] { 1, 2 }, "highway=primary") +
+                Way(12, new[] { 3, 4 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=20") +
+                Way(13, new[] { 4, 5 }, "highway=footway", "bridge=yes", "layer=1", "level=2", "width=4")));
+            var paving = _root.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name.StartsWith("Pavements bridge L"))
+                .SelectMany(f => f.sharedMesh.vertices.Select(v => f.transform.TransformPoint(v))).ToList();
+            Assert.AreEqual(10.1f, paving.Where(v => Mathf.Abs(v.z) < 6f).Max(v => v.x), 0.15f, "the wide deck's paving");
+            // past the wide deck's end, west of the joint, there is only the round piece as wide as the footbridge (2.4 m)
+            Assert.IsFalse(paving.Any(v => v.z > 22.6f && v.x < -1f), "the wide deck ends where it is mapped to end");
+            Assert.IsTrue(paving.Any(v => v.z > 21.5f && v.x < -1.3f), "the joint's round piece");
         }
 
         [TestCase(6.2, TestName = "APostInAMedianCyclePathStandsInTheStripBesideIt")]
@@ -202,10 +265,13 @@ namespace CoupledSim.Tests
             var data = parse.Invoke(null, new object[] { Osm(Node(1, 0, 0) + Node(2, 0, 50) +
                 Way(10, new[] { 1, 2 }, "highway=service", "level=5", "tunnel=building_passage") + Way(11, new[] { 1, 2 }, "highway=service", "level=0;1") +
                 Way(12, new[] { 1, 2 }, "highway=service") + Way(13, new[] { 1, 2 }, "highway=footway", "level=2", "bridge=yes") +
-                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall")) });
+                Way(14, new[] { 1, 2 }, "barrier=fence", "layer=-1") + Way(15, new[] { 1, 2 }, "barrier=wall", "level=-2;-1") + Way(16, new[] { 1, 2 }, "barrier=wall") +
+                // an underground car park's lanes mapped with a level and no layer, and its ramp up to the street
+                Way(17, new[] { 1, 2 }, "highway=service", "service=parking_aisle", "level=-1") + Way(18, new[] { 1, 2 }, "highway=service", "level=-2;-1") +
+                Way(19, new[] { 1, 2 }, "highway=service", "level=-1;0")) });
             var ways = (System.Collections.IEnumerable)(data.GetType().GetField("Ways")?.GetValue(data) ?? data.GetType().GetProperty("Ways").GetValue(data));
             var ids = ways.Cast<object>().Select(w => (long)(w.GetType().GetField("Id")?.GetValue(w) ?? w.GetType().GetProperty("Id").GetValue(w))).ToList();
-            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16 }, ids);
+            CollectionAssert.AreEquivalent(new long[] { 11, 12, 13, 16, 19 }, ids);
         }
 
         [Test]

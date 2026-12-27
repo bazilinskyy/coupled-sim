@@ -51,16 +51,19 @@ namespace CoupledSim.Maps
 
         /// <summary>
         /// Left and right edges of a strip of the given width along a polyline (mitred joins, limited
-        /// at sharp angles). offset shifts the strip sideways (positive = to the right).
+        /// at sharp angles). offset shifts the strip sideways (positive = to the right). A line that ends
+        /// where it begins (a roundabout, a loop) is joined there like at its other points: with square
+        /// ends the ring had a wedge-shaped hole on the outside of that point and lay double on the inside.
         /// </summary>
         public static void Strip(IList<Vector2> line, float width, float offset, List<Vector2> left, List<Vector2> right)
         {
             left.Clear(); right.Clear();
             int n = line.Count;
+            bool ring = n > 3 && Vector2.DistanceSquared(line[0], line[n - 1]) < 1e-4f;
             for (int i = 0; i < n; i++)
             {
-                Vector2 dirIn = i > 0 ? Vector2.Normalize(line[i] - line[i - 1]) : Vector2.Normalize(line[1] - line[0]);
-                Vector2 dirOut = i < n - 1 ? Vector2.Normalize(line[i + 1] - line[i]) : dirIn;
+                Vector2 dirIn = i > 0 ? Vector2.Normalize(line[i] - line[i - 1]) : Vector2.Normalize(ring ? line[n - 1] - line[n - 2] : line[1] - line[0]);
+                Vector2 dirOut = i < n - 1 ? Vector2.Normalize(line[i + 1] - line[i]) : ring ? Vector2.Normalize(line[1] - line[0]) : dirIn;
                 var tangent = dirIn + dirOut;
                 tangent = tangent.LengthSquared() < 1e-6f ? dirOut : Vector2.Normalize(tangent);
                 var normal = new Vector2(tangent.Y, -tangent.X); // right of the direction
