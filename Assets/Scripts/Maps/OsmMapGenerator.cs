@@ -2014,15 +2014,15 @@ public partial class OsmMapGenerator
         {
             // (tints, in linear light: each photo's mean colour brought to that of the real surface in daylight photos)
             // (asphalt without cracks in the photo: one long crack came back every 3 m, down every lane of every street)
-            var road = new Color(0.45f, 0.475f, 0.51f);
+            var road = new Color(0.6f, 0.62f, 0.645f);
             GroundPhoto(asphalt, "asphalt_light", 4f, road); MacroVariation(asphalt, 4f, 31f);
             GroundPhoto(laneAsphalt, "asphalt_light", 4f, road); LaneWear(laneAsphalt, 4f);
-            GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.4f, 0.41f, 0.43f));
+            GroundPhoto(footAsphalt, "asphalt_light", 4f, new Color(0.55f, 0.55f, 0.56f));
             GroundPhoto(red, "cycle_red", 4f, Color.white);
-            GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.75f, 1.8f, 1.9f));
+            GroundPhoto(bricks, "bricks", 1.5f, new Color(1.45f, 1.0f, 1.0f)); GroundPhoto(parking, "parking", 1.5f, new Color(1.05f, 1.1f, 1.2f));
             PavingSurface(paving, 1.5f);
             MacroVariation(footAsphalt, 4f); MacroVariation(grass, 2f, 17f); MacroVariation(gravel, 2f, 15f);
-            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.4f, 0.37f, 0.33f));
+            GroundPhoto(cobbles, "cobbles", 1.5f, new Color(0.56f, 0.56f, 0.58f)); GroundPhoto(gravel, "gravel", 1.5f, new Color(0.58f, 0.55f, 0.5f));
             GroundPhoto(grass, "lawn", 4f, new Color(1.05f, 0.95f, 1.1f));
         }
         // façades: wall kinds (red, dark and yellow brick, plaster, concrete) × window styles, made when first used
@@ -6002,7 +6002,7 @@ public partial class OsmMapGenerator
         // (with the photo textures: the same asphalt at the road's scale, newer and a little darker, so a repair reads as one
         // and not as a slab; at 77% of the road's tone a 2 x 4.7 m patch stood out in a lane at dusk in Sydney)
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
-            GroundPhoto(patch, "asphalt_light", 3f, new Color(0.36f, 0.375f, 0.41f));
+            GroundPhoto(patch, "asphalt_light", 3f, new Color(0.54f, 0.56f, 0.585f));
         var manhole = Mat("Manhole cover", Color.white, 0.45f, Tex("manhole", 128, (x, y, r) =>
         {
             float u = x / 128f - 0.5f, v = y / 128f - 0.5f, d = Mathf.Sqrt(u * u + v * v);
