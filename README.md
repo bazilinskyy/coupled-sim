@@ -568,7 +568,7 @@ For another Japanese map, take the CityGML zip of its ward from the dataset page
 
 ![New York (Midtown, left) and Montreal (right) from their open 3D city models](ReadmeFiles/citygml_newyork_montreal.jpg)
 
-Maps without such a file use the OpenStreetMap buildings.
+Maps without such a file use the OpenStreetMap buildings. A block round a courtyard, which OpenStreetMap maps as a relation (the outline and the yards are ways of their own), is built with its courtyards open and a flat roof (`BuildingRelations.cs`): 217 buildings in Barcelona and 88 in Cusco, 40% of their built ground. One whose outline does not close in the map's data is left out; a courtyard that lies beyond the data is built over.
 
 **Outskirts along the roads that leave a map.** A map's data are a square, but OpenStreetMap's ways that touch it come whole, so its roads (and the traffic and pedestrians on them) run on for up to 1.5 km past the last mapped building. Along those stretches the map builder makes up what is missing: ground 80 m to each side at the terrain's height, houses after the map's own footprints, kinds and heights, as close together as the map is built up, and trees. They are the same on every run and for every agent, and are not real buildings. Maps with corridors (Eindhoven, New York, Boulder) have ground of their own there. `-noOutskirts` leaves them out.
 

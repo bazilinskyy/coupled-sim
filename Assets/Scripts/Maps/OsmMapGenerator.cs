@@ -114,6 +114,9 @@ public partial class OsmMapGenerator
     /// roads stay as invisible driving surfaces, and the generated pavements, cycle paths and kerbs are left out.</summary>
     public bool TopographyGround { get; private set; }
 
+    /// <summary>What the map's relations gave: blocks with courtyards (<see cref="CoupledSim.Maps.BuildingRelations"/>).</summary>
+    public BuildingRelations.Result RelationBuildings { get; private set; }
+
     public OsmMapGenerator(MapInfo map, OsmData data, MapAssets assets)
     {
         _map = map;
@@ -139,6 +142,14 @@ public partial class OsmMapGenerator
             }
         }
         catch (Exception e) { Debug.LogWarning("OsmMap: area file: " + e.Message); Area = null; }
+        // buildings mapped as relations (a block round a courtyard); not where real 3D buildings stand for all of the map's
+        if (Area != null || string.IsNullOrEmpty(map.Name) || !System.IO.File.Exists(Bag3dBuildings.PathFor(map.Name)))
+        {
+            RelationBuildings = BuildingRelations.AddTo(data);
+            var r = RelationBuildings;
+            if (r.Added + r.Parts + r.Completed + r.Unclosed > 0)
+                Debug.Log($"OsmMap: {r.Added} buildings and {r.Parts} parts of buildings from relations, {r.Completed} mapped ones completed by theirs, with {r.Courtyards} courtyards ({r.CourtyardsMissing} built over: not in the data or not reached); {r.Unclosed} relations left out, their outline does not close");
+        }
     }
 
     // ------------------------------------------------------------------ materials and textures
@@ -2992,10 +3003,12 @@ public partial class OsmMapGenerator
             // (a pitched roof: the walls up to its eaves)
             bool pitched = minHeight < 0.5f && PitchedRoof(w, poly, ref height, minHeight, mb, tileRoofs);
             float split = minHeight < 0.5f && height > GroundFloorHeight + 1.5f ? GroundFloorHeight : minHeight;
+            var cuts = w.Courtyards > 0 ? BuildingRelations.Cuts(poly) : null;   // (no walls there: the ring's way to a courtyard)
             float u = 3f * (Math.Abs(w.Id) % FacadeBays);   // (a façade does not begin with the same bay on every building)
             for (int i = 0; i < poly.Count; i++)
             {
                 var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                if (cuts != null && cuts[i]) continue;
                 float len = V2.Distance(a, b);
                 var gs = NearShop((a + b) / 2f, shopPoints) ? GroundStyle.Shop : gsBase;
                 // facing out of the building (the polygon is counter-clockwise: the outside is to the right of a->b)
@@ -3014,7 +3027,7 @@ public partial class OsmMapGenerator
             }
             if (!pitched)
             {
-                if (height > 6f) Cornice(cornices, poly, height);
+                if (height > 6f) Cornice(cornices, poly, height, cuts);
                 roofs.Polygon(poly, height, 5f);
             }
             BuildingCount++;
@@ -5733,13 +5746,13 @@ public partial class OsmMapGenerator
     }
 
     /// <summary>A stone cornice along the top of a flat-roofed wall: 25 cm out, 40 cm tall.</summary>
-    static void Cornice(MeshBuilder mb, List<V2> poly, float top)
+    static void Cornice(MeshBuilder mb, List<V2> poly, float top, bool[] leaveOut = null)
     {
         // poly is counter-clockwise (positive area): the outside of an edge a->b is to its right
         for (int i = 0; i < poly.Count; i++)
         {
             var a = poly[i]; var b = poly[(i + 1) % poly.Count];
-            CorniceEdge(mb, a, b, top);
+            if (leaveOut == null || !leaveOut[i]) CorniceEdge(mb, a, b, top);
         }
     }
 

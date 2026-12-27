@@ -21,6 +21,8 @@ namespace CoupledSim.Maps
         public List<long> NodeIds = new List<long>();
         public Dictionary<string, string> Tags = new Dictionary<string, string>();
         public string Tag(string k) => Tags.TryGetValue(k, out var v) ? v : null;
+        /// <summary>The courtyards joined into the ring (a building made from a relation: <see cref="BuildingRelations"/>).</summary>
+        public int Courtyards;
         public bool IsClosed => NodeIds.Count > 3 && NodeIds[0] == NodeIds[NodeIds.Count - 1];
     }
 
@@ -29,6 +31,8 @@ namespace CoupledSim.Maps
     {
         public readonly Dictionary<long, OsmNode> Nodes = new Dictionary<long, OsmNode>();
         public readonly List<OsmWay> Ways = new List<OsmWay>();
+        /// <summary>The multipolygons (read by <see cref="BuildingRelations"/> alone: buildings).</summary>
+        public readonly List<OsmRelation> Relations = new List<OsmRelation>();
         public double MinLat = double.MaxValue, MinLon = double.MaxValue, MaxLat = double.MinValue, MaxLon = double.MinValue;
 
         public static OsmData Parse(string xml)
@@ -60,6 +64,16 @@ namespace CoupledSim.Maps
                             if (c.Name == "nd") way.NodeIds.Add(L(c, "ref"));
                         ReadTags(n, way.Tags);
                         if (!IndoorsOffTheGround(way)) data.Ways.Add(way);
+                        break;
+                    }
+                    case "relation":
+                    {
+                        var rel = new OsmRelation { Id = L(n, "id") };
+                        ReadTags(n, rel.Tags);
+                        if (rel.Tag("type") != "multipolygon") break;
+                        foreach (XmlNode c in n.ChildNodes)
+                            if (c.Name == "member" && c.Attributes["type"].Value == "way") rel.Members.Add((L(c, "ref"), c.Attributes["role"]?.Value == "inner"));
+                        data.Relations.Add(rel);
                         break;
                     }
                 }
@@ -111,7 +125,7 @@ namespace CoupledSim.Maps
         {
             string bbox = string.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3}", south, west, north, east);
             return "[out:xml][timeout:90];(" +
-                   $"way[\"highway\"]({bbox});way[\"building\"]({bbox});way[\"landuse\"]({bbox});way[\"leisure\"]({bbox});" +
+                   $"way[\"highway\"]({bbox});way[\"building\"]({bbox});relation[\"building\"]({bbox});way[\"landuse\"]({bbox});way[\"leisure\"]({bbox});" +
                    $"way[\"natural\"]({bbox});way[\"amenity\"=\"parking\"]({bbox});way[\"waterway\"]({bbox});way[\"railway\"]({bbox});" +
                    $"node[\"highway\"]({bbox});node[\"natural\"=\"tree\"]({bbox});" +
                    ");(._;>;);out body;";
