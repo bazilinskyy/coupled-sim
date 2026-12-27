@@ -216,6 +216,8 @@ def view(im):
 class Models:
     def __init__(self, device):
         os.environ.setdefault("HF_HOME", str(Path("~/realism-bench/hf").expanduser()))
+        # (a card shared with other jobs: memory in pieces that can be given back)
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
         import torch
         from transformers import (AutoImageProcessor, AutoModel, AutoModelForObjectDetection,
                                   SegformerForSemanticSegmentation)
@@ -232,6 +234,8 @@ class Models:
         if device == "cpu":     # the machine is shared: with a thread per core they spend their time waiting
             torch.set_num_threads(min(8, torch.get_num_threads()))
         self.torch, self.device = torch, device
+        self.no_room = torch.cuda.OutOfMemoryError
+        self.make_room = torch.cuda.empty_cache if device != "cpu" else None
         self.features = AutoModel.from_pretrained(FEATURE_MODEL).to(device).eval()
         self.segment = SegformerForSemanticSegmentation.from_pretrained(SEGMENT_MODEL).to(device).eval()
         self.boxes_of = AutoImageProcessor.from_pretrained(DETECT_MODEL)
@@ -264,6 +268,22 @@ class Models:
                             for c, p, b in zip(f["labels"], f["scores"], f["boxes"])], im.height)
                  for f, im in zip(found, images)]
         return emb, shares, stats, boxes
+
+
+def run_in_parts(run, images, no_room, before_halving=None):
+    """run(images), a tuple of one sequence per measure with a row per image. A batch that raises no_room (the
+    graphics card is out of memory: other jobs use it too) is run as two halves, down to single images."""
+    try:
+        return run(images)
+    except no_room:
+        if len(images) == 1:
+            raise
+    if before_halving:
+        before_halving()
+    half = len(images) // 2
+    first = run_in_parts(run, images[:half], no_room, before_halving)
+    second = run_in_parts(run, images[half:], no_room, before_halving)
+    return tuple(list(x) + list(y) for x, y in zip(first, second))
 
 
 def per_frame(paths, cache_file, device, batch):
@@ -311,7 +331,7 @@ def per_frame(paths, cache_file, device, batch):
                 except OSError as e:
                     print("left out, cannot be read: %s (%s)" % (p, e))
             if part:
-                for p, *values in zip(part, *models.run(images)):
+                for p, *values in zip(part, *run_in_parts(models.run, images, models.no_room, models.make_room)):
                     cache[keys[p]] = tuple(values)
             if (i // batch) % 25 == 24:     # so a stopped run keeps what it did
                 save()
@@ -610,6 +630,17 @@ def selftest():
         check("no more boxes than are kept", len(box_array([("car", 0.9, 0, 10)] * (MAX_BOXES + 5), 100)) == MAX_BOXES)
         check("mix distance", mix_distance([1, 2], [1, 2]) == 0 and mix_distance([3, 0], [0, 3]) == 1
               and mix_distance([0, 0], [0, 0]) == 0 and abs(mix_distance([1, 0], [3, 0]) - 0.5) < 1e-9)
+        asked = []
+
+        def two_at_most(images):
+            asked.append(len(images))
+            if len(images) > 2:
+                raise MemoryError
+            return [i * 2 for i in images], [str(i) for i in images]
+
+        check("a batch too large for the card is halved until it fits",
+              run_in_parts(two_at_most, [1, 2, 3, 4, 5], MemoryError) == ([2, 4, 6, 8, 10], ["1", "2", "3", "4", "5"])
+              and asked == [5, 2, 3, 1, 2])
         sg, sc = image_stats(grey), image_stats(colour)
         check("grey has no colour, contrast or edges", max(abs(v) for v in sg[1:]) < 1e-9)
         check("coloured noise has all three", sc[2] > 20 and sc[3] > 0.2 and sc[4] > 0.1)
