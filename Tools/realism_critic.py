@@ -10,8 +10,10 @@ numbers of Tools/realism_images.py say how far the picture is from real ones; th
 
 Writes OUT/DATE/critic.md and critic.json. It needs Claude Code signed in on this machine (`claude -p`; run it from
 the login session, as cron cannot read the login). The model is told what to look for by
-.claude/agents/picture-critic.md. Only rendered frames are shown to it, never the real ones. A model's marks move by
-half a point from run to run: read a change of a whole point, or the same fault found twice.
+.claude/agents/picture-critic.md. Only rendered frames are shown to it, never the real ones. A map's mark is a whole number
+from six frames and moves by a point between two runs of the same drives (7 of 20 marks did, for the five maps whose
+drives were the same in both runs of 26 December 2026), while the mean over all maps stayed within 0.1: read the row
+of all maps, a map that moves by two points, or the same fault found twice.
 """
 import argparse, concurrent.futures, datetime, json, re, subprocess, sys
 from pathlib import Path
