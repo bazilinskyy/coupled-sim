@@ -8,10 +8,10 @@ using UnityEngine;
 /// <summary>
 /// -debugRepeat [FILE]: where two runs of one drive part. A line "RepeatLog: t=..." in the log every second of game time,
 /// from the scene's first frame: the frame, the physics step, how many vehicles, riders, walkers, animals and signal heads
-/// there are and a checksum of each kind's state (places to a mm, speeds to a mm/s, the heads' lights), and one of Unity's
-/// shared random numbers. Two runs that repeat give the same lines; the first line that differs says when they part, and
-/// the checksum that differs in it what parts first. With a FILE, every one of them is written there each frame too, to see
-/// which one it is. Nothing here changes the run: no random number is drawn and nothing is moved.
+/// there are and a checksum of each kind's state (places to a mm, speeds to a mm/s, the heads' lights). Two runs that
+/// repeat give the same lines; the first line that differs says when they part, and the checksum that differs in it what
+/// parts first. With a FILE, every one of them is written there each frame too, to see which one it is, with the state of
+/// Unity's shared random numbers. Nothing here changes the run: no random number is drawn and nothing is moved.
 /// </summary>
 [DefaultExecutionOrder(32000)]
 public class RepeatLog : MonoBehaviour
@@ -72,8 +72,8 @@ public class RepeatLog : MonoBehaviour
         foreach (var l in FindObjectsByType<CarTrafficLight>()) { heads.Add("car", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
         foreach (var l in FindObjectsByType<PedestrianTrafficLight>()) { heads.Add("ped", l.transform.position, 0f, (int)l.State); Write("head", l.State.ToString(), l.transform.position, 0f, ""); }
         if (line)
-            Debug.Log(string.Format(Ci, "RepeatLog: t={0:F3} frame {1} physics {2:F3} own {3} cars {4} riders {5} walkers {6} animals {7} signals {8} random {9}",
-                Time.time, Time.frameCount, Time.fixedTime, own, cars, riders, walkers, animals, heads, RandomState()));
+            Debug.Log(string.Format(Ci, "RepeatLog: t={0:F3} frame {1} physics {2:F3} own {3} cars {4} riders {5} walkers {6} animals {7} signals {8}",
+                Time.time, Time.frameCount, Time.fixedTime, own, cars, riders, walkers, animals, heads));
     }
 
     void Write(string kind, string name, Vector3 at, float v, string what) =>

@@ -3438,6 +3438,11 @@ public class MapRouteRecycler : MonoBehaviour
     /// <summary>Cyclists moved back near the participants so far (-debugTraffic's summary).</summary>
     public static int KeptNear;
     float _nextKeep = -1f;
+    System.Random _rng;
+    /// <summary>A random number between two, from the vehicle's own draws, seeded by its name: UnityEngine.Random, which is
+    /// seeded by the clock and shared with the sounds, put a cyclist at another place of its route in every run, and two runs
+    /// of one drive in Auckland parted there at t=2.7 s.</summary>
+    float Draw(float from, float to) => Mathf.Lerp(from, to, (float)(_rng ??= new System.Random(Mathf.Abs(name.GetHashCode()))).NextDouble());
     static readonly List<Transform> _participants = new List<Transform>();
     static float _participantsAt = -10f;
 
@@ -3471,7 +3476,7 @@ public class MapRouteRecycler : MonoBehaviour
         if (Vector3.Dot(v, rel) <= 0f) return;   // (riding towards them: on its way)
         // (the places of its route from a random point on, so the cyclists moved do not all come to the same one)
         float span = c.OpenLength - 70f; if (span < 20f) return;
-        float offset = UnityEngine.Random.Range(0f, span);
+        float offset = Draw(0f, span);
         for (float k = 0f; k < span; k += 10f)
         {
             float d = 4f + Mathf.Repeat(offset + k, span);
@@ -3590,7 +3595,7 @@ public class MapRouteRecycler : MonoBehaviour
         if (Recycle && Time.time >= _nextMoveOn && _tc != null && _tc.StandoffFor > 12f) { _nextMoveOn = Time.time + 3f; if (TakeAnotherWay(c)) return; }
         if (KeepNear && Recycle && Time.time >= _nextKeep)
         {
-            _nextKeep = Time.time + UnityEngine.Random.Range(2f, 3f);
+            _nextKeep = Time.time + Draw(2f, 3f);
             KeepNearParticipants(c);
         }
         // at the end of its route (TrafficCar stops there; a circuit's closing piece back to the start, straight across the
