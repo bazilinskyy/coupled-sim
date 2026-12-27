@@ -1931,6 +1931,8 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
                 {
                     foreach (var l in WaysOn(way, Mathf.Min(back, left), _lines, OsmMap.Current.Info.LeftHandTraffic)) lines.Add(CorrectLane(l));
                     on = CarryOn(way, From(), lines, out which, out joinAt);
+                    yield return null;   // (some 60 ms each)
+                    if (tracker == null || car == null || tracker.Circuit != now) yield break;
                 }
             }
             if (on == null)
