@@ -5191,10 +5191,14 @@ public partial class OsmMapGenerator
             }
             else if (barrier == "wall" || barrier == "fence" || barrier == "hedge" || barrier == "retaining_wall")
             {
-                var line = Line(w);
-                if (line.Count < 2 || !line.Any(Inside)) continue;
+                var whole = Line(w);
+                if (whole.Count < 2 || !whole.Any(Inside)) continue;
                 // (the mapped height where there is one)
                 float mapped = ParseMetres(w.Tag("height"), 0f);
+                // (not in a carriageway as drawn: at its edge)
+                bool onGround = Layer(w) == 0 && w.Tag("tunnel") == null && (w.Tag("bridge") ?? "no") == "no";
+                var pieces = onGround ? BarrierOffCarriageways(whole, barrier == "hedge" ? 0.45f : barrier == "fence" ? 0.03f : 0.15f) : new List<List<V2>> { whole };
+                foreach (var line in pieces)
                 for (int i = 0; i + 1 < line.Count; i++)
                 {
                     var a = line[i]; var b = line[i + 1]; float len = V2.Distance(a, b); if (len < 0.2f) continue;
@@ -5351,6 +5355,7 @@ public partial class OsmMapGenerator
         Emit(props, "Bollards", bollards, metal, true);
         Emit(props, "Bicycle racks", racks, metal, false);
         Emit(props, "Hedges", hedges, green, true);
+        if (BarrierPointsMoved + BarrierPiecesLeftOut > 0) Debug.Log($"OsmMap: walls, fences and hedges mapped in a carriageway as drawn: {BarrierPointsMoved} points moved to its edge, {BarrierPiecesLeftOut} pieces across a road left out");
         Emit(props, "Walls", walls, brickWall, true);
         Gantries(props, noisePosts, metal);
         MotorwayFurniture(props, noisePosts);
