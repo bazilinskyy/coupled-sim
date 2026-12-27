@@ -2012,7 +2012,7 @@ public partial class OsmMapGenerator
         // for asphalt, cycle paths and grass, 1.5 m for paving, bricks, cobbles and gravel); -noPhotoTextures: the drawn ones
         if (!_noPhotoWalls && !_noRelief && _assets != null && _assets.FacadeTemplate != null && _assets.GroundNames != null)
         {
-            // (tints, in linear light: each photo's mean colour brought to that of the real surface in daylight photos)
+            // (tints, given as sRGB, so 0.5 is 0.21 of the photo: each photo's mean colour brought to that of the real surface in daylight photos)
             // (asphalt without cracks in the photo: one long crack came back every 3 m, down every lane of every street)
             var road = new Color(0.6f, 0.62f, 0.645f);
             GroundPhoto(asphalt, "asphalt_light", 4f, road); MacroVariation(asphalt, 4f, 31f);
