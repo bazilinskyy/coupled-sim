@@ -66,8 +66,9 @@ public partial class OsmMapGenerator
     /// different heights where several buildings stand over one passage, and at its ends just outside them.</summary>
     float OnPassageFoot(int li, V2 q) => Terrain == null ? 0f : _passageFeet.TryGetValue(li, out float foot) ? foot : BuildingLifts.At(q.X, q.Y) ?? Terrain.Lift(q.X, q.Y, 0);
 
-    /// <summary>A mesh of the passages' walls, ceilings and ends (not their columns, which stand with the building).</summary>
-    public static bool IsPassageLining(string name) => name.StartsWith("Building passage ", StringComparison.Ordinal) && !name.StartsWith("Building passage columns", StringComparison.Ordinal);
+    /// <summary>A mesh of the passages' walls, ceilings and ends (not their columns, which stand with the building), or of the
+    /// shops' awnings and canopies: made at its final height.</summary>
+    public static bool IsPassageLining(string name) => name.StartsWith(ShopCanopies, StringComparison.Ordinal) || name.StartsWith("Building passage ", StringComparison.Ordinal) && !name.StartsWith("Building passage columns", StringComparison.Ordinal);
 
     void FindPassages()
     {
