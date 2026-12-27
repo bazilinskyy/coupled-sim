@@ -1849,7 +1849,7 @@ public partial class OsmMapGenerator
     /// was a sheet of asphalt floating over the motorway. The parapet stops 4 m short of the road or path joining the
     /// bridge at a node (beyond half its width), or a junction just past its end, and runs on to the ends of the bridge.
     /// </summary>
-    void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer)
+    void BridgeBody(MeshBuilder mb, MeshBuilder paved, OsmWay w, List<V2> line, float deckWidth, int layer, bool footDeck = false)
     {
         if (Terrain == null || line.Count < 2) return;
         // where along the line other ways join (an end node only when a third way meets there: two are the bridge going on)
@@ -1880,6 +1880,7 @@ public partial class OsmMapGenerator
         // through the road and its pavement in triangles, as at the end of Everton Terrace's bridge in Wellington)
         float top = _onRoadsDeck.Contains(w) ? -0.15f : 0f;
         const float parapet = 1.0f, uv = 4f;
+        float paveUv = footDeck ? 1.5f : 4f;   // (paving slabs at the pavements' size)
         void Both(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
         {
             mb.Quad(a, b, c, d, new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v1), new Vector2(u1, v0));
@@ -1921,7 +1922,7 @@ public partial class OsmMapGenerator
             V2 il0 = innerL[i], il1 = innerL[i + 1], ir0 = innerR[i], ir1 = innerR[i + 1];
             mb.Quad(P(l0, top), P(l1, top), P(il1, top), P(il0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
             mb.Quad(P(ir0, top), P(ir1, top), P(r1, top), P(r0, top), new Vector2(0, u0), new Vector2(0, u1), new Vector2(0.3f / uv, u1), new Vector2(0.3f / uv, u0));
-            paved.Quad(P(il0, top), P(il1, top), P(ir1, top), P(ir0, top), new Vector2(il0.X, il0.Y) / 4f, new Vector2(il1.X, il1.Y) / 4f, new Vector2(ir1.X, ir1.Y) / 4f, new Vector2(ir0.X, ir0.Y) / 4f);
+            paved.Quad(P(il0, top), P(il1, top), P(ir1, top), P(ir0, top), new Vector2(il0.X, il0.Y) / paveUv, new Vector2(il1.X, il1.Y) / paveUv, new Vector2(ir1.X, ir1.Y) / paveUv, new Vector2(ir0.X, ir0.Y) / paveUv);
             mb.Quad(new Vector3(l0.X, d0, l0.Y), new Vector3(r0.X, d0, r0.Y), new Vector3(r1.X, d1, r1.Y), new Vector3(l1.X, d1, l1.Y),
                 new Vector2(0, u0), new Vector2(2f * edge / uv, u0), new Vector2(2f * edge / uv, u1), new Vector2(0, u1));
             Both(new Vector3(l0.X, d0, l0.Y), P(l0, top), P(l1, top), new Vector3(l1.X, d1, l1.Y), u0, u1, 0f, 0.25f);
@@ -1935,7 +1936,35 @@ public partial class OsmMapGenerator
                 Both(P(o0, parapet), P(n0, parapet), P(n1, parapet), P(o1, parapet), u0, u1, 0f, 0.3f / uv);
             }
         }
+        // a footbridge's deck is joined where another way of the same deck goes on or branches off from its end: a round
+        // piece of slab (each way is a ribbon with square ends: where two met at an angle, a wedge was open on the outside
+        // of the bend and their corners stuck out). As wide as the narrower of this deck and the widest that joins it:
+        // the wedge is no larger, and a wide deck gets no round end past the footbridge that leaves it. The piece lies
+        // within the slab (its underside 8 cm above the ribbons', its paving 1 cm over theirs), or its rim showed as a
+        // ring on the deck's underside and the ribbons' concrete edges crossed it
+        if (!footDeck) return;
+        foreach (bool first in new[] { true, false })
+        {
+            long id = first ? ids[0] : ids[ids.Count - 1];
+            var others = WaysAt(id).Where(x => x != w && (x.Tag("bridge") ?? "no") != "no" && IsFootway(x) && DeckLevel(x) == layer).ToList();
+            if (others.Count == 0) continue;
+            float r = Math.Min(edge, others.Max(x => RoadWidth(x) + (PavedDeck(x) ? 2f * 2.5f : 0f)) / 2f + 0.4f);
+            var c = _pos[id]; float d = -depth[first ? 0 : depth.Count - 1] + 0.08f, up = top + 0.01f;
+            const int n = 20;
+            for (int k = 0; k < n; k++)
+            {
+                float a0 = 2f * Mathf.PI * k / n, a1 = 2f * Mathf.PI * (k + 1) / n;
+                V2 p0 = c + new V2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, p1 = c + new V2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+                paved.Tri(P(c, up), P(p1, up), P(p0, up), new Vector2(c.X, c.Y) / paveUv, new Vector2(p1.X, p1.Y) / paveUv, new Vector2(p0.X, p0.Y) / paveUv);
+                mb.Tri(new Vector3(c.X, d, c.Y), new Vector3(p0.X, d, p0.Y), new Vector3(p1.X, d, p1.Y), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(r / uv, 0f));
+                Both(new Vector3(p0.X, d, p0.Y), P(p0, up), P(p1, up), new Vector3(p1.X, d, p1.Y), k * r / (3f * uv), (k + 1) * r / (3f * uv), 0f, 0.25f);
+            }
+            DeckJoints++;
+        }
     }
+
+    /// <summary>Ends of footbridges' decks joined to the next way of the same deck by a round piece of slab.</summary>
+    public int DeckJoints;
 
     // (a building passage is at street level: its layer, often -1, only says it runs under the building)
     static int Layer(OsmWay w) => w.Tag("tunnel") == "building_passage" ? 0 : int.TryParse(w.Tag("layer"), out var l) ? l : 0;
@@ -2600,7 +2629,11 @@ public partial class OsmMapGenerator
             roads = Get(roadsAll); brickRoads = Get(brickRoadsAll); cobbleRoads = Get(cobbleRoadsAll); gravelRoads = Get(gravelRoadsAll);
             cycles = Get(cyclesAll); var cycleLanes = Get(cycleLanesAll); walks = Get(walksAll); kerbs = Get(kerbsAll); marks = Get(marksAll); var yellowMarks = Get(yellowMarksAll);
             // (a footbridge's or cycle bridge's slab stays concrete all over)
-            if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : Get(decksAll), w, line, deckWidth, bi);
+            // (a footbridge with a deck of its own: the deck's top is its paving, across its width, and where its ways meet
+            // the deck is joined. Bare concrete with a strip of paving 1.8 m wide down its middle, in ribbons with square ends,
+            // were the pedestrian decks of Shibuya station, one of them 24 m wide)
+            bool footDeck = bi > 0 && IsFootway(w) && !_onRoadsDeck.Contains(w);
+            if (bi > 0) BridgeBody(Get(decksAll), CarRoads.Contains(hw) ? Get(deckTopsAll) : footDeck ? Get(walksAll) : Get(decksAll), w, line, deckWidth, bi, footDeck);
             if (bi > 0 && CarRoads.Contains(hw)) SlabsBeyondEnds(Get(deckTopsAll), w);
             int pavementsBefore = Pavements.Count, cyclesBefore = CyclePaths.Count;
             // (a road lowered under a bridge: its own surface and markings stay at its middle's height where the slope up to
@@ -2790,6 +2823,7 @@ public partial class OsmMapGenerator
                     {
                         // (on the ground: laid once all the asphalt beside the roads is known, up to its kerb)
                         if (bi == 0 && lift == 0f) { groundWalks.Add((part, hw == "pedestrian" ? 4f : 1.8f)); continue; }
+                        if (footDeck) continue;   // (the deck's top is the paving)
                         Geometry2D.Strip(part, hw == "pedestrian" ? 4f : 1.8f, 0, left, right);
                         walks.Strip(left, right, 0.05f + lift, 1.5f);
                     }
@@ -2813,6 +2847,7 @@ public partial class OsmMapGenerator
         if (Verges + StreetsInBusinessDistricts > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements; {StreetsInBusinessDistricts} streets keep their pavements in a business district");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
+        if (DeckJoints > 0) Debug.Log($"OsmMap: {DeckJoints} ends of footbridges' decks joined to the deck's next way");
         foreach (var (whole, wide) in groundWalks)
             foreach (var part in OffMargins(whole))
             {
