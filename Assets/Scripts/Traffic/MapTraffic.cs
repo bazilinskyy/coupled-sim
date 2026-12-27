@@ -747,13 +747,13 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         {
             // the half width (m) a vehicle on it can have and keep 0.15 m from everything fixed along it: 0.9 m and the
             // clearance found clear at every point (2 m apart), of 0.9, 0.75, 0.55 and 0.4 m
-            // (and what the oncoming lane leaves it)
+            // (and what the oncoming lane leaves it, and with no building over it at a lorry's height)
             if (room.TryGetValue(route, out var r)) return r;
             float len = route.OpenLength, passing = RoomToOncoming(route);
             foreach (var c in new[] { 0.9f, 0.75f, 0.55f })
             {
                 bool clear = true;
-                for (float s = 0f; s < len && clear; s += 2f) { var rp = route.GetRoutePoint(s); clear = !FixedBeside(rp.position, Flat(rp.direction), c); }
+                for (float s = 0f; s < len && clear; s += 2f) { var rp = route.GetRoutePoint(s); clear = !FixedBeside(rp.position, Flat(rp.direction), c) && !BuildingOver(rp.position, Flat(rp.direction), 0.9f + c); }
                 if (clear) return room[route] = Mathf.Min(passing, 0.9f + c - 0.15f);
             }
             return room[route] = Mathf.Min(passing, 0.9f + 0.4f - 0.15f);
@@ -2530,6 +2530,18 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         int n = Physics.OverlapBoxNonAlloc(p + Vector3.up * 1.0f, new Vector3(halfWidth, 0.8f, halfLength), _near, Quaternion.LookRotation(dir.normalized, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
             if (_near[i].attachedRigidbody != null || _near[i].name.StartsWith("Rear section", StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>Whether a building stands over a lane at p at the height of a lorry's or a bus's body, from 1.6 to 3.6 m, within
+    /// <paramref name="halfWidth"/> to either side: a canopy or an upper floor that reaches over the street, under which a
+    /// car drives. A lorry placed under one in Tokyo was pushed about by its roof and onto a cyclist.</summary>
+    public static bool BuildingOver(Vector3 p, Vector3 f, float halfWidth)
+    {
+        if (f.sqrMagnitude < 1e-6f) return false;
+        int n = Physics.OverlapBoxNonAlloc(p + Vector3.up * 2.6f, new Vector3(halfWidth, 1f, 2.6f), _near, Quaternion.LookRotation(f, Vector3.up), ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (_near[i].transform.parent != null && _near[i].transform.parent.name == "Buildings") return true;
         return false;
     }
 

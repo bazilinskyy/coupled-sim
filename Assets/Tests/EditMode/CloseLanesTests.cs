@@ -48,5 +48,23 @@ namespace CoupledSim.Tests
 
         [Test]
         public void AStreetWhereCarsTakeTurnsDoesNotCount() => Assert.IsTrue(float.IsPositiveInfinity(HalfWidthWith(1.5f)));
+
+        [Test]
+        public void ABuildingOverTheLaneAtALorrysHeightCounts()
+        {
+            var buildings = new GameObject("Buildings");
+            try
+            {
+                var canopy = new GameObject("Roofs"); canopy.transform.SetParent(buildings.transform); canopy.transform.position = new Vector3(501.5f, 3f, 500f);
+                canopy.AddComponent<BoxCollider>().size = new Vector3(1f, 0.3f, 10f);
+                Physics.SyncTransforms();
+                bool Over(float halfWidth) => (bool)Traffic.GetMethod("BuildingOver", Any).Invoke(null, new object[] { new Vector3(500f, 0f, 500f), Vector3.forward, halfWidth });
+                Assert.IsTrue(Over(1.55f), "a lorry of 3.1 m, 1 m from the lane's line to the canopy");
+                Assert.IsFalse(Over(0.9f), "a narrower one beside it");
+                canopy.transform.position = new Vector3(501.5f, 4.5f, 500f); Physics.SyncTransforms();
+                Assert.IsFalse(Over(1.55f), "a canopy above it");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(buildings); }
+        }
     }
 }
