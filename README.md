@@ -599,6 +599,8 @@ Asphalt gets repair patches, trenches across half the street and manhole covers,
 
 ![Delft from the 3D BAG from above and a street with a cycle path (top); bicycle racks and a street in Eindhoven (bottom)](ReadmeFiles/city_maps_3dbag.jpg)
 
+**Walls, fences and hedges beside the road.** A wall, fence or hedge that the data puts inside a carriageway as the map draws it (a road's width is mostly an estimate from its lanes) stands at the carriageway's edge, and the piece of one that crosses a road is left out (`OsmMapGenerator.Barriers.cs`).
+
 ![Window styles by age and type: Delft (left), London (right)](ReadmeFiles/facade_styles.jpg)
 
 **Each region's own streets.** What a map's buildings look like comes from one table, a row per region (`OsmMapGenerator.Regions.cs`, `StreetLook`): the wall kinds its buildings are drawn from (fourteen: red, dark, yellow, stock and hollow brick, concrete, grey stone and seven colours of plaster and render), the windows of its towers and its blocks of flats (balconies with an air conditioner under a small window in Cairo, São Paulo, Montevideo and Ho Chi Minh City; no sash windows in Japan, Latin America, South-East Asia, Egypt and East Africa), and how many of its pitched roofs are metal sheet. A map takes its country's row, a country without one its wider region's. A building's wall and windows are drawn by its number, so a street looks the same in every run; a colour or material mapped in OpenStreetMap and a construction year known from a register come first. To give another region its look, add a row.
