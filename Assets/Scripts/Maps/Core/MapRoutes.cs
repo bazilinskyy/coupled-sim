@@ -189,12 +189,12 @@ public static class MapRoutes
     }
 
     /// <summary>
-    /// The lanes of every way through the junctions (straight on and each turn of up to 120°), <paramref name="reach"/> m
-    /// before and after, as <see cref="Build"/>'s routes run there: what a vehicle standing at the kerb near a corner must
+    /// The lanes of every way through the junctions (straight on and each turn of up to 120°) and round the bends of the
+    /// roads (over 15° at a point), <paramref name="reach"/> m before and after, as <see cref="Build"/>'s routes run there: what a vehicle standing at the kerb near a corner or in a bend must
     /// leave free (the routes themselves are a choice of these, made when the traffic starts).
     /// </summary>
-    /// <param name="at">Which junctions (null: all).</param>
-    public static IEnumerable<List<Vector3>> JunctionLanes(IList<RoadLine> roads, bool leftHandTraffic, Func<Vector3, bool> at = null, float reach = 40f)
+    /// <param name="at">Which junctions and bends (null: all).</param>
+    public static IEnumerable<List<Vector3>> TurningLanes(IList<RoadLine> roads, bool leftHandTraffic, Func<Vector3, bool> at = null, float reach = 40f)
     {
         var ids = new Dictionary<long, int>(); var pos = new List<Vector3>();
         var outs = new List<List<Edge>>(); var ins = new List<List<Edge>>();   // (ins: the point each edge comes from)
@@ -243,12 +243,12 @@ public static class MapRoutes
         for (int n = 0; n < pos.Count; n++)
         {
             var arms = new HashSet<int>(); foreach (var e in outs[n]) arms.Add(e.To); foreach (var e in ins[n]) arms.Add(e.To);
-            if (arms.Count < 3 || (at != null && !at(pos[n]))) continue;
+            if (at != null && !at(pos[n])) continue;
             foreach (var i in ins[n])
                 foreach (var o in outs[n])
                 {
                     var din = Flat(pos[n] - pos[i.To]); var dout = Flat(pos[o.To] - pos[n]);
-                    if (o.To == i.To || din.LengthSquared() < 1e-4f || dout.LengthSquared() < 1e-4f || Angle(din, dout) > 120f) continue;
+                    if (o.To == i.To || din.LengthSquared() < 1e-4f || dout.LengthSquared() < 1e-4f || Angle(din, dout) > 120f || (arms.Count < 3 && Angle(din, dout) < 15f)) continue;
                     var before = new List<int>(); var beforeRoads = new List<int>();
                     Along(ins, n, i, before, beforeRoads);
                     before.Reverse(); beforeRoads.Reverse();

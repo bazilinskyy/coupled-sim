@@ -47,11 +47,12 @@ public partial class OsmMapGenerator
     /// The sides (seen along the traffic's direction, or along the way on a two-way street) on which a street of a width has
     /// room for a row of parked cars wholly on the road beside its lanes: both, else on a one-way street the kerb on the
     /// driver's near side, else none. <paramref name="lanes"/>: the lanes OpenStreetMap gives it (0: not given); a street of
-    /// two and more keeps them all at 2.75 m.
+    /// two and more keeps them all at 2.75 m. A one-way street keeps 3.4 m free: with 3.1 m between two rows the traffic's
+    /// lanes, moved clear of the one, ran too near the other.
     /// </summary>
     public static (bool left, bool right) KerbParkingSides(float width, bool oneWay, int lanes, bool leftHandTraffic)
     {
-        bool Fits(int sides) => MapRoutes.ParkDepth(width, oneWay, sides) > 2f && (lanes < 2 || width - 2.1f * sides >= lanes * 2.75f);
+        bool Fits(int sides) => MapRoutes.ParkDepth(width, oneWay, sides) > 2f && (!oneWay || width - 2.1f * sides > 3.39f) && (lanes < 2 || width - 2.1f * sides >= lanes * 2.75f);
         if (Fits(2)) return (true, true);
         if (oneWay && Fits(1)) return (leftHandTraffic, !leftHandTraffic);
         return (false, false);
@@ -181,14 +182,14 @@ public partial class OsmMapGenerator
         }
     }
 
-    /// <summary>Vehicles of the rule left out because one turning at a junction drives there.</summary>
+    /// <summary>Vehicles of the rule left out because one turning at a junction or in a bend drives there.</summary>
     public int ParkedLeftOutOfTurns;
 
     /// <summary>
     /// Of the places of parked vehicles (their middle and heading; <paramref name="half"/> their width and length, halved)
-    /// those a vehicle turning at a junction needs taken out: its lane cuts the corner (it is rounded for what a car can
-    /// steer) further from the junction than <see cref="NoParkingPlaces"/> reaches on a wide or slanting one. A car parked
-    /// 1.7 m beside such a lane held London's traffic for a minute.
+    /// those a vehicle turning at a junction, or following a sharp bend of the street, needs taken out: its lane cuts the corner (it is rounded for what a car can
+    /// steer) further than <see cref="NoParkingPlaces"/> reaches. A car parked in the bend of London's Exeter Street, 1.7 m
+    /// beside the lane, held the traffic for a minute.
     /// </summary>
     void OutOfTurns(List<(V2 p, float yaw)> places, V2 half)
     {
@@ -206,7 +207,7 @@ public partial class OsmMapGenerator
         var lines = Roads.Where(r => !r.NoThroughTraffic).Select(r => new MapRoutes.RoadLine { Line = r.Line.Select(p => new System.Numerics.Vector3(p.x, p.y, p.z)).ToList(), Width = r.Width, OneWay = r.OneWay,
             ParkLeft = r.ParkLeft, ParkRight = r.ParkRight, BusLeft = r.BusLeft, BusRight = r.BusRight, SpeedKmh = r.SpeedLimitKmh, Lanes = r.Lanes, Shift = r.Shift, TurnLanes = r.TurnLanes }).ToList();
         var taken = new HashSet<int>();
-        foreach (var lane in MapRoutes.JunctionLanes(lines, _map.LeftHandTraffic, p => near.Contains(Cell(p.X, p.Z))))
+        foreach (var lane in MapRoutes.TurningLanes(lines, _map.LeftHandTraffic, p => near.Contains(Cell(p.X, p.Z))))
             for (int i = 0; i < lane.Count; i++)
             {
                 var c = Cell(lane[i].X, lane[i].Z); var at = new V2(lane[i].X, lane[i].Z);
