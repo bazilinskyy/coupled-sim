@@ -333,7 +333,9 @@ public class OsmMap : MonoBehaviour
         using (var reader = new StreamReader(gz, Encoding.UTF8))
             xml = reader.ReadToEnd();
         var data = OsmData.Parse(xml);
+        int footprints = OpenFootprints.AddTo(data, info.Name);
         Generator = new OsmMapGenerator(info, data, MapAssets.Instance);
+        if (footprints > 0) Generator.RealDataCredits.Add($"{footprints} buildings OpenStreetMap lacks: {OpenFootprints.Credit}");
         var root = new GameObject(info.City).transform;
         root.SetParent(transform, false);
         Generator.Build(root);
