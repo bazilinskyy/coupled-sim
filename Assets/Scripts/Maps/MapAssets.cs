@@ -34,6 +34,7 @@ public class MapAssets : ScriptableObject
     public GameObject WasteBin;
     public GameObject[] ParkedBicycles;
     public GameObject[] ParkedCars;
+    public GameObject[] ParkedMopeds;
     [Header("Traffic lights on city maps")]
     public GameObject CarSignal;
     public GameObject PedestrianSignal;

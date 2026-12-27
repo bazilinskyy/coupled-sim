@@ -2592,7 +2592,7 @@ public partial class OsmMapGenerator
                 int owDir = OneWayDir(w);
                 var roadLine = mapped.Select(p => P(p, 0.02f + lift)).ToList();
                 if (owDir < 0) roadLine.Reverse();
-                bool parkL = StreetParking(w, -1), parkR = StreetParking(w, 1);
+                bool parkL = ParkedAlong(w, -1), parkR = ParkedAlong(w, 1);
                 BusLanes(w, _map.LeftHandTraffic, out bool busR, out bool busL);
                 var ms = w.Tag("maxspeed");
                 float limit = SpeedNumber(ms) * (ms != null && ms.Contains("mph") ? 1.609f : 1f);
@@ -3248,6 +3248,7 @@ public partial class OsmMapGenerator
         MarkPavedOverRoads();
         PavementsOntoTopography();
         RemoveBlockedParkedCars();
+        RemoveBlockedMopeds();
         FurnitureOutOfTrees(root);
         Physics.SyncTransforms();
         if (Aerial == null && !TopographyGround && !_noOpenLand) OpenLand(world, grass, gravel);
@@ -5011,6 +5012,7 @@ public partial class OsmMapGenerator
         }
         // parked vehicles are collected first and the ones nearest the centre placed (the caps keep the frame rate)
         var cars = new List<(V2 p, float yaw)>(); var bikes = new List<(V2 p, float yaw)>();
+        var ruleCars = new List<(V2 p, float yaw)>(); var mopeds = new List<(V2 p, float yaw)>();   // (KerbParking.cs)
         void Car(V2 p, float yaw) { if (Inside(p)) cars.Add((p, yaw + (rng.Next(2) == 0 ? 0 : 180))); }
         // (turned a little, ±1.5°: ±5° and 0.7 m apart, the handlebars, 0.76 m wide, went through each other)
         void Bike(V2 p, float yaw) { if (Inside(p)) bikes.Add((p, yaw + (float)(rng.NextDouble() * 3 - 1.5))); }
@@ -5277,6 +5279,7 @@ public partial class OsmMapGenerator
             }
             else if (CarRoads.Contains(w.Tag("highway") ?? ""))
             {
+                ParkByRule(w, (p, yaw) => { if (Inside(p)) ruleCars.Add((p, yaw)); }, (p, yaw) => { if (Inside(p)) mopeds.Add((p, yaw)); });
                 // street-side parking: along the kerb, a car every ~6.5 m, not all bays taken
                 foreach (var side in new[] { -1, 1 })
                 {
@@ -5290,7 +5293,8 @@ public partial class OsmMapGenerator
                         if (rng.NextDouble() > 0.6) continue;
                         var (pt, dir) = Geometry2D.PointAt(line, d);
                         var n = new V2(dir.Y, -dir.X) * side;
-                        Car(pt + n * (width / 2f + 1.1f - depth), Yaw(dir));
+                        float past = AsphaltTo(line, d, side, width);   // (to the kerb of a pavement mapped beside the road)
+                        Car(pt + n * (width / 2f + (past > 0f ? past - 1f : 1.1f - depth)), Yaw(dir));
                     }
                 }
             }
@@ -5304,6 +5308,25 @@ public partial class OsmMapGenerator
                 _parkedCars.Add((car, c.yaw)); ParkedCarCount++;
                 NumberPlates.Fit(car, prefab.name, NumberPlates.For(_map), new System.Random(ParkedCarCount * 7919 + 17), Quaternion.Euler(0f, c.yaw, 0f));
             }
+        OutOfTurns(ruleCars, new V2(0.9f, 2.2f)); OutOfTurns(mopeds, new V2(0.35f, 0.9f));
+        // the vehicles parked by rule, each by its place (whatever else is on the map), those nearest the centre
+        if (assets != null && assets.ParkedCars != null && assets.ParkedCars.Length > 0)
+            foreach (var c in ruleCars.OrderBy(c => c.p.LengthSquared()).Take(MaxRuleCars))
+            {
+                var prefab = assets.ParkedCars[(int)(ParkRoll(c.p, 6) * assets.ParkedCars.Length)];
+                var car = Place(prefab, c.p, c.yaw, "Parked car");
+                if (car == null) continue;
+                LampsOff(car);
+                _parkedCars.Add((car, c.yaw)); ParkedCarCount++; RuleParkedCars++;
+                NumberPlates.Fit(car, prefab.name, NumberPlates.For(_map), new System.Random((int)(ParkRoll(c.p, 7) * 1e6f)), Quaternion.Euler(0f, c.yaw, 0f));
+            }
+        if (assets != null && assets.ParkedMopeds != null && assets.ParkedMopeds.Length > 0)
+            foreach (var m in mopeds.OrderBy(m => m.p.LengthSquared()).Take(MaxParkedMopeds))
+            {
+                var go = Place(assets.ParkedMopeds[(int)(ParkRoll(m.p, 6) * assets.ParkedMopeds.Length)], m.p, m.yaw, "Parked moped");
+                if (go != null) { _parkedMopeds.Add(go); ParkedMopedCount++; }
+            }
+        if (RuleParkedCars + ParkedMopedCount > 0) Debug.Log($"OsmMap: {RuleParkedCars} cars and {ParkedMopedCount} mopeds parked by rule along {_ruleParking.Count(k => k.Value.left || k.Value.right)} streets whose parking OpenStreetMap does not give ({ParkedLeftOutOfTurns} places left free for vehicles turning)");
         if (assets != null && assets.ParkedBicycles != null && assets.ParkedBicycles.Length > 0)
             foreach (var b in bikes.OrderBy(b => b.p.Length()).Take(MaxParkedBicycles))
             { Place(assets.ParkedBicycles[rng.Next(assets.ParkedBicycles.Length)], b.p, b.yaw, "Parked bicycle"); ParkedBicycleCount++; }
