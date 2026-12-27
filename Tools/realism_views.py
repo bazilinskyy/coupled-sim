@@ -169,6 +169,12 @@ def scenes(project, wanted, n_starts, seconds, light="day"):
     return out
 
 
+def failed_start(code, seconds):
+    """Whether a Unity run that ended with this exit code after so many seconds failed while starting, so that it is
+    worth another try: a drive takes minutes, a failed start seconds."""
+    return code != 0 and seconds <= 120
+
+
 def run_unity(sc, args, log):
     """One drive, rendered (as Tools/realism_check.py runs its scenes). Returns the video."""
     videos = Path(args.project) / "ExperimentLogs" / "Videos"
@@ -180,14 +186,17 @@ def run_unity(sc, args, log):
            "-videoCams", args.camera, "-videoStart", str(WARM_UP), "-videoSeconds", str(sc["seconds"]), "-videoFps", str(FPS),
            "-videoSize", SIZE, "-videoCrf", "18", "-videoAudio", "0", "-ffmpeg", shutil.which(args.ffmpeg) or args.ffmpeg]
     try:
-        for attempt in range(3):    # (Unity now and then crashes within seconds of starting, in its licensing thread)
+        # (Unity now and then fails within seconds of starting: a crash in its licensing thread, or its build system
+        #  losing its backend, which it reports as compiler errors and exit code 1)
+        for attempt in range(3):
             for f in ("Temp/UnityLockfile", "Library/EditorInstance.json"):
                 try: os.remove(Path(args.project) / f)
                 except FileNotFoundError: pass
             begun = time.monotonic()
             code = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200).returncode
-            if code >= 0 or time.monotonic() - begun > 60: break
-            print(f"{sc['map']} {sc['run']}: Unity crashed while starting (signal {-code}, attempt {attempt + 1})", flush=True)
+            if not failed_start(code, time.monotonic() - begun): break
+            how = f"signal {-code}" if code < 0 else f"exit code {code}"
+            print(f"{sc['map']} {sc['run']}: Unity failed while starting ({how}, attempt {attempt + 1})", flush=True)
     except subprocess.TimeoutExpired:
         pass
     found = sorted(videos.glob("*dashcam*.mp4"), key=lambda p: p.stat().st_mtime) if videos.exists() else []
@@ -304,6 +313,8 @@ def selftest(project):
           "TrafficDebug: participant t=2.0 at (0,0) heading 0 v=0.0 off=0\nNullReferenceException: x\n  at Foo () in Assets/A.cs\n"
           "ArgumentOutOfRangeException: y\n  at UnityEditor.Search.SearchDatabase.X ()\n")
           == {"mean_kmh": 18.0, "standing_s": 1, "exceptions": 1, "compile_errors": 0, "no_route": False})
+    check("a start that fails within seconds is tried again, by a signal or by an exit code; a finished or a long run is not",
+          failed_start(-11, 8) and failed_start(1, 40) and not failed_start(0, 40) and not failed_start(1, 900))
     print("selftest " + ("FAILED" if failed else "passed"))
     return 1 if failed else 0
 
