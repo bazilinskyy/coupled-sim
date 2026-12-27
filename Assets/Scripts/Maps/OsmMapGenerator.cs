@@ -3184,6 +3184,7 @@ public partial class OsmMapGenerator
                 // (one on a raised bridge: beside its carriageway, on its deck, not on the ground under it)
                 bool raised = OnRaisedBridge(p, null, roadWays, out int deck, out var near, out _, out float bridgeWidth, out float past);
                 float dist;
+                if (!raised && ThroughDeck(p, lampHeight)) { LampsUnderDecks++; continue; }
                 if (raised) { p = BesideRoad(p, near, bridgeWidth, past, 0f, 0.4f); dist = V2.Distance(p, near); }
                 else { p = PoleOffCarriageway(p); (near, dist) = NearestRoad(p, roadWays); }
                 float yaw = dist < 40f ? Mathf.Atan2(near.X - p.X, near.Y - p.Y) * Mathf.Rad2Deg : 0f;
@@ -3199,6 +3200,9 @@ public partial class OsmMapGenerator
             RealDataCredits.Add($"{n} street lights: {lampCredit}");
             lamps.Clear();
         }
+        // (none on the ground under a raised deck that is lower than the lamp: its post went up through the deck)
+        LampsUnderDecks += lamps.RemoveAll(l => l.deck == 0 && ThroughDeck(new V2(l.p.x, l.p.z), Look.LampHeight));
+        if (LampsUnderDecks > 0) Debug.Log($"OsmMap: {LampsUnderDecks} street lamps left out under raised decks lower than the lamps");
         if (_assets != null && _assets.StreetLamp != null)
             foreach (var (p0, yaw, deck, chain) in lamps)
             {
