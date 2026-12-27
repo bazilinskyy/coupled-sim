@@ -182,10 +182,41 @@ public partial class OsmMapGenerator
     /// <summary>How far a planted tree's trunk reaches from its place (m): the trunk of the models grows with the tree.</summary>
     float TrunkReach(string kind, float height, float broad)
     {
-        if (kind == "palm" || kind == "conifer") return 0.35f;
+        return kind == "palm" || kind == "conifer" ? 0.35f : BroadleafReach(BroadleafScale(height) * broad);
+    }
+
+    // a broadleaf model's trunk at a scale of its width
+    float BroadleafReach(float scale)
+    {
         var c = _assets.Trees[0].GetComponent<CapsuleCollider>();
-        float r = c != null ? c.radius + 0.3f : 0.8f;   // (the roots flare out beyond the collider: SlimFoot)
-        return r * BroadleafScale(height) * broad;
+        return (c != null ? c.radius + 0.3f : 0.8f) * scale;   // (the roots flare out beyond the collider: SlimFoot)
+    }
+
+    /// <summary>
+    /// A tree mapped at its place (a register's, OpenStreetMap's single ones) put with its whole trunk behind the kerb, as
+    /// the canopy's are, where there is room; the road's width is an estimate, so its kerb can lie on the tree's place.
+    /// </summary>
+    void BehindKerb(GameObject tree, float reach)
+    {
+        var at = tree.transform.position; var from = new V2(at.x, at.z);
+        var p = InCarriageway(from, reach + KerbToTrunk, reach + KerbToTrunk, out var edge) ? edge : from;
+        p = BehindMargin(p, reach);
+        if (p == from || InCarriageway(p, reach, 0f, out _) || WallWithin(p, reach)) return;
+        tree.transform.position = new Vector3(p.X, at.y, p.Y);
+        TreesBehindKerb++;
+    }
+    /// <summary>Mapped trees moved back so that their trunk clears the kerb.</summary>
+    public int TreesBehindKerb;
+
+    /// <summary>The model stands on a disc of earth 4 m wide that grows with it, over the kerb: one as wide as a tree pit.</summary>
+    static void EarthOfAPit(GameObject tree, float reach)
+    {
+        var earth = tree.transform.Find("Ground");
+        if (earth == null) return;
+        float across = 2f * (reach + 0.1f);
+        var by = earth.lossyScale;
+        earth.localPosition = new Vector3(0f, earth.localPosition.y, 0f);
+        earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
     }
 
     /// <summary>How far a tree's crown reaches to each side (m).</summary>
@@ -234,15 +265,7 @@ public partial class OsmMapGenerator
             go = UnityEngine.Object.Instantiate(prefab, P(p, 0.1f), Quaternion.Euler(0, yaw, 0), props);
             float s = BroadleafScale(height);
             go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(s * broad, s, s * broad));
-            // (the model stands on a disc of earth 4 m wide that grows with it, over the kerb: one as wide as a tree pit)
-            var earth = go.transform.Find("Ground");
-            if (earth != null)
-            {
-                float across = 2f * (TrunkReach(kind, height, broad) + 0.1f);
-                var by = earth.lossyScale;
-                earth.localPosition = new Vector3(0f, earth.localPosition.y, 0f);
-                earth.localScale = Vector3.Scale(earth.localScale, new Vector3(across / Mathf.Max(by.x, 0.01f), 1f, across / Mathf.Max(by.z, 0.01f)));
-            }
+            EarthOfAPit(go, TrunkReach(kind, height, broad));
         }
         TreeLods(go, kind);
         TreeTransforms.Add(go.transform);

@@ -185,6 +185,21 @@ namespace CoupledSim.Tests
         }
 
         [Test]
+        public void AMappedTreeAtTheKerbStandsBehindIt()
+        {
+            // a single tree of OpenStreetMap 0.6 m behind the kerb (its trunk is 1 m thick), and one in a garden
+            var mapped = Node(41, -20, 4.6, Tag("natural", "tree") + Tag("leaf_cycle", "deciduous")) + Node(42, 30, 40, Tag("natural", "tree") + Tag("leaf_cycle", "deciduous"));
+            var gen = Build(StreetXml().Replace("<way id=\"10\">", mapped + "<way id=\"10\">"), false);
+            var trees = TreeObjects(gen).ToList();
+            Assert.AreEqual(2, trees.Count);
+            var kerb = trees.Single(t => t.position.z < 20f);
+            Assert.That(kerb.position.z, Is.InRange(5.3f, 6f), "0.7 m between the kerb and its trunk");
+            var earth = kerb.Find("Ground");
+            if (earth != null) Assert.Greater(kerb.position.z - earth.lossyScale.x / 2f, 4f, "its earth not over the kerb");
+            Assert.AreEqual(40f, trees.Single(t => t.position.z > 20f).position.z, 0.1f, "the other stays as mapped");
+        }
+
+        [Test]
         public void OneWideCrownIsNotAWoodOfTrunks()
         {
             // the canopy map's points in a garden: a crown of 20 m seen as a point every 5 m; and low trees 5 m apart
