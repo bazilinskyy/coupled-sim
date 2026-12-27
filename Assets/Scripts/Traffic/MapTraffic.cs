@@ -1954,7 +1954,7 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
     /// <summary>
     /// Lanes through the street network that go on where a way ends, for a car whose route ends in the middle of a street
     /// that itself goes on, or could have turned off before it: the quickest ways from <paramref name="back"/> m before its
-    /// end to places 600 m from there, straight ahead and to either side, each up to where it turns back. A route can end
+    /// end to places up to 600 m from there, straight ahead and to either side, each up to where it turns back. A route can end
     /// like that because it was cut where the way to its own goal turned back (LocalRoutes): of the benchmark's drives, one
     /// in Eindhoven and one in Delft stood at such an end for the last 30 s and more.
     /// </summary>
@@ -1968,7 +1968,10 @@ public class MapTraffic : CarSpawnerBase, IExperimentModifier
         var ahead = Flat(way[from + 1] - way[from]).normalized;
         foreach (float turn in new[] { 0f, 60f, -60f, 120f, -120f })
         {
-            var path = CoupledSim.Maps.MapRoutes.ShortestPath(roads, N(way[from]), N(ahead), N(way[from] + Quaternion.Euler(0f, turn, 0f) * ahead * 600f), lht);
+            // (nearer the edge of a map no street reaches as far as 600 m: then a place less far off)
+            List<System.Numerics.Vector3> path = null;
+            for (float far = 600f; far > 100f && (path == null || path.Count < 2); far *= 0.5f)
+                path = CoupledSim.Maps.MapRoutes.ShortestPath(roads, N(way[from]), N(ahead), N(way[from] + Quaternion.Euler(0f, turn, 0f) * ahead * far), lht);
             if (path.Count < 2) continue;
             var lane = path.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
             int cut = TurnsBackAt(lane);
