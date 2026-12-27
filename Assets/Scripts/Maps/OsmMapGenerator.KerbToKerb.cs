@@ -222,6 +222,19 @@ public partial class OsmMapGenerator
     /// under it, and tufts of grass stood on the asphalt.</summary>
     bool OnMargin(V2 p) => _marginCells.TryGetValue(Cell(p), out var l) && l.Any(q => Geometry2D.PointInPolygon(p, q));
 
+    /// <summary>A footpath without what lies on the asphalt between a road and its pavement: a pedestrian street that ends
+    /// at a road was paved over it, up to the road's old edge.</summary>
+    List<List<V2>> OffMargins(List<V2> line)
+    {
+        const float step = 0.5f;
+        float len = Geometry2D.Length(line);
+        var cuts = new List<(float, float)>();
+        for (float d = step / 2f; d < len; d += step)
+            if (OnMargin(Geometry2D.PointAt(line, d).Item1)) cuts.Add((d, step / 2f + 0.01f));
+        if (cuts.Count == 0) return new List<List<V2>> { line };
+        return Geometry2D.Remaining(len, cuts).Where(r => r.Item2 - r.Item1 > step).Select(r => Geometry2D.SubLine(line, r.Item1, r.Item2)).Where(l => l.Count >= 2).ToList();
+    }
+
     /// <summary>Square metres of asphalt between roads and mapped pavements.</summary>
     public float MarginArea { get; private set; }
 

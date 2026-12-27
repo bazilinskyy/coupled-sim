@@ -2479,6 +2479,7 @@ public partial class OsmMapGenerator
         var cyclesAll = new Dictionary<int, MeshBuilder>();
         var cycleLanesAll = new Dictionary<int, MeshBuilder>();   // painted on the road: drawn on every map
         var walksAll = new Dictionary<int, MeshBuilder>();
+        var groundWalks = new List<(List<V2> line, float width)>();
         var kerbsAll = new Dictionary<int, MeshBuilder>();
         var vergesAll = new Dictionary<int, MeshBuilder>();   // bare earth beside streets without pavements (KerblessStreets)
         var marksAll = new Dictionary<int, MeshBuilder>();
@@ -2795,8 +2796,9 @@ public partial class OsmMapGenerator
                     // of that street's carriageway, and a car entering it drove over the paving)
                     foreach (var part in bi == 0 && lift == 0f ? OffRoads(line, hw == "pedestrian") : new List<List<V2>> { line })
                     {
+                        // (on the ground: laid once all the asphalt beside the roads is known, up to its kerb)
+                        if (bi == 0 && lift == 0f) { groundWalks.Add((part, hw == "pedestrian" ? 4f : 1.8f)); continue; }
                         Geometry2D.Strip(part, hw == "pedestrian" ? 4f : 1.8f, 0, left, right);
-                        if (bi == 0 && lift == 0f) OffCarriageways(left, right);
                         walks.Strip(left, right, 0.05f + lift, 1.5f);
                     }
                 if (crossing) { Pavements.Add(line.Select(p => P(p, 0.05f + lift)).ToList()); CrossingLines.Add(Pavements[Pavements.Count - 1]); }
@@ -2818,6 +2820,13 @@ public partial class OsmMapGenerator
         if (Verges > 0) Debug.Log($"OsmMap: {Verges} pieces of street with bare earth beside them instead of pavements");
         if (MarkingPointsMovedIn + MarkingPointsDropped > 0) Debug.Log($"OsmMap: road markings kept to the topography's carriageways: {MarkingPointsMovedIn} points of edge lines moved in to its edge, {MarkingPointsDropped} left off its verges and pavements");
         if (PavementPointsMoved > 0) Debug.Log($"OsmMap: {PavementPointsMoved} points of pavements, footpaths and cycle paths moved off the carriageways to their edge");
+        foreach (var (whole, wide) in groundWalks)
+            foreach (var part in OffMargins(whole))
+            {
+                Geometry2D.Strip(part, wide, 0, left, right);
+                OffCarriageways(left, right);
+                OfDeck(walksAll, 0).Strip(left, right, 0.05f, 1.5f);
+            }
         var corners = new MeshBuilder();
         JunctionCorners(corners, nodeUse);
         if (!roadsAll.ContainsKey(0)) roadsAll[0] = new MeshBuilder();
