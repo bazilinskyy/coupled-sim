@@ -45,6 +45,21 @@ public sealed class BuildingLifts
         return (a + ab * t - p).magnitude;
     }
 
+    /// <summary>Whether a point lies inside a building's walls (an odd number of them on one side of it).</summary>
+    public bool Inside(float x, float z)
+    {
+        if (!_cells.TryGetValue(Key(Mathf.FloorToInt(x / Cell), Mathf.FloorToInt(z / Cell)), out var l)) return false;
+        foreach (var e in l)
+        {
+            if (x < e.Min.x || x > e.Max.x || z < e.Min.y || z > e.Max.y) continue;
+            bool odd = false;
+            foreach (var (a, b) in e.Walls)
+                if (a.y > z != b.y > z && x < a.x + (z - a.y) / (b.y - a.y) * (b.x - a.x)) odd = !odd;
+            if (odd) return true;
+        }
+        return false;
+    }
+
     /// <summary>The lift of the building a point of a building's mesh belongs to (the one whose box holds it; of several,
     /// the one with a wall nearest it, the lower where two share a wall), or null where no building was noted.</summary>
     public float? At(float x, float z)

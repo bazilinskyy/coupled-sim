@@ -10,7 +10,8 @@ using UnityEngine;
 /// the Nordic countries and Central Europe; bright plasters in Latin America; concrete and white tiles in East Asia), and
 /// a building's own wall where OpenStreetMap maps it (building:material, building:colour).
 /// Wall kinds: 0 red brick, 1 dark brick, 2 yellow brick, 3 plaster, 4 concrete, 5 ochre, 6 white, 7 terracotta,
-/// 8 blue-grey and 9 yellow plaster.
+/// 8 blue-grey and 9 yellow plaster, 10 beige render, 11 grey stone, 12 hollow brick and 13 stock brick.
+/// The palettes themselves are in the regions' table (OsmMapGenerator.Regions.cs).
 /// </summary>
 public partial class OsmMapGenerator
 {
@@ -31,25 +32,40 @@ public partial class OsmMapGenerator
     static readonly HashSet<string> EastAsia = new HashSet<string>
         { "Japan", "South Korea", "China", "Taiwan", "Hong Kong", "Singapore", "Vietnam", "Thailand", "Malaysia", "Philippines", "Indonesia", "Laos", "Cambodia" };
 
-    /// <summary>The wall kinds a country's buildings are drawn from (a building's id picks one; repeats weigh them).</summary>
-    public static int[] WallPalette(string country)
+    /// <summary>The wall kinds: their colour (of the bricks between the joints where the photo of the wall up close draws
+    /// them), the colour of the window frames, and whether they are brick.</summary>
+    static (string name, Color wall, Color frame, bool brick)[] WallKinds(bool photos) => new (string name, Color wall, Color frame, bool brick)[]
     {
-        if (country == "Netherlands" || country == "Belgium" || country == "United Kingdom") return new[] { 0, 0, 1, 1, 2, 3 };
-        if (country == "United States" || country == "Canada" || country == "Australia" || country == "New Zealand" || country == "South Africa")
-            return new[] { 3, 4, 0, 3, 4, 1 };
-        if (Mediterranean.Contains(country)) return new[] { 5, 5, 7, 9, 6, 3, 7, 4 };
-        if (Whitewashed.Contains(country)) return new[] { 6, 6, 6, 9, 3, 5, 4 };
-        if (Nordic.Contains(country)) return new[] { 9, 7, 8, 3, 0, 6, 4, 1 };
-        if (CentralEurope.Contains(country)) return new[] { 3, 9, 6, 8, 4, 3, 7, 5 };
-        if (country == "France") return new[] { 9, 6, 3, 3, 4, 5 };
-        if (LatinAmerica.Contains(country)) return new[] { 5, 7, 8, 9, 6, 4, 3, 7 };
-        if (EastAsia.Contains(country)) return new[] { 4, 6, 3, 4, 6, 8, 4 };
-        return new[] { 3, 3, 4, 3, 4, 3, 6, 9 };
-    }
+        ("red brick", photos ? new Color(0.6f, 0.38f, 0.29f) : new Color(0.52f, 0.23f, 0.17f), new Color(0.93f, 0.93f, 0.9f), true),
+        ("dark brick", photos ? new Color(0.5f, 0.32f, 0.26f) : new Color(0.33f, 0.18f, 0.14f), new Color(0.9f, 0.9f, 0.88f), true),
+        ("yellow brick", photos ? new Color(0.72f, 0.58f, 0.42f) : new Color(0.7f, 0.58f, 0.38f), new Color(0.15f, 0.25f, 0.2f), true),
+        ("plaster", new Color(0.77f, 0.75f, 0.7f), new Color(0.2f, 0.22f, 0.25f), false),
+        ("concrete", new Color(0.6f, 0.6f, 0.58f), new Color(0.25f, 0.27f, 0.3f), false),
+        // the plasters of other regions (WallPalette): ochre, whitewash, terracotta, pale blue-grey, pale yellow
+        ("ochre plaster", new Color(0.84f, 0.66f, 0.45f), new Color(0.3f, 0.22f, 0.15f), false),
+        ("white plaster", new Color(0.82f, 0.81f, 0.78f), new Color(0.25f, 0.3f, 0.35f), false),
+        ("terracotta plaster", new Color(0.8f, 0.52f, 0.4f), new Color(0.92f, 0.9f, 0.85f), false),
+        ("blue plaster", new Color(0.7f, 0.77f, 0.82f), new Color(0.93f, 0.93f, 0.9f), false),
+        ("yellow plaster", new Color(0.9f, 0.82f, 0.58f), new Color(0.93f, 0.93f, 0.9f), false),
+        // beige render under dust (Egypt, East Africa), grey stone (Montreal, Montevideo), hollow brick left bare between a
+        // concrete frame (Cairo, Cusco), London's yellow-brown stock brick
+        ("beige render", new Color(0.66f, 0.585f, 0.48f), new Color(0.32f, 0.27f, 0.22f), false),
+        ("grey stone", new Color(0.66f, 0.63f, 0.58f), new Color(0.22f, 0.22f, 0.22f), false),
+        ("hollow brick", photos ? new Color(0.58f, 0.41f, 0.33f) : new Color(0.62f, 0.38f, 0.28f), new Color(0.35f, 0.33f, 0.3f), true),
+        ("stock brick", photos ? new Color(0.6f, 0.51f, 0.4f) : new Color(0.54f, 0.45f, 0.33f), new Color(0.93f, 0.93f, 0.9f), true),
+    };
+
+    /// <summary>How many wall kinds there are.</summary>
+    public static int WallKindCount => WallKinds(true).Length;
+
+    /// <summary>The wall kinds a country's buildings are drawn from (a building's id picks one; repeats weigh them).</summary>
+    public static int[] WallPalette(string country) => LookOf(country).Walls;
+
+    static bool IsBrick(int kind) => kind < 3 || kind == 12 || kind == 13;
 
     /// <summary>The photo of wall up close for a wall kind (MapAssets.WallDetail has brick, plaster and concrete): the
-    /// coloured plasters share the plaster's.</summary>
-    static int PhotoKind(int kind) => kind >= 5 ? 3 : kind;
+    /// coloured plasters share the plaster's, grey stone the concrete's, and hollow and stock brick the red and the yellow brick's.</summary>
+    static int PhotoKind(int kind) => kind == 11 ? 4 : kind == 12 ? 0 : kind == 13 ? 2 : kind >= 5 ? 3 : kind;
 
     /// <summary>A building's wall kind from its mapped material and colour (building:material, building:colour), or null
     /// to take the region's.</summary>
@@ -61,10 +77,13 @@ public partial class OsmMapGenerator
         int[] candidates;
         switch (material)
         {
-            case "brick": case "bricks": candidates = new[] { 0, 1, 2 }; break;
+            case "brick": case "bricks": 
+                // (without a colour: the brick the region builds with)
+                if (colour == null) foreach (var k in Look.Walls) if (IsBrick(k)) return k;
+                candidates = new[] { 0, 1, 2, 12, 13 }; break;
             case "concrete": case "reinforced_concrete": case "metal": case "steel": return 4;
-            case "plaster": case "render": case "stucco": case "plastered": case "cement_block": candidates = new[] { 3, 5, 6, 7, 8, 9 }; break;
-            case "stone": case "sandstone": case "limestone": case "marble": candidates = new[] { 9, 6, 3, 5 }; break;
+            case "plaster": case "render": case "stucco": case "plastered": case "cement_block": candidates = new[] { 3, 5, 6, 7, 8, 9, 10 }; break;
+            case "stone": case "sandstone": case "limestone": case "marble": candidates = new[] { 11, 9, 6, 3, 5 }; break;
             case null: case "": candidates = null; break;
             default: return null;   // (glass, wood and others: the region's, as no wall kind draws them)
         }
