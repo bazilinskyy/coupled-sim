@@ -3,9 +3,10 @@ using UnityEngine;
 
 /// <summary>
 /// An unattended drive (the smoke test with -autopilot) goes on by the same step of game time every frame, a tenth of a
-/// second, from its first frame on, however fast the machine renders. Without it the frames before a video starts took as
-/// long as the machine needed for them, and as vehicles, riders and walkers move on along their routes once per frame, a
-/// busy machine gave another drive than an idle one. A video has its own step while it is made (VideoExport). Not for a
+/// second, from its first frame on, however fast the machine renders. Vehicles, riders and walkers move on along their
+/// routes once per frame, so frames that take as long as the machine needs for them can give another drive on a busy
+/// machine than on an idle one: only where every frame before the video takes longer than Unity's cap (0.333 s) are the
+/// clocks of two runs the same without this. A video has its own step while it is made (VideoExport). Not for a
 /// session with more than one participant, whose machines must keep the same time, nor with -realTime (to measure the
 /// frame rate as a participant would have it).
 /// </summary>
