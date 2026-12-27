@@ -431,28 +431,18 @@ public partial class OsmMapGenerator
 
     // ------------------------------------------------------------------ ground floors
 
-    /// <summary>Ground floor kinds: shops and cafés (shop windows, a fascia and a glass door), office lobbies
+    /// <summary>Ground floor kinds: shops and cafés (OsmMapGenerator.Shops), office lobbies
     /// (floor-to-ceiling glass), houses and flats (a front door between windows).</summary>
     public enum GroundStyle { Shop, Lobby, Door }
     public const float GroundFloorHeight = 3.2f;
     const int GroundBays = 4;   // a ground floor texture: 4 bays of 3 m, one storey of 3.2 m
 
-    // classification of a ground floor pixel: 0 wall, 1 glass, 2 frame, 3 door, 4 fascia, 5 step/plinth
+    // classification of a ground floor pixel: 0 wall, 1 glass, 2 frame, 3 door, 5 step/plinth (shops: ShopPart)
     static int GroundPart(float u, int bay, float v, GroundStyle style)
     {
         const float f = 0.02f;
         switch (style)
         {
-            case GroundStyle.Shop:
-                if (v > 0.84f && v < 0.97f) return 4;                                   // fascia above the windows
-                if (v < 0.05f) return 5;
-                if (bay == 1)                                                            // the shop door
-                {
-                    if (u > 0.32f && u < 0.68f && v < 0.78f) return Mathf.Abs(u - 0.5f) < f * 0.6f ? 2 : (v > 0.05f && u > 0.35f && u < 0.65f ? 3 : 2);
-                }
-                if (u > 0.04f && u < 0.96f && v > 0.08f && v < 0.8f)
-                    return u < 0.07f || u > 0.93f || v < 0.11f || v > 0.77f ? 2 : 1;
-                return 0;
             case GroundStyle.Lobby:
                 if (v < 0.03f) return 5;
                 if (u < 0.025f || u > 0.975f || Mathf.Abs(v - 0.88f) < 0.012f) return 2;
@@ -474,10 +464,9 @@ public partial class OsmMapGenerator
     static Texture2D GroundTexture(string name, Color wall, Color frame, bool brick, GroundStyle style, int seed)
     {
         var rng = new System.Random(seed);
-        // shop fascias and doors in a few typical colours
-        var fascias = new[] { new Color(0.12f, 0.16f, 0.22f), new Color(0.45f, 0.1f, 0.1f), new Color(0.1f, 0.25f, 0.18f), new Color(0.2f, 0.2f, 0.2f) };
+        // front doors in a few typical colours, the texture's two not the same
         var doors = new[] { new Color(0.15f, 0.22f, 0.32f), new Color(0.32f, 0.12f, 0.1f), new Color(0.12f, 0.24f, 0.15f), new Color(0.3f, 0.22f, 0.14f) };
-        var fascia = fascias[rng.Next(fascias.Length)]; var door = doors[rng.Next(doors.Length)];
+        int door0 = rng.Next(doors.Length);
         return TexRect(name, BayPx * GroundBays, BayPx, (x, y, r) =>
         {
             int bay = x / BayPx; float u = x % BayPx / (float)BayPx, v = y / (float)BayPx;
@@ -491,18 +480,17 @@ public partial class OsmMapGenerator
                     // a flat dark grey pane: every shop looked closed and empty)
                     // (the glass reflects the street below eye height, the sky and the buildings opposite above it, with a
                     // faint diagonal sheen; the inside shows through it, dimmer than the street outside)
-                    if (style == GroundStyle.Shop || style == GroundStyle.Lobby)
+                    if (style == GroundStyle.Lobby)
                     {
                         float sheen = ((u + v * 0.6f + bay * 0.37f) % 1f) < 0.07f ? 0.06f : 0f;
                         var refl = v < 0.45f ? new Color(0.09f, 0.095f, 0.1f) : new Color(0.13f, 0.15f, 0.18f) + new Color(0.05f, 0.06f, 0.08f) * v;
-                        var inside = style == GroundStyle.Shop ? ShopInside(x, bay, u, v) * 1.1f : LobbyInside(bay, u, v) * 0.75f;
+                        var inside = LobbyInside(bay, u, v) * 0.75f;
                         return Noise(refl + inside + Color.white * sheen, r, 0.02f);
                     }
                     return Noise(glass, r, 0.05f);
                 }
                 case 2: return style == GroundStyle.Door ? frame : new Color(0.18f, 0.19f, 0.2f);
-                case 3: return style == GroundStyle.Door ? Noise(door, r, 0.08f) : Noise(new Color(0.16f, 0.2f, 0.24f), r, 0.05f);
-                case 4: return Noise(fascia, r, 0.05f);
+                case 3: return style == GroundStyle.Door ? Noise(doors[(door0 + bay / 2) % doors.Length], r, 0.08f) : Noise(new Color(0.16f, 0.2f, 0.24f), r, 0.05f);
                 case 5: return Noise(new Color(0.5f, 0.5f, 0.48f), r, 0.08f);
             }
             if (_photoWalls) return Noise(wall, r, 0.02f);
@@ -524,49 +512,10 @@ public partial class OsmMapGenerator
             case 1: return style == GroundStyle.Lobby ? -0.03f : -0.12f;
             case 2: return style == GroundStyle.Lobby ? 0.02f : -0.05f;
             case 3: return -0.1f;
-            case 4: return 0.06f;
             case 5: return 0.03f;
         }
         if (brick) { int course = y / 6, offset = course % 2 == 0 ? 0 : 12; if (y % 6 == 0 || (x + offset) % 24 == 0) return -0.008f; }
         return 0f;
-    }
-
-    /// <summary>
-    /// A lit shop seen through its window (x: the ground floor texture's pixel, bay, u across the bay, v up the storey):
-    /// warm light, brighter under the ceiling lights, and two rows of shelves with goods of many colours. The night light
-    /// (emission) and, by day, what shows through the glass.
-    /// </summary>
-    static Color ShopInside(int x, int bay, float u, float v)
-    {
-        var warm = new Color(1f, 0.86f, 0.66f);
-        if (v > 0.82f)   // the ceiling, with its lights
-        {
-            float lamp = Mathf.Exp(-Mathf.Pow((u * 5f % 1f - 0.5f) * 3.2f, 2f));
-            return warm * 0.2f + new Color(1f, 0.95f, 0.85f) * 0.35f * lamp;
-        }
-        var light = warm * (0.08f + 0.08f * v);   // the back wall, lighter towards the ceiling
-        if (v < 0.12f) return warm * 0.12f;      // the floor
-        // two rows of shelves: on each board goods of different widths and heights, each one colour, the dark back of
-        // the shelf above and between them (goods filling the whole shelf in blocks of one width read as painted stripes
-        // by day; drawn per pixel, a random brightness and a new hue every 11 cm, they showed as multicoloured static)
-        foreach (var (lo, hi) in new[] { (0.14f, 0.36f), (0.42f, 0.62f) })
-        {
-            if (v < lo || v > hi) continue;
-            if (v < lo + 0.012f) return warm * 0.25f;   // the board
-            int slot = x / 12, shelf = lo < 0.2f ? 0 : 1;
-            uint hsh = (uint)(slot * 73856093 ^ shelf * 19349663 ^ bay * 83492791);
-            int width = 5 + (int)(hsh % 7u), from = (int)((hsh >> 4) % (uint)(13 - width));
-            float top = lo + (hi - lo) * (0.35f + 0.55f * ((hsh >> 12) % 100u) / 100f);
-            int px = x % 12;
-            if (px >= from && px < from + width && v < top)
-            {
-                var goods = Color.HSVToRGB((hsh >> 8) % 997 / 997f, 0.45f, 1f);
-                float k = (hsh & 1) == 0 ? 0.16f : 0.24f;
-                return goods * k * (px == from ? 0.7f : 1f);
-            }
-            return light * 0.55f;
-        }
-        return light;
     }
 
     /// <summary>An office lobby through its glass by day: a light floor, a lit ceiling with a row of lights, a reception
@@ -579,20 +528,13 @@ public partial class OsmMapGenerator
         return new Color(0.16f, 0.16f, 0.15f) + new Color(0.08f, 0.07f, 0.06f) * v;
     }
 
-    /// <summary>Shop windows lit warm at night (lobbies cool white); doors and houses dark.</summary>
+    /// <summary>Lobbies lit cool white at night; doors and houses dark (the shops' lights: ShopMaterial).</summary>
     static Texture2D GroundLights(string name, GroundStyle style) =>
         TexRect(name, BayPx * GroundBays, BayPx, (x, y, r) =>
         {
             int bay = x / BayPx; float u = x % BayPx / (float)BayPx, v = y / (float)BayPx;
             int part = GroundPart(u, bay, v, style);
             if (part != 1 && part != 3) return Color.black;
-            // shops lit softly at night, one bay in four dark (closed, shutters down)
-            if (style == GroundStyle.Shop)
-            {
-                // a third of the bays closed and dark at night
-                if ((bay * 7 + 3) % 3 == 0) return Color.black;
-                return ShopInside(x, bay, u, v);
-            }
             if (style == GroundStyle.Lobby) return bay == 1 ? Color.black : new Color(0.85f, 0.9f, 1f) * 0.3f;
             return part == 1 && bay % 2 == 0 ? new Color(1f, 0.8f, 0.55f) * 0.5f : Color.black;   // a light in the transom
         });
@@ -614,7 +556,18 @@ public partial class OsmMapGenerator
     static Color FacadeTile(int x, int y, System.Random r, Color wall, Color frame, bool brick, WindowStyle style, int bay = 0, int floor = 1)
     {
         float u = x / 256f, v = y / 256f;
-        Color Glass(float vv) { float sky = 0.18f + 0.25f * vv; return Noise(new Color(sky * 0.8f, sky * 0.9f, sky), r, 0.05f); }
+        // (behind some windows a blind part of the way down, or curtains at the sides: not one window drawn sixteen times)
+        uint behind = Mix(bay, floor, 7 + (int)style);
+        Color Glass(float vv)
+        {
+            float sky = 0.18f + 0.25f * vv; var c = new Color(sky * 0.8f, sky * 0.9f, sky) * (0.8f + 0.4f * (behind >> 4 & 7) / 7f);
+            if (style != WindowStyle.Glass && style != WindowStyle.Church)
+            {
+                if (behind % 5 < 2 && vv > 0.82f - 0.12f * (behind >> 8 & 3)) c = Color.Lerp(c, new Color(0.6f, 0.58f, 0.53f), 0.6f);
+                else if (behind % 5 == 2 && Mathf.Abs(u - 0.5f) > 0.12f) c = Color.Lerp(c, new Color(0.62f, 0.58f, 0.52f), 0.5f);
+            }
+            return Noise(c, r, 0.05f);
+        }
         const float f = 0.012f; // frame half-width
         switch (style)
         {
@@ -3020,18 +2973,24 @@ public partial class OsmMapGenerator
             int kindO = MappedWallKind(w) ?? palette[(int)(Math.Abs(w.Id) % palette.Length)];
             var mb = buildingMbs[kindO * Styles + (int)style];
             var gsBase = GroundStyleFor(style, w.Tag("building"));
+            bool fillShops = FillsShops(Look, w.Tag("building"), (uint)(Math.Abs(w.Id) * 2654435761L));
             // (a pitched roof: the walls up to its eaves)
             bool pitched = minHeight < 0.5f && PitchedRoof(w, poly, ref height, minHeight, mb, tileRoofs);
             float split = minHeight < 0.5f && height > GroundFloorHeight + 1.5f ? GroundFloorHeight : minHeight;
-            float u = 0;
+            float u = 3f * (Math.Abs(w.Id) % FacadeBays);   // (a façade does not begin with the same bay on every building)
             for (int i = 0; i < poly.Count; i++)
             {
                 var a = poly[i]; var b = poly[(i + 1) % poly.Count];
                 float len = V2.Distance(a, b);
-                var gmb = groundMbs[kindO * GroundStyleCount + (int)(NearShop((a + b) / 2f, shopPoints) ? GroundStyle.Shop : gsBase)];
+                var gs = NearShop((a + b) / 2f, shopPoints) ? GroundStyle.Shop : gsBase;
                 // facing out of the building (the polygon is counter-clockwise: the outside is to the right of a->b)
-                if (split > minHeight)
-                    gmb.Quad(P(a, minHeight), P(a, split), P(b, split), P(b, minHeight),
+                var outward = len > 0.01f ? new V2(b.Y - a.Y, a.X - b.X) / len : V2.UnitX;
+                bool filled = gs == GroundStyle.Door && fillShops && len >= 4f && OnStreet(a, b, outward);
+                if (split > minHeight && (gs == GroundStyle.Shop || filled))
+                    _shopWalls.Add((new List<Vector3[]> { new[] { P(a, minHeight), P(a, split), P(b, split), P(b, minHeight) } }, new Vector3(outward.X, 0f, outward.Y), filled,
+                        groundMbs[kindO * GroundStyleCount + (int)(gsBase == GroundStyle.Shop ? GroundStyle.Door : gsBase)]));
+                else if (split > minHeight)
+                    groundMbs[kindO * GroundStyleCount + (int)gs].Quad(P(a, minHeight), P(a, split), P(b, split), P(b, minHeight),
                         new Vector2(u / 3f, 0f), new Vector2(u / 3f, 1f), new Vector2((u + len) / 3f, 1f), new Vector2((u + len) / 3f, 0f));
                 mb.Quad(P(a, split), P(a, height), P(b, height), P(b, split),
                     new Vector2(u / 3f, split / 3f), new Vector2(u / 3f, height / 3f),
@@ -3049,8 +3008,13 @@ public partial class OsmMapGenerator
         buildings.SetParent(world, false);
         for (int i = 0; i < facades.Length; i++)
             if (buildingMbs[i].V.Count > 0) { var m = _facadeMat(i); Emit(buildings, "Buildings " + m.name, buildingMbs[i], m, true); }
+        foreach (var (pieces, n, filledIn, wall) in _shopWalls) ShopWall(pieces, n, filledIn, wall);
+        _shopWalls.Clear();
         for (int i = 0; i < grounds.Length; i++)
             if (groundMbs[i].V.Count > 0) { var m = _groundMat(i); Emit(buildings, "Buildings " + m.name, groundMbs[i], m, true); }
+        if (_shopMb.V.Count > 0) Emit(buildings, "Buildings shop fronts", _shopMb, ShopMaterial(), true);
+        EmitCanopies(buildings);
+        if (ShopFronts > 0) Debug.Log($"OsmMap: {ShopFronts} shop fronts ({ShopsFilledIn} where no business is mapped), {Canopies} awnings and canopies over them, {ShopsUnderGround} left out on slopes");
         Emit(buildings, "Cornices", cornices, Mat("Cornice", new Color(0.72f, 0.7f, 0.66f), 0.15f), false);
         if (_realColumns.V.Count > 0)
         {
@@ -5520,16 +5484,38 @@ public partial class OsmMapGenerator
                     n = n.sqrMagnitude > 1e-8f ? n.normalized : Vector3.forward;
                     return (Mathf.RoundToInt(n.x * 20f), Mathf.RoundToInt(n.z * 20f), Mathf.RoundToInt(Vector3.Dot(n, poly[0]) * 2f));
                 }
-                var shopPlane = new HashSet<(int, int, int)>();
+                var shopPlane = new HashSet<(int, int, int)>(); var asShops = new HashSet<Vector3[]>();
                 if (!church)
                     foreach (var poly in below)
                     {
                         var c = poly.Aggregate(Vector3.zero, (acc, q) => acc + q) / poly.Length;
                         if (lowAmongTowers || NearShop(new V2(c.x, c.z), shopPoints)) shopPlane.Add(Plane(poly));
                     }
+                // (each plane with shops as one wall, divided into its fronts; and by the region's share, those along a street)
+                bool fillShops = !church && gsBase == GroundStyle.Door && FillsShops(Look, osmType, (uint)(bi * 2246822519u));
+                foreach (var wallPlane in below.GroupBy(Plane))
+                {
+                    bool mapped = shopPlane.Contains(wallPlane.Key) || gsBase == GroundStyle.Shop;
+                    if (!mapped && !fillShops) continue;
+                    var pieces = wallPlane.ToList();
+                    var big = pieces.Select(q => Newell(q)).OrderByDescending(q => q.sqrMagnitude).First();
+                    var n = -new Vector3(big.x, 0f, big.z);   // (their order faces inwards: AddTriangles)
+                    if (n.sqrMagnitude < 1e-6f) continue;
+                    n.Normalize();
+                    if (!mapped)
+                    {
+                        var right = Vector3.Cross(n, Vector3.up);
+                        var ends = pieces.SelectMany(q => q).OrderBy(q => Vector3.Dot(q, right)).ToList();
+                        Vector3 e0 = ends[0], e1 = ends[ends.Count - 1];
+                        if (Vector3.Dot(e1 - e0, right) < 4f || !OnStreet(new V2(e0.x, e0.z), new V2(e1.x, e1.z), new V2(n.x, n.z))) continue;
+                    }
+                    _shopWalls.Add((pieces, n, !mapped, groundMbs[kind * GroundStyleCount + (int)(gsBase == GroundStyle.Shop ? GroundStyle.Door : gsBase)]));
+                    foreach (var q in pieces) asShops.Add(q);
+                }
                 foreach (var poly in below)
                 {
-                    var gs = shopPlane.Contains(Plane(poly)) ? GroundStyle.Shop : gsBase;
+                    if (asShops.Contains(poly)) continue;
+                    var gs = gsBase;
                     AddPolys(groundMbs[kind * GroundStyleCount + (int)gs], new List<Vector3[]> { poly }, true, GroundFloorHeight);
                 }
                 AddPolys(wall, above, true, 0f);
