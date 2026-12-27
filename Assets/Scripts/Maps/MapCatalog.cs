@@ -28,6 +28,10 @@ public struct MapInfo
     /// downtowns do (Manhattan about 90 s, Barcelona's Eixample 90 s, Tokyo 100-120 s); 0: vehicle-actuated, as in the
     /// Netherlands, Belgium, the UK (SCOOT), Australia and New Zealand (SCATS) and suburban North America.</summary>
     public float SignalCycle;
+    /// <summary>Kerbside trees by rule along the main streets that the data has none on (OsmMapGenerator.StreetTrees.cs):
+    /// where the data cannot tell. Tokyo: its register holds the metropolitan roads alone, and the canopy height map misses
+    /// its street trees (2 m or more at 1 of the 76 known ones, against 61% in London). A place whose canopy could not be read.</summary>
+    public bool StreetTreesByRule;
     /// <summary>The terrain file when it is not StreamingAssets/Maps/{Name}.height.bin.gz (a map of any place: <see cref="PlaceData"/>).</summary>
     public string TerrainFile;
     /// <summary>A map of any place: where its real-world data files lie ({prefix}.trees.csv, ...), else StreamingAssets/Maps/{Name}.</summary>
@@ -73,7 +77,7 @@ public static class MapCatalog
         new MapInfo { Name = "Barcelona", City = "Barcelona", Country = "Spain", Continent = "Europe", Population = 1600000, Latitude = 41.3870, Longitude = 2.1700, UtcOffsetJune = 2, Area = "Plaça de Catalunya, Eixample", SignalCycle = 90f },
         new MapInfo { Name = "Ghent", City = "Ghent", Country = "Belgium", Continent = "Europe", Population = 265000, Latitude = 51.0543, Longitude = 3.7210, UtcOffsetJune = 2, Area = "historic centre" },
         // Asia
-        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", TerrainBumps = 50f, SignalCycle = 100f },
+        new MapInfo { Name = "Tokyo", City = "Tokyo", Country = "Japan", Continent = "Asia", Population = 14000000, Latitude = 35.6595, Longitude = 139.7005, UtcOffsetJune = 9, LeftHandTraffic = true, Area = "Shibuya crossing", StreetTreesByRule = true, TerrainBumps = 50f, SignalCycle = 100f },
         // (Ho Chi Minh City: District 1 lies within a few metres of the river's level, but GEDTM30 kept its blocks as humps and its
         // roads rose up to 24%; opened at 300 m and smoothed over 45 m they rise 0.5% in the median and 3% at most)
         new MapInfo { Name = "HoChiMinhCity", City = "Ho Chi Minh City", Country = "Vietnam", Continent = "Asia", Population = 9000000, Latitude = 10.7730, Longitude = 106.7000, UtcOffsetJune = 7, Area = "District 1", TerrainBumps = 300f, TerrainSmooth = 45f, SignalCycle = 90f },

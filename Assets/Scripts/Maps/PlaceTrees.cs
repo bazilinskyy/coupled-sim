@@ -46,7 +46,7 @@ public static class PlaceTrees
             sb.Append("# ").Append(Credit).Append('\n').Append("lat,lon,height,kind,species,crown\n");
             foreach (var (la, lo, h) in kept)
                 sb.Append(la.ToString("F7", CultureInfo.InvariantCulture)).Append(',').Append(lo.ToString("F7", CultureInfo.InvariantCulture)).Append(',')
-                  .Append(Height(h).ToString("F1", CultureInfo.InvariantCulture)).Append(",deciduous,,\n");
+                  .Append(Height(h).ToString("F1", CultureInfo.InvariantCulture)).Append(",canopy,,\n");
             Directory.CreateDirectory(cacheDir);
             File.WriteAllText(file, sb.ToString());
             Debug.Log($"PlaceTrees: {kept.Count} trees from the canopy height map ({crowns.Count} crowns, the rest under buildings or near other trees) in {(DateTime.Now - t0).TotalMilliseconds:F0} ms");
